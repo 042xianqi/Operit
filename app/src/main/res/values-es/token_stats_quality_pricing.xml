@@ -11,4 +11,5 @@
     <string name="token_stats_design_cache_no_samples">Sin muestras de caché válidas · %1$s excluidas</string>
     <string name="token_stats_design_cache_no_input">Entrada cero en %1$s solicitudes válidas · %2$s excluidas</string>
     <string name="token_stats_design_success_coverage">%1$s muestras válidas · %2$s con estado desconocido</string>
+    <string name="token_stats_design_partial_tokens">%1$s (parte conocida)</string>
 </resources>

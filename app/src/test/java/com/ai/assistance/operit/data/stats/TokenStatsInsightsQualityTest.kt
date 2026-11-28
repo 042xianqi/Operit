@@ -2,6 +2,8 @@ package com.ai.assistance.operit.data.stats
 
 import com.ai.assistance.operit.data.collects.PricingCurrency
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -53,10 +55,6 @@ class TokenStatsInsightsQualityTest {
 
     @Test
     fun availabilityDistinguishesZeroRateFromNoDenominator() {
-        val params = TokenStatsQueryParams(PricingCurrency.CNY, manualRate = 7.0)
-        fun totals(vararg rows: TokenStatsRequestRow): TokenStatsInsightsTotals =
-            InsightsAccumulator(params).apply { rows.forEach { add(it) } }.result()
-
         val noInput = requireNotNull(totals(row).cacheReadCoverage)
         assertEquals(1L, noInput.completeRequests)
         assertNull(noInput.ratio)
@@ -71,8 +69,9 @@ class TokenStatsInsightsQualityTest {
         assertEquals(2L, unknown.unknownStatusRequests)
         assertNull(unknown.ratio)
         val completed = tokenStatsSuccessCoverage(totals(row.copy(status = "COMPLETED")))
-        assertEquals(1L, completed.knownStatusRequests)
-        assertEquals(0.0, requireNotNull(completed.ratio), 0.0)
+        assertEquals(0L, completed.evaluatedRequests)
+        assertEquals(0L, completed.unknownStatusRequests)
+        assertNull(completed.ratio)
     }
 
     @Test
@@ -121,6 +120,80 @@ class TokenStatsInsightsQualityTest {
         assertEquals(100.0, cache.totalInputTokens, 0.0)
         assertEquals(0.75, requireNotNull(cache.ratio), 0.0)
     }
+
+    @Test
+    fun cancelledRequestsDoNotLowerSuccessfulRequestRate() {
+        val totals = totals(row.copy(requestCount = 342L),
+            row.copy(status = "CANCELLED", requestCount = 28L, hasUsageFact = false))
+        val success = tokenStatsSuccessCoverage(totals)
+        assertEquals(370L, totals.requests)
+        assertEquals(342L, success.successfulRequests)
+        assertEquals(342L, success.evaluatedRequests)
+        assertEquals(0L, success.unknownStatusRequests)
+        assertEquals(1.0, requireNotNull(success.ratio), 0.0)
+        assertEquals(TokenStatsRatioLevel.GREEN, tokenStatsRatioLevel(success.ratio, TokenStatsRatioKind.REQUEST_SUCCESS))
+    }
+
+    @Test
+    fun successRateUsesOnlySuccessAndFailureWhileKeepingUnknownStatusesSeparate() {
+        val success = tokenStatsSuccessCoverage(totals(
+            row.copy(requestCount = 3L), row.copy(status = "FAILED"),
+            row.copy(status = "CANCELLED", requestCount = 20L),
+            row.copy(status = "COMPLETED", requestCount = 30L),
+            row.copy(status = null, requestCount = 4L), row.copy(status = "FUTURE_STATUS", requestCount = 5L),
+        ))
+        assertEquals(3L, success.successfulRequests)
+        assertEquals(4L, success.evaluatedRequests)
+        assertEquals(9L, success.unknownStatusRequests)
+        assertEquals(0.75, requireNotNull(success.ratio), 0.0)
+        val unevaluated = tokenStatsSuccessCoverage(totals(
+            row.copy(status = "CANCELLED"), row.copy(status = "COMPLETED"), row.copy(status = null),
+        ))
+        assertEquals(0L, unevaluated.evaluatedRequests)
+        assertEquals(1L, unevaluated.unknownStatusRequests)
+        assertNull(unevaluated.ratio)
+        assertEquals(0.0, requireNotNull(tokenStatsSuccessCoverage(totals(row.copy(status = "FAILED"))).ratio), 0.0)
+        assertNull(tokenStatsSuccessCoverage(totals()).ratio)
+    }
+
+    @Test
+    fun inputShowsKnownSumDespiteCancelledRequestsWithoutCountingDiagnosticTokens() {
+        val input = row.copy(uncachedInputTokens = 30L, cachedInputTokens = 60L, cacheWriteTokens = 10L)
+        val complete = totals(input)
+        assertEquals(100L, requireNotNull(complete.knownInputTokens))
+        assertTrue(complete.isInputFullyKnown)
+        val partial = totals(input, row.copy(status = "CANCELLED", hasUsageFact = false,
+            uncachedInputTokens = 90_000L, cachedInputTokens = 90_000L, cacheWriteTokens = 90_000L))
+        assertEquals(100L, requireNotNull(partial.knownInputTokens))
+        assertFalse(partial.isInputFullyKnown)
+        val batch = totals(input.copy(requestCount = 3L, isLegacyAggregate = true))
+        assertEquals(100L, requireNotNull(batch.knownInputTokens))
+    }
+
+    @Test
+    fun inputKeepsPartialKnownPartsAndDistinguishesUnknownFromKnownZero() {
+        val partial = totals(
+            row.copy(uncachedInputTokens = 20L, cachedInputTokens = null),
+            row.copy(uncachedInputTokens = null, cachedInputTokens = 30L, cacheWriteTokens = null),
+        )
+        assertEquals(50L, requireNotNull(partial.knownInputTokens))
+        assertFalse(partial.isInputFullyKnown)
+        val unknown = totals(row.copy(uncachedInputTokens = null, cachedInputTokens = null, cacheWriteTokens = null))
+        assertNull(unknown.knownInputTokens)
+        assertFalse(unknown.isInputFullyKnown)
+        assertNull(totals(row.copy(status = "CANCELLED", hasUsageFact = false)).knownInputTokens)
+        val zero = totals(row.copy(cachedInputTokens = null, cacheWriteTokens = null))
+        assertEquals(0L, requireNotNull(zero.knownInputTokens))
+        assertFalse(zero.isInputFullyKnown)
+        assertEquals(0L, requireNotNull(totals().knownInputTokens))
+        assertTrue(totals().isInputFullyKnown)
+        val saturated = totals(row.copy(uncachedInputTokens = Long.MAX_VALUE, cachedInputTokens = 1L))
+        assertEquals(Long.MAX_VALUE, requireNotNull(saturated.knownInputTokens))
+    }
+
+    private fun totals(vararg rows: TokenStatsRequestRow): TokenStatsInsightsTotals =
+        InsightsAccumulator(TokenStatsQueryParams(PricingCurrency.CNY, manualRate = 7.0))
+            .apply { rows.forEach { add(it) } }.result()
 
     private fun assertLevels(kind: TokenStatsRatioKind, vararg cases: Pair<Double?, TokenStatsRatioLevel>) {
         cases.forEach { (ratio, level) -> assertEquals(level, tokenStatsRatioLevel(ratio, kind)) }

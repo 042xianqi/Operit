@@ -70,6 +70,17 @@ data class TokenStatsInsightsTotals(
     val cacheReadCoverage: TokenStatsCacheReadCoverage? = null,
 )
 
+/** 输入按已经记录的分量累计；完全没有已知分量时保留未知，不把缺失当作零。 */
+internal val TokenStatsInsightsTotals.knownInputTokens: Long?
+    get() {
+        val parts = listOf(uncachedInput, cachedInput, cacheWrite)
+        if (requests > 0L && parts.none { it.knownEventCount > 0L }) return null
+        return parts.fold(0L) { sum, part -> TokenCostCalculator.saturatedAdd(sum, part.knownSum) }
+    }
+
+internal val TokenStatsInsightsTotals.isInputFullyKnown: Boolean
+    get() = uncachedInput.isFullyKnown && cachedInput.isFullyKnown && cacheWrite.isFullyKnown
+
 /** 比率只用三类输入均已知且非负的成功用量事实；其他请求列为排除，历史批次按请求数计覆盖。 */
 data class TokenStatsCacheReadCoverage(
     val completeRequests: Long,

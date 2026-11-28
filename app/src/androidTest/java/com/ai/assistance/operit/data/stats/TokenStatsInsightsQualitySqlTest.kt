@@ -12,6 +12,7 @@ import java.time.ZoneId
 import java.util.concurrent.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -109,9 +110,11 @@ class TokenStatsInsightsQualitySqlTest {
         assertEquals(17L, totals.requests)
         val statuses = tokenStatsSuccessCoverage(totals)
         assertEquals(6L, statuses.successfulRequests)
-        assertEquals(9L, statuses.knownStatusRequests)
+        assertEquals(7L, statuses.evaluatedRequests)
         assertEquals(8L, statuses.unknownStatusRequests)
-        assertEquals(6.0 / 9.0, requireNotNull(statuses.ratio), 1e-9)
+        assertEquals(6.0 / 7.0, requireNotNull(statuses.ratio), 1e-9)
+        assertEquals(2_830L, requireNotNull(totals.knownInputTokens))
+        assertFalse(totals.isInputFullyKnown)
         val cache = requireNotNull(totals.cacheReadCoverage)
         assertEquals(5L, cache.completeRequests)
         assertEquals(12L, cache.missingRequests)
@@ -119,6 +122,34 @@ class TokenStatsInsightsQualitySqlTest {
         assertEquals(100.0, cache.cachedInputTokens, 0.0)
         assertEquals(250.0, cache.totalInputTokens, 0.0)
         assertEquals(0.40, requireNotNull(cache.ratio), 1e-9)
+    }
+
+    @Test
+    fun cancelledLogsKeepRequestCountWithoutLoweringSuccessRateOrHidingKnownInput() = withDatabase { db ->
+        repeat(342) { index ->
+            val id = "success-$index"
+            log(db, id, duration = 1L, status = "SUCCESS")
+            fact(db, id, output = 1L, input = 30L, cached = 60L, write = 10L, totalInput = 100L)
+        }
+        repeat(28) { index -> log(db, "cancel-$index", duration = 1L, status = "CANCELLED") }
+        val totals = TokenStatsInsightsService.aggregate(
+            db, prices, TokenStatsInsightsFilter(), params, ZoneId.of("UTC"), TokenStatsInsightsGranularity.DAILY, {},
+        ).totals
+        assertEquals(370L, totals.requests)
+        assertEquals(28L, totals.unconfirmedUsageRequests)
+        val success = tokenStatsSuccessCoverage(totals)
+        assertEquals(342L, success.evaluatedRequests)
+        assertEquals(0L, success.unknownStatusRequests)
+        assertEquals(1.0, requireNotNull(success.ratio), 0.0)
+        assertEquals(34_200L, requireNotNull(totals.knownInputTokens))
+        assertFalse(totals.isInputFullyKnown)
+        val cancelled = TokenStatsInsightsService.aggregate(
+            db, prices, TokenStatsInsightsFilter(statuses = setOf("CANCELLED")), params,
+            ZoneId.of("UTC"), TokenStatsInsightsGranularity.DAILY, {},
+        ).totals
+        assertEquals(28L, cancelled.requests)
+        assertNull(tokenStatsSuccessCoverage(cancelled).ratio)
+        assertNull(cancelled.knownInputTokens)
     }
 
     @Test

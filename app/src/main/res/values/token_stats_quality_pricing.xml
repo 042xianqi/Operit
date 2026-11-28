@@ -11,4 +11,5 @@
     <string name="token_stats_design_cache_no_samples">暂无有效缓存样本 · 已排除 %1$s 次</string>
     <string name="token_stats_design_cache_no_input">%1$s 次有效请求的输入为 0 · 已排除 %2$s 次</string>
     <string name="token_stats_design_success_coverage">%1$s 个有效样本 · %2$s 个状态未知</string>
+    <string name="token_stats_design_partial_tokens">%1$s（已知部分）</string>
 </resources>

@@ -36,25 +36,26 @@ internal val TokenStatsCacheReadCoverage.ratio: Double?
 
 internal data class TokenStatsSuccessCoverage(
     val successfulRequests: Long,
-    val knownStatusRequests: Long,
+    val evaluatedRequests: Long,
     val unknownStatusRequests: Long,
 ) {
     val ratio: Double?
-        get() = if (knownStatusRequests > 0L) successfulRequests.toDouble() / knownStatusRequests else null
+        get() = if (evaluatedRequests > 0L) successfulRequests.toDouble() / evaluatedRequests else null
 }
 
 internal fun tokenStatsSuccessCoverage(totals: TokenStatsInsightsTotals): TokenStatsSuccessCoverage {
-    var known = 0L
+    var evaluated = 0L
     var unknown = totals.unknownStatusRequests
     totals.statusCounts.forEach { (status, count) ->
         when (status) {
-            TokenRequestLogEntity.SUCCESS, TokenRequestLogEntity.FAILED, TokenRequestLogEntity.CANCELLED,
-            // 流正常结束但未确认成功：状态明确，只计入分母。
-            TokenRequestLogEntity.COMPLETED -> known = TokenCostCalculator.saturatedAdd(known, count)
+            TokenRequestLogEntity.SUCCESS, TokenRequestLogEntity.FAILED ->
+                evaluated = TokenCostCalculator.saturatedAdd(evaluated, count)
+            // 取消与未确认成功的正常结束都不等于失败，也不属于状态未知。
+            TokenRequestLogEntity.CANCELLED, TokenRequestLogEntity.COMPLETED -> Unit
             else -> unknown = TokenCostCalculator.saturatedAdd(unknown, count)
         }
     }
-    return TokenStatsSuccessCoverage(totals.statusCounts[TokenRequestLogEntity.SUCCESS] ?: 0L, known, unknown)
+    return TokenStatsSuccessCoverage(totals.statusCounts[TokenRequestLogEntity.SUCCESS] ?: 0L, evaluated, unknown)
 }
 
 internal enum class TokenStatsRatioKind(val greenFrom: Double, val yellowFrom: Double) {

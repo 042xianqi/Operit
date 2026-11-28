@@ -11,4 +11,5 @@
     <string name="token_stats_design_cache_no_samples">No valid cache samples · %1$s excluded</string>
     <string name="token_stats_design_cache_no_input">Zero input across %1$s valid requests · %2$s excluded</string>
     <string name="token_stats_design_success_coverage">%1$s valid samples · %2$s unknown statuses</string>
+    <string name="token_stats_design_partial_tokens">%1$s (known portion)</string>
 </resources>

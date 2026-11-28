@@ -131,9 +131,12 @@ private fun StatsOverviewHero(
 
 @Composable
 private fun StatsOverviewMetrics(totals: TokenStatsInsightsTotals, unit: TokenStatsDisplayUnit) {
-    val inputParts = listOf(totals.uncachedInput, totals.cachedInput, totals.cacheWrite)
-    val input = inputParts.fold(0L) { sum, part -> TokenCostCalculator.saturatedAdd(sum, part.knownSum) }
-    val inputText = if (inputParts.all { it.isFullyKnown }) formatTokenCount(input, unit) else "—"
+    val input = totals.knownInputTokens
+    val inputText = when {
+        input == null -> "—"
+        totals.isInputFullyKnown -> formatTokenCount(input, unit)
+        else -> stringResource(R.string.token_stats_design_partial_tokens, formatTokenCount(input, unit))
+    }
     val cacheCoverage = totals.cacheReadCoverage
     val cacheRate = cacheCoverage?.ratio
     val successCoverage = tokenStatsSuccessCoverage(totals)
@@ -155,7 +158,7 @@ private fun StatsOverviewMetrics(totals: TokenStatsInsightsTotals, unit: TokenSt
     }
     val successNote = stringResource(
         R.string.token_stats_design_success_coverage,
-        overviewCount(successCoverage.knownStatusRequests), overviewCount(successCoverage.unknownStatusRequests),
+        overviewCount(successCoverage.evaluatedRequests), overviewCount(successCoverage.unknownStatusRequests),
     )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
