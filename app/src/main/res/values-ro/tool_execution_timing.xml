@@ -6,4 +6,8 @@
     <string name="tool_timing_running">În execuție</string>
     <string name="tool_timing_stopped">Oprit</string>
     <string name="tool_timing_searches">%1$d căutări</string>
+    <string name="tool_timing_editing">Se editează instrumentul</string>
+    <string name="tool_timing_waiting">În așteptarea execuției</string>
+    <string name="tool_timing_thoughts">%1$d raționamente</string>
+    <string name="tool_timing_detail_elapsed">Timp de execuție: %1$d ms</string>
 </resources>

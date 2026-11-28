@@ -45,7 +45,7 @@ class ThinkToolsRowsTest {
     }
 
     @Test
-    fun singleHeaderBetweenPrefaceAndAnswerKeepsInterleavedExplanationAndCard() {
+    fun streamingLocalHeaderKeepsInterleavedExplanationAndStaticUsesTotalControl() {
         val explanation = "中途说明。".repeat(1000)
         val nodes = listOf(node("前言", xml = false), node("<think>开始思考</think>")) + tools(1) +
             listOf(node(explanation, xml = false), node("<html>原生卡片</html>"), node("<thinking>再次思考</thinking>")) +
@@ -55,7 +55,7 @@ class ThinkToolsRowsTest {
         val group = groups.filterIsInstance<MarkdownGroupedItem.Group>().single()
         assertEquals(1, group.startIndex)
         assertEquals(8, group.endIndexInclusive)
-        assertEquals(-1, completedProcessEnd(nodes))
+        assertEquals(8, completedProcessEnd(nodes))
         fun rows(expanded: Boolean) = buildThinkToolsRows(groups, nodes, mapOf(group.stableKey to expanded)) {
             grouper.describeGroup(it, nodes, isMessageStreaming = false)
         }
@@ -65,15 +65,49 @@ class ThinkToolsRowsTest {
         assertEquals(2, header.info.thoughtCount)
         val content = expanded.filterIsInstance<ThinkToolsRow.Content>()
         assertEquals(nodes.indices.toList(), content.map { it.index }.distinct())
-        assertEquals((1..8).toList(), content.filter { it.inGroup }.map { it.index }.distinct())
+        assertEquals(listOf(1, 2, 3, 6, 7, 8), content.filter { it.inGroup }.map { it.index })
         val pieces = content.filter { it.index == 4 }
         assertTrue(pieces.size > 1)
         assertEquals(explanation, pieces.joinToString("") { it.node!!.content })
         assertEquals(markdownNodeIdentityKeys(nodes)[5], content.single { it.index == 5 }.key)
 
         val collapsed = rows(false)
-        assertEquals(listOf(0, 9, 10), collapsed.filterIsInstance<ThinkToolsRow.Content>().map { it.index })
+        val collapsedContent = collapsed.filterIsInstance<ThinkToolsRow.Content>()
+        assertEquals(listOf(0, 4, 5, 9, 10), collapsedContent.map { it.index }.distinct())
+        assertEquals(content.filterNot { it.inGroup }, collapsedContent)
         assertEquals(1, collapsed.filterIsInstance<ThinkToolsRow.Header>().size)
+    }
+
+    @Test
+    fun nativeA2uiRetainsOriginalIndicesAndKeysInEveryProjection() {
+        val card = node("```a2ui\n{}\n```", xml = false).copy(type = MarkdownProcessorType.CODE_BLOCK)
+        val nodes = listOf(card, node("前言", xml = false)) + tools(1) +
+            listOf(card, node("中途说明", xml = false)) + tools(1) +
+            listOf(card, node("答案", xml = false))
+        val grouper = grouper()
+        val groups = grouper.group(nodes, "test")
+        val group = groups.filterIsInstance<MarkdownGroupedItem.Group>().single()
+        val end = completedProcessEnd(nodes, hasA2uiOwner = true)
+        assertEquals(8, end)
+        for (split in listOf(false, true)) {
+            fun project(local: Boolean, folded: Boolean) = buildThinkToolsRows(
+                groups, nodes, mapOf(group.stableKey to !folded), hasA2uiOwner = true,
+                processEnd = if (local) -1 else end, processExpanded = !folded, splitPlainText = split,
+            ) { grouper.describeGroup(it, nodes, isMessageStreaming = local) }
+            val all = listOf(project(true, true), project(true, false), project(false, true), project(false, false))
+            for (rows in all) {
+                val cards = rows.filterIsInstance<ThinkToolsRow.Content>().filter { nodes[it.index] == card }
+                assertEquals(listOf(0, 4, 8), cards.map { it.index })
+                assertEquals(listOf("CODE_BLOCK-0", "CODE_BLOCK-1", "CODE_BLOCK-2"), cards.map { it.key })
+                assertTrue(cards.none { it.inGroup || it.expandProcessContent })
+            }
+            assertEquals(listOf(0, 1, 4, 5, 8, 9), all[0].filterIsInstance<ThinkToolsRow.Content>().map { it.index })
+            assertEquals(listOf(0, 4, 8, 9), all[2].filterIsInstance<ThinkToolsRow.Content>().map { it.index })
+            assertTrue(all[2].none { it is ThinkToolsRow.Header })
+            assertTrue(all[3].none { it is ThinkToolsRow.Header })
+            assertEquals(listOf(2, 3, 6, 7), all[3].filterIsInstance<ThinkToolsRow.Content>()
+                .filter { it.expandProcessContent }.map { it.index })
+        }
     }
 
     @Test
@@ -102,19 +136,26 @@ class ThinkToolsRowsTest {
     }
 
     @Test
-    fun manualCollapseAppliesToLaterBatchesButNotToOutsideText() {
+    fun manualCollapseAppliesToLaterProcessNodesButNotToInterleavedBody() {
         val grouper = grouper()
         val prefix = listOf(node("前言", xml = false)) + tools(1)
         val first = grouper.group(prefix, "test").filterIsInstance<MarkdownGroupedItem.Group>().single()
         val nodes = prefix + node("中途说明", xml = false) + tools(1) + node("最终正文", xml = false)
-        val groups = grouper.group(nodes, "test")
-        val rows = buildThinkToolsRows(groups, nodes, mapOf(first.stableKey to false)) {
-            grouper.describeGroup(it, nodes, isMessageStreaming = true)
+        for (streaming in listOf(true, false)) {
+            val current = if (streaming) nodes else nodes.dropLast(1)
+            val processEnd = completedProcessEnd(current, streaming = streaming)
+            assertEquals(-1, processEnd)
+            val groups = grouper.group(current, "test")
+            val rows = buildThinkToolsRows(groups, current, mapOf(first.stableKey to false), processEnd = processEnd) {
+                grouper.describeGroup(it, current, isMessageStreaming = streaming)
+            }
+            val header = rows.filterIsInstance<ThinkToolsRow.Header>().single()
+            assertEquals(first.stableKey, header.info.group.stableKey)
+            assertFalse(header.expanded)
+            val body = rows.filterIsInstance<ThinkToolsRow.Content>()
+            assertEquals(if (streaming) listOf(0, 3, nodes.lastIndex) else listOf(0, 3), body.map { it.index })
+            assertTrue(body.none { it.inGroup })
         }
-        val header = rows.filterIsInstance<ThinkToolsRow.Header>().single()
-        assertEquals(first.stableKey, header.info.group.stableKey)
-        assertFalse(header.expanded)
-        assertEquals(listOf(0, nodes.lastIndex), rows.filterIsInstance<ThinkToolsRow.Content>().map { it.index })
     }
 
     @Test

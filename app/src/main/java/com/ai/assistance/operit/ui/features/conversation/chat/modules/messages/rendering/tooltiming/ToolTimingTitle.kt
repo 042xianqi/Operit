@@ -31,7 +31,7 @@ internal fun rememberMessageToolExecutions(message: ChatMessage): List<ToolCallE
     }
 }
 
-/** 计时由消息运行态驱动，正文暂停或按静态分段呈现时仍持续刷新。 */
+/** 只在工具执行区间内刷新；正文暂停或按静态分段呈现不影响计时。 */
 @Composable
 internal fun rememberToolElapsedMillis(summary: ToolTimingSummary): Long? {
     val ticking = summary.ticking()
@@ -53,21 +53,29 @@ internal fun toolTimingTitle(
     summary: ToolTimingSummary,
     thoughtCount: Int = 0,
     searchCount: Int = 0,
-    isMessageStreaming: Boolean = false,
     toolCount: Int = summary.calls.size,
 ): String {
+    val searches = if (searchCount > 0) stringResource(R.string.tool_timing_searches, searchCount) else null
+    if (toolCount == 0) {
+        // 搜索没有应用侧工具执行事件，独立显示计数，不推断其执行状态。
+        val thoughts = if (thoughtCount > 0) stringResource(R.string.tool_timing_thoughts, thoughtCount) else null
+        return if (thoughts == null && searches == null) stringResource(R.string.tool_result_block)
+        else listOfNotNull(thoughts, searches).joinToString(" · ")
+    }
+
     val millis = rememberToolElapsedMillis(summary)
-    val status = when {
+    val status = stringResource(when {
+        summary.ticking() -> R.string.tool_timing_running
+        summary.editing -> R.string.tool_timing_editing
+        summary.waiting -> R.string.tool_timing_waiting
         summary.stopped -> R.string.tool_timing_stopped
-        isMessageStreaming || summary.ticking() -> R.string.tool_timing_running
-        summary.complete || summary.calls.isEmpty() -> R.string.tool_timing_completed
+        summary.complete -> R.string.tool_timing_completed
         else -> R.string.tool_call_block
-    }
+    })
     val title = if (thoughtCount > 0) {
-        stringResource(R.string.tool_timing_combined, stringResource(status), thoughtCount, toolCount)
+        stringResource(R.string.tool_timing_combined, status, thoughtCount, toolCount)
     } else {
-        stringResource(R.string.tool_timing_simple, stringResource(status), toolCount)
+        stringResource(R.string.tool_timing_simple, status, toolCount)
     }
-    val counted = if (searchCount > 0) title + " · " + stringResource(R.string.tool_timing_searches, searchCount) else title
-    return if (millis == null) counted else formatElapsedDuration(millis) + " · " + counted
+    return listOfNotNull(millis?.let(::formatElapsedDuration), title, searches).joinToString(" · ")
 }

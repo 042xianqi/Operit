@@ -82,13 +82,12 @@ class ThinkToolsAutoExpansionTest {
         val afterHeader = after.filterIsInstance<ThinkToolsRow.Header>().single()
         assertEquals(beforeHeader.key, afterHeader.key)
         assertTrue(afterHeader.expanded)
-        assertTrue(afterHeader.info.isMessageStreaming)
         assertEquals(4, afterHeader.info.toolCount)
         val beforeRows = before.filterIsInstance<ThinkToolsRow.Content>()
         val afterRows = after.filterIsInstance<ThinkToolsRow.Content>()
         assertEquals(beforeRows.map { it.key }, afterRows.take(beforeRows.size).map { it.key })
         assertEquals(nodes.indices.toList(), afterRows.map { it.index })
-        assertTrue(afterRows[4].inGroup && afterRows[5].inGroup)
+        assertTrue(afterRows.slice(4..5).none { it.inGroup })
         assertFalse(afterRows.last().inGroup)
     }
 

@@ -52,6 +52,8 @@ class LiveToolTimingAndroidTest {
         val renderNodes = mutableStateOf(listOf(toolTimingCall("same-file"), toolTimingResult(0)))
         val streaming = mutableStateOf(true)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val editing = context.getString(R.string.tool_timing_editing)
+        val waiting = context.getString(R.string.tool_timing_waiting)
         val running = context.getString(R.string.tool_timing_running)
         val completed = context.getString(R.string.tool_timing_completed)
         fun summary(status: String, count: Int) = context.getString(R.string.tool_timing_simple, status, count)
@@ -89,16 +91,27 @@ class LiveToolTimingAndroidTest {
         }
 
         composeRule.mainClock.advanceTimeByFrame()
-        assertTitle("420ms · ${summary(running, 1)}")
+        assertTitle("420ms · ${summary(completed, 1)}")
         composeRule.runOnIdle {
-            renderNodes.value = renderNodes.value + listOf(
-                plainTimingNode("接下来核对相同文件"), toolTimingCall("same-file"),
-            )
+            renderNodes.value = renderNodes.value + plainTimingNode("接下来核对相同文件")
         }
         composeRule.mainClock.advanceTimeByFrame()
+        assertTitle("420ms · ${summary(completed, 1)}")
+
+        composeRule.runOnIdle {
+            renderNodes.value = renderNodes.value + xmlTimingNode("<tool name=\"read_file\"><param name=\"path\">same")
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        assertTitle("420ms · ${summary(editing, 2)}")
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        assertTitle("420ms · ${summary(editing, 2)}")
+        composeRule.runOnIdle {
+            renderNodes.value = renderNodes.value.dropLast(1) + toolTimingCall("same-file")
+            state.update(ToolCallExecution(2, ToolExecutionTiming.clockId))
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        assertTitle("420ms · ${summary(waiting, 2)}")
         val activeSummary = summary(running, 2)
-        composeRule.onAllNodes(titleMatcher(running, substring = true)).assertCountEquals(1)
-        assertTitle("420ms · $activeSummary")
 
         val secondStart = SystemClock.elapsedRealtime()
         composeRule.runOnIdle {
@@ -132,18 +145,19 @@ class LiveToolTimingAndroidTest {
         composeRule.runOnIdle {
             state.update(ToolCallExecution(2, ToolExecutionTiming.clockId, secondStart, 790L, secondEnd))
         }
-        // 最新一批计时完成但尚无结果正文；状态保持执行中，耗时已固定为两批之和。
+        // 终态先于按顺序发布的结果；保持正文继续流式输出，标题也应立即完成。
+        val finalTitle = "1.21s · ${summary(completed, 2)}"
         composeRule.waitUntil(10_000L) {
             composeRule.mainClock.advanceTimeBy(120L)
-            composeRule.onAllNodes(titleMatcher("1.21s · $activeSummary")).fetchSemanticsNodes().size == 1
+            composeRule.onAllNodes(titleMatcher(finalTitle)).fetchSemanticsNodes().size == 1
         }
         composeRule.runOnIdle {
-            renderNodes.value = renderNodes.value + toolTimingResult(1)
-            streaming.value = false
+            renderNodes.value = renderNodes.value + toolTimingResult(1) + plainTimingNode("继续生成最终答案")
         }
         composeRule.mainClock.advanceTimeBy(1_000L)
-        val finalTitle = "1.21s · ${summary(completed, 2)}"
         assertTitle(finalTitle)
+        composeRule.runOnIdle { streaming.value = false }
+        composeRule.mainClock.advanceTimeByFrame()
         // 让真实单调时钟也跨过结束点；只快进 Compose 时钟不能证明耗时停止。
         composeRule.waitUntil(10_000L) {
             composeRule.mainClock.advanceTimeBy(120L)

@@ -35,6 +35,8 @@ import com.ai.assistance.operit.ui.common.markdown.XmlRenderPluginRegistry
 import com.ai.assistance.operit.ui.common.markdown.lazy.rememberMarkdownCardValue
 import com.ai.assistance.operit.ui.common.markdown.lazy.splitPlainMarkdownNode
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.FileDiff
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ToolExecutionTimingDetails
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.LocalToolTimingIndex
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.FileDiffDisplay
 import com.ai.assistance.operit.util.markdown.MarkdownNodeStable
 import com.ai.assistance.operit.util.markdown.MarkdownProcessorType
@@ -58,6 +60,8 @@ internal fun WaifuProcessToolCard(
         name = if (request != null) requestContent.name else resultContent.name,
         parameters = requestContent.parameters,
     )
+    val timingIndex = LocalToolTimingIndex.current
+    val timing = call.requestIndex?.let(timingIndex::tool)
     val normalizedStatus = content.status?.lowercase()
     val state = when {
         normalizedStatus == "success" -> stringResource(R.string.success)
@@ -73,6 +77,7 @@ internal fun WaifuProcessToolCard(
         textColor = textColor,
         isError = normalizedStatus == "error",
         summary = content.parameters.lineSequence().firstOrNull().orEmpty().take(120),
+        detailContent = if (timing == null) null else { { ToolExecutionTimingDetails(timing) } },
         body = {
             SelectionContainer { Text(content.name, color = textColor, style = MaterialTheme.typography.labelMedium) }
             if (request != null) {

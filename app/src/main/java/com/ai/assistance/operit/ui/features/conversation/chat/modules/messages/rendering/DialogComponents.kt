@@ -38,7 +38,7 @@ import com.ai.assistance.operit.ui.features.conversation.chat.foundation.layout.
  * @param content 要显示的完整内容字符串
  * @param icon 标题旁的图标
  * @param onDismiss 请求关闭弹窗的回调
- * @param onCopy 请求复制内容的回调
+ * @param detailContent 详情中显示的附加信息，不改动原始内容
  * @param isDiffContent 是否为Diff内容，如果是，则使用Diff渲染器
  */
 @Composable
@@ -47,7 +47,8 @@ fun ContentDetailDialog(
     content: String,
     icon: ImageVector,
     onDismiss: () -> Unit,
-    isDiffContent: Boolean = false
+    isDiffContent: Boolean = false,
+    detailContent: (@Composable () -> Unit)? = null,
 ) {
     var isRawView by remember { mutableStateOf(false) }
     val isXmlContent = remember(content) { content.trim().startsWith("<") }
@@ -108,6 +109,12 @@ fun ContentDetailDialog(
                 Spacer(modifier = Modifier.height(16.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(modifier = Modifier.height(16.dp))
+
+                // 执行元数据只在详情中组合，不占用工具主行的参数宽度。
+                if (detailContent != null) {
+                    detailContent()
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
 
                 // 内容区域
                 Box(

@@ -6,4 +6,8 @@
     <string name="tool_timing_running">En ejecución</string>
     <string name="tool_timing_stopped">Detenido</string>
     <string name="tool_timing_searches">%1$d búsquedas</string>
+    <string name="tool_timing_editing">Editando herramienta</string>
+    <string name="tool_timing_waiting">En espera de ejecución</string>
+    <string name="tool_timing_thoughts">%1$d razonamientos</string>
+    <string name="tool_timing_detail_elapsed">Tiempo de ejecución: %1$d ms</string>
 </resources>

@@ -6,7 +6,12 @@ import com.ai.assistance.operit.ui.common.markdown.lazy.LocalMarkdownCardStateSt
 import com.ai.assistance.operit.ui.common.markdown.lazy.LocalMarkdownRenderFragment
 import com.ai.assistance.operit.ui.common.markdown.lazy.MarkdownCardStateStore
 import com.ai.assistance.operit.ui.common.markdown.lazy.markdownNodeIdentityKeys
+import com.ai.assistance.operit.ui.common.a2ui.LocalA2uiOwner
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.CustomXmlRenderer
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ThinkToolsHeader
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ThinkToolsRow
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ThinkToolsXmlNodeGrouper
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.buildThinkToolsRows
 import com.ai.assistance.operit.util.logging.AppLogger
 import android.widget.ImageView
 import androidx.collection.LruCache
@@ -892,6 +897,12 @@ internal suspend fun parseMarkdownToNodes(content: String): List<MarkdownNode> {
             nodes += MarkdownNode(type, initialContent = block.content)
         }
     }
+    // 容器的可见子树与实际递归绘制使用同一套语法，折叠不会把引用中的卡片当成正文。
+    for (node in nodes) {
+        for (body in markdownContainerBodies(node.type, node.content.toString())) {
+            node.children.addAll(parseMarkdownToNodes(body))
+        }
+    }
     return nodes
 }
 
@@ -1343,24 +1354,37 @@ internal fun UnifiedMarkdownCanvas(
     val processId = LocalResponseProcessId.current
     val processChatId = LocalResponseProcessChatId.current
     val thinkToolsGrouper = nodeGrouper as? ThinkToolsXmlNodeGrouper
-    val processEnd = completedProcessEnd(
-        nodeSnapshot,
-        collapseEnabled = collapseCompletedProcess && processId != null,
-        streaming = LocalMarkdownRenderMode.current == MarkdownRenderMode.STREAMING,
-        showThinkingProcess = thinkToolsGrouper?.showThinkingProcess != false,
-    )
+    val streaming = LocalMarkdownRenderMode.current == MarkdownRenderMode.STREAMING
+    val showStatusTags = (xmlRenderer as? CustomXmlRenderer)?.showStatusTags != false
+    val hasA2uiOwner = LocalA2uiOwner.current != null
+    val hideProcessContent = LocalMarkdownProcessContentHidden.current
+    val processEnd = remember(nodeSnapshot, collapseCompletedProcess, processId, streaming, thinkToolsGrouper, showStatusTags, hasA2uiOwner) {
+        completedProcessEnd(
+            nodeSnapshot,
+            collapseEnabled = collapseCompletedProcess && processId != null && thinkToolsGrouper != null,
+            streaming = streaming,
+            showThinkingProcess = thinkToolsGrouper?.showThinkingProcess != false,
+            showStatusTags = showStatusTags,
+            hasA2uiOwner = hasA2uiOwner,
+        )
+    }
     val processExpanded = processEnd >= 0 && processId != null &&
         ResponseProcessExpansionState.isExpanded(processChatId, processId)
-    val displayedItems = groupedItems.filter { item ->
-        val end = when (item) {
-            is MarkdownGroupedItem.Single -> item.index
-            is MarkdownGroupedItem.Group -> item.endIndexInclusive
-        }
-        responseProcessItemVisible(end, processEnd, processExpanded)
+    val rows = thinkToolsGrouper?.let { grouper ->
+        buildThinkToolsRows(
+            groupedItems, nodeSnapshot, grouper.expansionOverrides,
+            showThinkingProcess = grouper.showThinkingProcess,
+            showStatusTags = showStatusTags,
+            hasA2uiOwner = hasA2uiOwner,
+            processEnd = processEnd,
+            processExpanded = processExpanded,
+            forceExpandGroups = grouper.forceExpandGroups,
+            splitPlainText = false,
+        ) { group -> grouper.describeGroup(group, nodeSnapshot, isMessageStreaming = streaming) }
     }
     val cardStore = LocalMarkdownCardStateStore.current
-    // 展开与收起会卸载卡片，使用原节点身份保留用户已编辑的状态。
-    val documentCardStore = if (cardStore == null && groupedItems.any { it is MarkdownGroupedItem.Group }) {
+    // XML 详情状态随原节点键持有；原生 A2UI 始终留在本层，不需要重建来恢复表单。
+    val documentCardStore = if (cardStore == null && (thinkToolsGrouper != null || groupedItems.any { it is MarkdownGroupedItem.Group })) {
         val values = rememberSaveable(saver = DocumentCardValueSaver) { mutableStateMapOf<String, Any?>() }
         val nodeKeys = remember(nodeSnapshot) { markdownNodeIdentityKeys(nodeSnapshot) }
         remember(nodeKeys, values) { MarkdownCardStateStore(nodeKeys, values) }
@@ -1395,11 +1419,49 @@ internal fun UnifiedMarkdownCanvas(
                 onClick = { ResponseProcessExpansionState.toggle(processChatId, processId) },
             )
         }
-        displayedItems.forEach { item ->
+        if (thinkToolsGrouper != null && rows != null) {
+            rows.forEach { row ->
+                key(row.key) {
+                    when (row) {
+                        is ThinkToolsRow.Header -> ThinkToolsHeader(
+                            row = row,
+                            textColor = textColor,
+                            onToggle = { thinkToolsGrouper.expansionOverrides[row.info.group.stableKey] = !row.expanded },
+                            forceExpanded = thinkToolsGrouper.forceExpandGroups,
+                        )
+                        is ThinkToolsRow.Content -> {
+                            val index = row.index
+                            CompositionLocalProvider(
+                                LocalMarkdownProcessExpanded provides row.expandProcessContent,
+                                LocalMarkdownProcessContentHidden provides row.processContentHidden,
+                            ) {
+                                AnimatedNode(
+                                    nodeKey = nodeKeyForIndex(index),
+                                    node = nodeSnapshot[index],
+                                    index = index,
+                                    isVisible = nodeAnimationStates[nodeKeyForIndex(index)] ?: true,
+                                    textColor = textColor,
+                                    fontSize = fontSize,
+                                    onLinkClick = handleLink,
+                                    xmlRenderer = xmlRenderer,
+                                    xmlStream = xmlStreamsByIndex[index],
+                                    enableDialogs = enableDialogs,
+                                    fillMaxWidth = fillMaxWidth,
+                                    isLastNode = index == lastRenderableIndex,
+                                    modifier = modifierForNode(index).padding(start = if (row.inGroup) 24.dp else 0.dp),
+                                )
+                            }
+                        }
+                        is ThinkToolsRow.WaifuHeader, is ThinkToolsRow.WaifuTool -> error("普通 Markdown 不产生 Waifu 行")
+                    }
+                }
+            }
+        } else groupedItems.forEach { item ->
             when (item) {
                 is MarkdownGroupedItem.Single -> {
                     val index = item.index
                     val node = nodeSnapshot[index]
+                    if (hideProcessContent && !isNativeA2uiNode(node, hasA2uiOwner)) return@forEach
                     val nodeKey = nodeKeyForIndex(index)
                     key(nodeKey) {
                         AnimatedNode(

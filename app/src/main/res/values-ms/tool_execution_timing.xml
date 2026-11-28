@@ -6,4 +6,8 @@
     <string name="tool_timing_running">Sedang berjalan</string>
     <string name="tool_timing_stopped">Dihentikan</string>
     <string name="tool_timing_searches">%1$d carian</string>
+    <string name="tool_timing_editing">Sedang menyunting alat</string>
+    <string name="tool_timing_waiting">Menunggu pelaksanaan</string>
+    <string name="tool_timing_thoughts">%1$d pemikiran</string>
+    <string name="tool_timing_detail_elapsed">Masa pelaksanaan: %1$d ms</string>
 </resources>

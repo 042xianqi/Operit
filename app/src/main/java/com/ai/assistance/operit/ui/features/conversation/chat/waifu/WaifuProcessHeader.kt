@@ -24,8 +24,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
-import com.ai.assistance.operit.ui.common.markdown.LocalMarkdownRenderMode
-import com.ai.assistance.operit.ui.common.markdown.MarkdownRenderMode
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.toolTimingTitle
 import com.ai.assistance.operit.ui.common.format.formatElapsedDuration
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.ToolTimingSummary
@@ -53,7 +51,6 @@ internal fun WaifuProcessHeader(
             timing,
             thoughtCount = thoughtCount,
             toolCount = toolCount,
-            isMessageStreaming = LocalMarkdownRenderMode.current == MarkdownRenderMode.STREAMING,
         )
         thoughtCount > 0 -> stringResource(R.string.thinking_process)
         else -> stringResource(R.string.tool_result_block)

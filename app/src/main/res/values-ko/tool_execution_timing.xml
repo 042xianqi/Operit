@@ -6,4 +6,8 @@
     <string name="tool_timing_running">실행 중</string>
     <string name="tool_timing_stopped">중지됨</string>
     <string name="tool_timing_searches">검색 %1$d회</string>
+    <string name="tool_timing_editing">도구 편집 중</string>
+    <string name="tool_timing_waiting">실행 대기 중</string>
+    <string name="tool_timing_thoughts">사고 %1$d회</string>
+    <string name="tool_timing_detail_elapsed">실행 시간: %1$d ms</string>
 </resources>

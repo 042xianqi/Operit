@@ -6,4 +6,8 @@
     <string name="tool_timing_running">Running</string>
     <string name="tool_timing_stopped">Stopped</string>
     <string name="tool_timing_searches">%1$d searches</string>
+    <string name="tool_timing_editing">Editing tool</string>
+    <string name="tool_timing_waiting">Waiting to run</string>
+    <string name="tool_timing_thoughts">%1$d thoughts</string>
+    <string name="tool_timing_detail_elapsed">Execution time: %1$d ms</string>
 </resources>

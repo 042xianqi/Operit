@@ -37,6 +37,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.ToolTimingSummary
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.rememberToolElapsedMillis
+import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -49,7 +52,8 @@ fun CompactToolDisplay(
         params: String = "",
         textColor: Color,
         modifier: Modifier = Modifier,
-        enableDialog: Boolean = true  // 新增参数：是否启用弹窗功能，默认启用
+        enableDialog: Boolean = true,
+        detailContent: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val (displayToolName, displayParams) = remember(toolName, params) {
@@ -68,12 +72,13 @@ fun CompactToolDisplay(
     }
 
     // 显示详细内容的弹窗 - 仅在启用弹窗时显示
-    if (showDetailDialog && hasParams && enableDialog) {
+    if (showDetailDialog && (hasParams || detailContent != null) && enableDialog) {
         ContentDetailDialog(
             title = "$displayToolName ${context.getString(R.string.tool_call_parameters)}",
             content = displayParams,
             icon = getToolIcon(displayToolName),
-            onDismiss = { showDetailDialog = false }
+            onDismiss = { showDetailDialog = false },
+            detailContent = detailContent,
         )
     }
 
@@ -88,7 +93,7 @@ fun CompactToolDisplay(
         summaryColor = themeScriptContentColor("toolCard", textColor).copy(alpha = 0.7f),
         modifier = modifier.themeScriptDecoration("toolCard"),
         onClick =
-            if (hasParams && enableDialog) {
+            if ((hasParams || detailContent != null) && enableDialog) {
                 { showDetailDialog = true }
             } else {
                 null
@@ -103,7 +108,8 @@ fun DetailedToolDisplay(
         params: String = "",
         textColor: Color,
         modifier: Modifier = Modifier,
-        enableDialog: Boolean = true  // 新增参数：是否启用弹窗功能，默认启用
+        enableDialog: Boolean = true,
+        detailContent: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val (displayToolName, displayParams) = remember(toolName, params) {
@@ -123,12 +129,13 @@ fun DetailedToolDisplay(
         buildToolParamsSizeLabel(context, displayParams)
     }
 
-    if (showDetailDialog && hasParams && enableDialog) {
+    if (showDetailDialog && (hasParams || detailContent != null) && enableDialog) {
         ContentDetailDialog(
             title = "$displayToolName ${context.getString(R.string.tool_call_parameters)}",
             content = displayParams,
             icon = getToolIcon(displayToolName),
-            onDismiss = { showDetailDialog = false }
+            onDismiss = { showDetailDialog = false },
+            detailContent = detailContent,
         )
     }
 
@@ -141,12 +148,25 @@ fun DetailedToolDisplay(
         summaryColor = themeScriptContentColor("toolCard", textColor).copy(alpha = 0.7f),
         modifier = modifier.themeScriptDecoration("toolCard"),
         onClick =
-            if (hasParams && enableDialog) {
+            if ((hasParams || detailContent != null) && enableDialog) {
                 { showDetailDialog = true }
             } else {
                 null
             },
     )
+}
+
+/** 单项精确耗时只在详情打开时刷新，普通工具行继续给参数保留完整空间。 */
+@Composable
+internal fun ToolExecutionTimingDetails(summary: ToolTimingSummary) {
+    val millis = rememberToolElapsedMillis(summary)
+    if (millis != null) {
+        Text(
+            text = stringResource(R.string.tool_timing_detail_elapsed, millis),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
 }
 
 /** 显示带行号的代码内容 */

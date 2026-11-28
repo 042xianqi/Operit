@@ -6,4 +6,8 @@
     <string name="tool_timing_running">正在执行</string>
     <string name="tool_timing_stopped">已停止</string>
     <string name="tool_timing_searches">%1$d次搜索</string>
+    <string name="tool_timing_editing">正在编辑工具</string>
+    <string name="tool_timing_waiting">等待执行</string>
+    <string name="tool_timing_thoughts">%1$d次思考</string>
+    <string name="tool_timing_detail_elapsed">执行耗时：%1$d ms</string>
 </resources>

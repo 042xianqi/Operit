@@ -17,10 +17,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
 import com.ai.assistance.operit.core.chat.tools.timing.ToolCallExecution
 import com.ai.assistance.operit.data.preferences.ToolCollapseMode
@@ -32,6 +30,7 @@ import com.ai.assistance.operit.ui.common.markdown.MarkdownNodeGrouper
 import com.ai.assistance.operit.ui.common.markdown.MarkdownRenderMode
 import com.ai.assistance.operit.ui.common.markdown.XmlContentRenderer
 import com.ai.assistance.operit.ui.common.markdown.lazy.markdownNodeIdentityKeys
+import com.ai.assistance.operit.ui.common.markdown.isMarkdownProcessNode
 import com.ai.assistance.operit.ui.common.markdown.markdownProcessTag
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.LocalToolTimingIndex
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.ToolTimingIndex
@@ -41,7 +40,7 @@ import com.ai.assistance.operit.util.stream.Stream
 
 class ThinkToolsXmlNodeGrouper(
     internal val showThinkingProcess: Boolean,
-    private val forceExpandGroups: Boolean = false,
+    internal val forceExpandGroups: Boolean = false,
     private val toolCollapseMode: ToolCollapseMode = ToolCollapseMode.ALL,
     private val groupProcessNodes: Boolean = true,
 ) : MarkdownNodeGrouper {
@@ -77,19 +76,17 @@ class ThinkToolsXmlNodeGrouper(
         if (!groupProcessNodes) return nodes.indices.map { MarkdownGroupedItem.Single(it) }
         var first = -1
         var last = -1
-        var hasTools = false
+        var hasToolOrSearch = false
         nodes.forEachIndexed { index, node ->
+            if (!isMarkdownProcessNode(node, showThinkingProcess)) return@forEachIndexed
             when (markdownProcessTag(node)) {
-                "tool", "tool_result", "search" -> hasTools = true
-                "think", "thinking" -> if (!showThinkingProcess) return@forEachIndexed
-                else -> return@forEachIndexed
+                "tool", "tool_result", "search" -> hasToolOrSearch = true
             }
             if (first == -1) first = index
             last = index
         }
-        if (!hasTools) return nodes.indices.map { MarkdownGroupedItem.Single(it) }
-
-        // 只有后续过程节点实际出现时才扩展范围，中途说明与卡片一同移入组；末尾正文始终独立。
+        // 单个思考本身已有折叠入口，多个过程节点才需要局部汇总。
+        if (!hasToolOrSearch && first == last) return nodes.indices.map { MarkdownGroupedItem.Single(it) }
         val nodeKeys = markdownNodeIdentityKeys(nodes)
         return buildList {
             for (index in 0 until first) add(MarkdownGroupedItem.Single(index))
@@ -132,7 +129,6 @@ class ThinkToolsXmlNodeGrouper(
             autoExpand = isMessageStreaming || !collapseByDefault,
             thoughtCount = thoughtCount,
             timing = timingFor(nodes).group(group.startIndex, group.endIndexInclusive),
-            isMessageStreaming = isMessageStreaming,
         )
     }
 
@@ -163,18 +159,11 @@ class ThinkToolsXmlNodeGrouper(
         val nodeRendering = LocalMarkdownGroupNodeRendering.current
 
         Column(modifier = modifier.padding(bottom = 4.dp).graphicsLayer { this.alpha = alpha }) {
-            val rotation by animateFloatAsState(
-                targetValue = if (expanded) 90f else 0f,
-                animationSpec = tween(durationMillis = if (forceExpandGroups) 0 else 300),
-                label = "arrowRotation-think-tools-$rendererId",
-            )
-            CanvasExpandableHeaderRow(
-                title = thinkToolsGroupTitle(info),
-                semanticDescription = stringResource(if (expanded) R.string.common_collapse else R.string.common_expand),
-                expanded = expanded,
-                titleColor = textColor.copy(alpha = 0.7f),
-                rotationDegrees = rotation,
-                onClick = { expansionOverrides[group.stableKey] = !expanded },
+            ThinkToolsHeader(
+                row = ThinkToolsRow.Header(info, expanded),
+                textColor = textColor,
+                onToggle = { expansionOverrides[group.stableKey] = !expanded },
+                forceExpanded = forceExpandGroups,
             )
             AnimatedVisibility(
                 visible = expanded,

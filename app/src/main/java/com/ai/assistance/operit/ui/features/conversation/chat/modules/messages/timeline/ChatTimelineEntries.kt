@@ -4,6 +4,9 @@ import com.ai.assistance.operit.ui.common.markdown.ResponseProcessExpansionState
 import com.ai.assistance.operit.ui.common.markdown.ResponseActivityHeader
 import com.ai.assistance.operit.ui.common.markdown.responseProcessKey
 import com.ai.assistance.operit.ui.common.markdown.completedProcessEnd
+import com.ai.assistance.operit.ui.common.markdown.isNativeA2uiNode
+import com.ai.assistance.operit.ui.common.markdown.LocalMarkdownProcessExpanded
+import com.ai.assistance.operit.ui.common.markdown.LocalMarkdownProcessContentHidden
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import androidx.compose.ui.platform.LocalContext
@@ -19,8 +22,6 @@ import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.r
 import com.ai.assistance.operit.ui.common.markdown.messageSectionsForRendering
 import com.ai.assistance.operit.ui.common.markdown.lazy.MarkdownCardStateStore
 import com.ai.assistance.operit.ui.common.markdown.lazy.markdownNodeIdentityKeys
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -39,14 +40,13 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.preferences.ToolCollapseMode
 import com.ai.assistance.operit.ui.common.markdown.AnimatedNode
 import com.ai.assistance.operit.ui.common.markdown.LocalMarkdownRenderMode
+import com.ai.assistance.operit.ui.common.markdown.MarkdownGroupedItem
 import com.ai.assistance.operit.ui.common.markdown.MarkdownNodeGrouper
 import com.ai.assistance.operit.ui.common.markdown.MarkdownRenderMode
 import com.ai.assistance.operit.ui.common.markdown.StreamMarkdownRenderer
@@ -55,7 +55,6 @@ import com.ai.assistance.operit.ui.common.markdown.StreamMarkdownRendererState
 import com.ai.assistance.operit.ui.common.markdown.UnifiedMarkdownCanvas
 import com.ai.assistance.operit.ui.common.markdown.XmlContentRenderer
 import com.ai.assistance.operit.ui.common.markdown.lazy.MarkdownRenderFragment
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.CanvasExpandableHeaderRow
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ThinkToolsRow
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ThinkToolsXmlNodeGrouper
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.buildThinkToolsRows
@@ -66,8 +65,7 @@ import com.ai.assistance.operit.ui.features.conversation.chat.waifu.waifuProcess
 import com.ai.assistance.operit.ui.common.markdown.lazy.LocalMarkdownCardNodeIndex
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.LocalToolTimingIndex
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.isVisibleChatMarkdownNode
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.thinkToolsGroupTitle
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.visibleResponseProcessRows
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ThinkToolsHeader
 import com.ai.assistance.operit.ui.features.conversation.chat.foundation.stream.rememberRevisableTextStream
 import com.ai.assistance.operit.util.markdown.MarkdownProcessorType
 import com.ai.assistance.operit.util.markdown.MarkdownNodeStable
@@ -182,12 +180,20 @@ internal fun rememberChatTimelineEntries(
                     }
                     val nodes = state.renderNodes.toList()
                     // Waifu 使用专用过程入口，不叠加普通消息的整段回复折叠标题。
-                    val processEnd = completedProcessEnd(
-                        nodes,
-                        collapseEnabled = collapseCompletedProcess && !waifuEnabled,
-                        streaming = stream != null,
-                        showThinkingProcess = showThinkingProcess,
-                    )
+                    val hasA2uiOwner = !message.isVariantPreview && chatId.isNotBlank()
+                    val processEnd = remember(
+                        nodes, collapseCompletedProcess, waifuEnabled, stream == null,
+                        showThinkingProcess, showStatusTags, hasA2uiOwner,
+                    ) {
+                        completedProcessEnd(
+                            nodes,
+                            collapseEnabled = collapseCompletedProcess && !waifuEnabled,
+                            streaming = stream != null,
+                            showThinkingProcess = showThinkingProcess,
+                            showStatusTags = showStatusTags,
+                            hasA2uiOwner = hasA2uiOwner,
+                        )
+                    }
                     val processId = responseProcessKey(message.timestamp, message.selectedVariantIndex)
                     val processExpanded = processEnd >= 0 && ResponseProcessExpansionState.isExpanded(chatId, processId)
                     // 隐藏协议不触发拆块；原始节点仍用于分组键和 XML 子流索引。
@@ -210,19 +216,21 @@ internal fun rememberChatTimelineEntries(
                                 isVisibleChatMarkdownNode(node, showThinkingProcess, showStatusTags)
                         } else emptySet()
                     }
+                    val groups = remember(nodes, grouper) { grouper.group(nodes, messageKey) }
+                    val containsCard = remember(nodes, hasA2uiOwner) { nodes.any { isNativeA2uiNode(it, hasA2uiOwner) } }
                     var wasSplit by remember(waifuEnabled) { mutableStateOf(false) }
                     // 旧消息的过程可能出现在任意位置，按可见的过程节点拆出无气泡片段。
                     val contentNeedsSplit = wasSplit || shouldSplitChatMessage(visibleNodes) ||
-                        standaloneNodes.isNotEmpty() || processNodes.isNotEmpty()
+                        standaloneNodes.isNotEmpty() || processNodes.isNotEmpty() || containsCard ||
+                        groups.any { it is MarkdownGroupedItem.Group }
                     val split = contentNeedsSplit || processEnd >= 0 || isWaifuProcess
                     SideEffect { wasSplit = contentNeedsSplit }
                     val mode = if (stream == null) MarkdownRenderMode.STATIC else MarkdownRenderMode.STREAMING
-                    val groups = remember(nodes, grouper) { grouper.group(nodes, messageKey) }
                     // 自动展开由整段消息的渲染模式驱动，XML 子流仅负责卡片内容。
                     val expansionSnapshot = overrides.toMap()
                     val rows = remember(
                         split, groups, nodes, grouper, mode, expansionSnapshot, timingSnapshot, timingLive,
-                        showThinkingProcess, showStatusTags, isWaifuProcess,
+                        showThinkingProcess, showStatusTags, isWaifuProcess, hasA2uiOwner, processEnd, processExpanded,
                     ) {
                         if (isWaifuProcess) {
                             buildWaifuProcessRows(nodes, expansionSnapshot["waifu-process"] ?: true, showThinkingProcess)
@@ -231,6 +239,9 @@ internal fun rememberChatTimelineEntries(
                                 groups, nodes, expansionSnapshot,
                                 showThinkingProcess = showThinkingProcess,
                                 showStatusTags = showStatusTags,
+                                hasA2uiOwner = hasA2uiOwner,
+                                processEnd = processEnd,
+                                processExpanded = processExpanded,
                             ) { group ->
                                 grouper.describeGroup(
                                     group, nodes,
@@ -245,7 +256,6 @@ internal fun rememberChatTimelineEntries(
                         state, nodes, visibleNodes, grouper, mode, rows, cardStore,
                         processEnd, processId, processExpanded, message.waitDurationMs, message.outputDurationMs,
                     ) {
-                        val shownRows = visibleResponseProcessRows(rows, processEnd, processExpanded, nodes.lastIndex)
                         when {
                             visibleNodes.isEmpty() -> emptyList()
                             processEnd >= 0 -> listOf(
@@ -257,7 +267,7 @@ internal fun rememberChatTimelineEntries(
                                         { ResponseProcessExpansionState.toggle(chatId, processId) },
                                     ),
                                 )
-                            ) + shownRows.map { row ->
+                            ) + rows.map { row ->
                                 ChatMarkdownFragment(state, nodes, grouper, mode, row, cardStore)
                             }
                             rows.isEmpty() -> listOf(ChatMarkdownFragment(state, nodes, grouper, mode, null, cardStore))
@@ -298,7 +308,16 @@ internal fun rememberChatTimelineEntries(
                             } else if (avatarAfterStandalone) {
                                 awaitingReplyAvatar = false
                             }
-                            val blockKey = if (blockIndex == 0) "first" else fragment.row!!.key
+                            // 首行可能由正文、卡片或主控占据，不能因插入标题而改写卡片键。
+                            val blockKey = if (waifuEnabled) {
+                                if (blockIndex == 0) "first" else fragment.row!!.key
+                            } else {
+                                when {
+                                    fragment.processHeader != null -> "response-activity"
+                                    fragment.row != null -> fragment.row.key
+                                    else -> "document"
+                                }
+                            }
                             ChatTimelineEntry(
                                 key = "$messageKey/$blockKey",
                                 messageIndex = index,
@@ -387,22 +406,11 @@ private class ChatMarkdownFragment(
                         enableDialogs = enableDialogs,
                         fillMaxWidth = fillMaxWidth,
                     )
-                    is ThinkToolsRow.Header -> {
-                        val rotation by animateFloatAsState(
-                            targetValue = if (item.expanded) 90f else 0f,
-                            animationSpec = tween(300),
-                            label = "chat-group-arrow",
-                        )
-                        CanvasExpandableHeaderRow(
-                            title = thinkToolsGroupTitle(item.info),
-                            semanticDescription = stringResource(if (item.expanded) R.string.common_collapse else R.string.common_expand),
-                            expanded = item.expanded,
-                            titleColor = textColor.copy(alpha = 0.7f),
-                            rotationDegrees = rotation,
-                            modifier = Modifier.padding(bottom = 4.dp),
-                            onClick = { grouper.expansionOverrides[item.info.group.stableKey] = !item.expanded },
-                        )
-                    }
+                    is ThinkToolsRow.Header -> ThinkToolsHeader(
+                        row = item,
+                        textColor = textColor,
+                        onToggle = { grouper.expansionOverrides[item.info.group.stableKey] = !item.expanded },
+                    )
                     is ThinkToolsRow.WaifuHeader -> WaifuProcessHeader(
                         thoughtCount = item.thoughtCount,
                         toolCount = item.toolCount,
@@ -423,22 +431,27 @@ private class ChatMarkdownFragment(
                     is ThinkToolsRow.Content -> {
                         val indentation = if (item.waifuProcess) Modifier.waifuProcessRail(textColor)
                             else Modifier.padding(start = if (item.inGroup) 24.dp else 0.dp)
-                        Box(Modifier.fillMaxWidth().then(indentation)) {
-                            // 已出现的块离屏后重新进入时不重播淡入，避免快速滑动时闪烁。
-                            AnimatedNode(
-                                nodeKey = item.key,
-                                node = item.node ?: nodes[item.index],
-                                index = item.index,
-                                isVisible = true,
-                                textColor = textColor,
-                                fontSize = fontSize,
-                                onLinkClick = onLinkClick,
-                                xmlRenderer = xmlRenderer,
-                                xmlStream = state.xmlNodeStreams[item.index],
-                                enableDialogs = enableDialogs,
-                                fillMaxWidth = true,
-                                isLastNode = item.index == nodes.lastIndex,
-                            )
+                        CompositionLocalProvider(
+                            LocalMarkdownProcessExpanded provides item.expandProcessContent,
+                            LocalMarkdownProcessContentHidden provides item.processContentHidden,
+                        ) {
+                            Box(Modifier.fillMaxWidth().then(indentation)) {
+                                // 已出现的块离屏后重新进入时不重播淡入，避免快速滑动时闪烁。
+                                AnimatedNode(
+                                    nodeKey = item.key,
+                                    node = item.node ?: nodes[item.index],
+                                    index = item.index,
+                                    isVisible = true,
+                                    textColor = textColor,
+                                    fontSize = fontSize,
+                                    onLinkClick = onLinkClick,
+                                    xmlRenderer = xmlRenderer,
+                                    xmlStream = state.xmlNodeStreams[item.index],
+                                    enableDialogs = enableDialogs,
+                                    fillMaxWidth = true,
+                                    isLastNode = item.index == nodes.lastIndex,
+                                )
+                            }
                         }
                     }
                 }
