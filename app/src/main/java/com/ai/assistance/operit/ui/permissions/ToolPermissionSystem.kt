@@ -93,6 +93,9 @@ enum class ToolEffect {
  *
  * 用户在一次运行中选了 "本次允许"，后续同名工具不再重复弹窗；
  * 进程结束后自动失效，不落盘，避免把临时决定变成永久授权。
+ *
+ * 与 Operit2 的差异：Operit2 由 `PermissionRequestResult.ALLOW_SESSION`
+ * 驱动，Kong 侧沿用现有 ASK 弹窗的"本次允许"选项，语义一致。
  */
 internal object SessionApprovedTools {
     private val approved = ConcurrentHashMap.newKeySet<String>()
