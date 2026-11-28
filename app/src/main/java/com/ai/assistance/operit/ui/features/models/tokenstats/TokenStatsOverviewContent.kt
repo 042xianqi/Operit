@@ -139,11 +139,20 @@ private fun StatsOverviewMetrics(totals: TokenStatsInsightsTotals, unit: TokenSt
     val successCoverage = tokenStatsSuccessCoverage(totals)
     val successRate = successCoverage.ratio
     val failed = totals.statusCounts["FAILED"] ?: 0L
-    val cacheNote = if (cacheCoverage == null) stringResource(R.string.token_insights_not_recorded)
-    else stringResource(
-        R.string.token_stats_design_cache_coverage,
-        overviewCount(cacheCoverage.completeRequests), overviewCount(cacheCoverage.missingRequests),
-    )
+    val cacheNote = when {
+        cacheCoverage == null -> stringResource(R.string.token_insights_not_recorded)
+        cacheCoverage.completeRequests == 0L -> stringResource(
+            R.string.token_stats_design_cache_no_samples, overviewCount(cacheCoverage.missingRequests),
+        )
+        cacheRate == null -> stringResource(
+            R.string.token_stats_design_cache_no_input,
+            overviewCount(cacheCoverage.completeRequests), overviewCount(cacheCoverage.missingRequests),
+        )
+        else -> stringResource(
+            R.string.token_stats_design_cache_coverage,
+            overviewCount(cacheCoverage.completeRequests), overviewCount(cacheCoverage.missingRequests),
+        )
+    }
     val successNote = stringResource(
         R.string.token_stats_design_success_coverage,
         overviewCount(successCoverage.knownStatusRequests), overviewCount(successCoverage.unknownStatusRequests),

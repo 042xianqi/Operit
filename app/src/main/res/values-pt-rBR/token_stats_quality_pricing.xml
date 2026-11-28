@@ -7,6 +7,8 @@
     <string name="token_stats_design_quality_samples">%1$s amostras</string>
     <string name="token_stats_design_quality_note">Cada métrica usa suas próprias amostras válidas, sem mínimo. P95 é o item ⌈0.95 × amostras⌉ após ordenar. TPS é a média de tokens de saída ÷ (duração total − latência do primeiro token) das solicitações bem-sucedidas. Campos históricos ausentes são excluídos.</string>
     <string name="token_stats_design_formula_currency">Moeda dos preços: %1$s</string>
-    <string name="token_stats_design_cache_coverage">Uso bem-sucedido: %1$s com detalhamento completo · %2$s sem detalhamento válido</string>
+    <string name="token_stats_design_cache_coverage">Calculado com %1$s solicitações válidas · %2$s excluídas</string>
+    <string name="token_stats_design_cache_no_samples">Sem amostras de cache válidas · %1$s excluídas</string>
+    <string name="token_stats_design_cache_no_input">Entrada zero em %1$s solicitações válidas · %2$s excluídas</string>
     <string name="token_stats_design_success_coverage">%1$s amostras válidas · %2$s com status desconhecido</string>
 </resources>

@@ -75,6 +75,53 @@ class TokenStatsInsightsQualityTest {
         assertEquals(0.0, requireNotNull(completed.ratio), 0.0)
     }
 
+    @Test
+    fun cancelledUsageDoesNotBlockCompleteRequestsFromCalculatingCacheRate() {
+        val accumulator = InsightsAccumulator(TokenStatsQueryParams(PricingCurrency.CNY, manualRate = 7.0))
+        repeat(269) {
+            accumulator.add(row.copy(uncachedInputTokens = 30L, cachedInputTokens = 70L, totalInputTokens = 100L))
+        }
+        repeat(23) {
+            // 取消日志即使带诊断 Token 也不充作成功用量事实。
+            accumulator.add(row.copy(status = "CANCELLED", hasUsageFact = false,
+                uncachedInputTokens = 0L, cachedInputTokens = 90_000L, totalInputTokens = 90_000L))
+        }
+        val totals = accumulator.result()
+        val cache = requireNotNull(totals.cacheReadCoverage)
+        assertEquals(292L, totals.requests)
+        assertEquals(23L, totals.unconfirmedUsageRequests)
+        assertEquals(269L, cache.completeRequests)
+        assertEquals(23L, cache.missingRequests)
+        assertEquals(18_830.0, cache.cachedInputTokens, 0.0)
+        assertEquals(26_900.0, cache.totalInputTokens, 0.0)
+        assertEquals(0.70, requireNotNull(cache.ratio), 1e-9)
+    }
+
+    @Test
+    fun invalidCacheSamplesAreExcludedAsWholeRequestsWithoutMixingTheirTokenParts() {
+        val valid = row.copy(uncachedInputTokens = 25L, cachedInputTokens = 75L, totalInputTokens = 100L)
+        val excluded = listOf(
+            valid.copy(hasUsageFact = false, status = "FAILED"),
+            valid.copy(hasUsageFact = false, status = null),
+            valid.copy(status = "FUTURE_STATUS"),
+            valid.copy(uncachedInputTokens = null, cachedInputTokens = 90_000L),
+            valid.copy(cachedInputTokens = null),
+            valid.copy(cacheWriteTokens = null),
+            valid.copy(cacheWriteTokens = -1L),
+        )
+        val accumulator = InsightsAccumulator(TokenStatsQueryParams(PricingCurrency.CNY, manualRate = 7.0))
+        accumulator.add(valid)
+        excluded.forEach(accumulator::add)
+        val totals = accumulator.result()
+        val cache = requireNotNull(totals.cacheReadCoverage)
+        assertEquals(1L, cache.completeRequests)
+        assertEquals(7L, cache.missingRequests)
+        assertEquals(totals.requests, cache.completeRequests + cache.missingRequests)
+        assertEquals(75.0, cache.cachedInputTokens, 0.0)
+        assertEquals(100.0, cache.totalInputTokens, 0.0)
+        assertEquals(0.75, requireNotNull(cache.ratio), 0.0)
+    }
+
     private fun assertLevels(kind: TokenStatsRatioKind, vararg cases: Pair<Double?, TokenStatsRatioLevel>) {
         cases.forEach { (ratio, level) -> assertEquals(level, tokenStatsRatioLevel(ratio, kind)) }
     }

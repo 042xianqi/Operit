@@ -70,9 +70,10 @@ data class TokenStatsInsightsTotals(
     val cacheReadCoverage: TokenStatsCacheReadCoverage? = null,
 )
 
-/** 只用三类输入均已知且非负的成功用量事实累计 Token，历史批次按所含请求数统计覆盖。 */
+/** 比率只用三类输入均已知且非负的成功用量事实；其他请求列为排除，历史批次按请求数计覆盖。 */
 data class TokenStatsCacheReadCoverage(
     val completeRequests: Long,
+    /** 缺少有效用量或输入拆分的全部请求，包括无事实的失败、取消日志。 */
     val missingRequests: Long,
     val cachedInputTokens: Double,
     val totalInputTokens: Double,

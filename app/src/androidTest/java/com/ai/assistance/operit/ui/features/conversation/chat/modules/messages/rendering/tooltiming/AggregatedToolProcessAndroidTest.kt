@@ -41,6 +41,8 @@ import com.ai.assistance.operit.ui.common.markdown.LocalResponseProcessId
 import com.ai.assistance.operit.ui.common.markdown.MarkdownRenderMode
 import com.ai.assistance.operit.ui.common.markdown.UnifiedMarkdownCanvas
 import com.ai.assistance.operit.ui.common.markdown.parseMarkdownToNodes
+import com.ai.assistance.operit.ui.common.markdown.toStableNode
+
 import kotlinx.coroutines.runBlocking
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.CustomXmlRenderer
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ThinkToolsXmlNodeGrouper

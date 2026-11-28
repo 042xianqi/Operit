@@ -175,6 +175,9 @@ internal class InsightsAccumulator(private val params: TokenStatsQueryParams) {
             } else {
                 missingCacheInputRequests = TokenCostCalculator.saturatedAdd(missingCacheInputRequests, count)
             }
+        } else {
+            // 无用量事实的失败、取消与未知状态也列为排除样本，不影响已有有效 Token 的比率。
+            missingCacheInputRequests = TokenCostCalculator.saturatedAdd(missingCacheInputRequests, count)
         }
         amount += row.cost.knownAmount
         unknownCost = TokenCostCalculator.saturatedAdd(unknownCost, row.cost.unknownContributionCount)
