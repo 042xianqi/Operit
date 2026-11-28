@@ -45,24 +45,20 @@ class ThinkToolsRowsTest {
     }
 
     @Test
-    fun streamingLocalHeaderKeepsInterleavedExplanationAndStaticUsesTotalControl() {
+    fun localHeadersStayOnTheirOwnSideOfLongBody() {
         val explanation = "中途说明。".repeat(1000)
         val nodes = listOf(node("前言", xml = false), node("<think>开始思考</think>")) + tools(1) +
-            listOf(node(explanation, xml = false), node("<html>原生卡片</html>"), node("<thinking>再次思考</thinking>")) +
-            tools(1) + listOf(node("最终标题", xml = false), node("最终正文", xml = false))
+            listOf(node(explanation, xml = false), node("<html>其他可见内容</html>"), node("<thinking>再次思考</thinking>")) +
+            tools(1) + node("最终正文", xml = false)
         val grouper = grouper()
         val groups = grouper.group(nodes, "test")
-        val group = groups.filterIsInstance<MarkdownGroupedItem.Group>().single()
-        assertEquals(1, group.startIndex)
-        assertEquals(8, group.endIndexInclusive)
-        assertEquals(8, completedProcessEnd(nodes))
-        fun rows(expanded: Boolean) = buildThinkToolsRows(groups, nodes, mapOf(group.stableKey to expanded)) {
-            grouper.describeGroup(it, nodes, isMessageStreaming = false)
+        val localGroups = groups.filterIsInstance<MarkdownGroupedItem.Group>()
+        assertEquals(listOf(1..3, 6..8), localGroups.map { it.startIndex..it.endIndexInclusive })
+        fun rows(expanded: Boolean) = buildThinkToolsRows(groups, nodes, localGroups.associate { it.stableKey to expanded }) {
+            grouper.describeGroup(it, nodes, isMessageStreaming = true)
         }
         val expanded = rows(true)
-        val header = expanded[1] as ThinkToolsRow.Header
-        assertEquals(2, header.info.toolCount)
-        assertEquals(2, header.info.thoughtCount)
+        assertEquals(listOf(1, 1), expanded.filterIsInstance<ThinkToolsRow.Header>().map { it.info.thoughtCount })
         val content = expanded.filterIsInstance<ThinkToolsRow.Content>()
         assertEquals(nodes.indices.toList(), content.map { it.index }.distinct())
         assertEquals(listOf(1, 2, 3, 6, 7, 8), content.filter { it.inGroup }.map { it.index })
@@ -70,12 +66,15 @@ class ThinkToolsRowsTest {
         assertTrue(pieces.size > 1)
         assertEquals(explanation, pieces.joinToString("") { it.node!!.content })
         assertEquals(markdownNodeIdentityKeys(nodes)[5], content.single { it.index == 5 }.key)
-
         val collapsed = rows(false)
-        val collapsedContent = collapsed.filterIsInstance<ThinkToolsRow.Content>()
-        assertEquals(listOf(0, 4, 5, 9, 10), collapsedContent.map { it.index }.distinct())
-        assertEquals(content.filterNot { it.inGroup }, collapsedContent)
-        assertEquals(1, collapsed.filterIsInstance<ThinkToolsRow.Header>().size)
+        assertEquals(content.filterNot { it.inGroup }, collapsed.filterIsInstance<ThinkToolsRow.Content>())
+        assertEquals(listOf(0, 1, 4, 5, 6, 9), collapsed.map {
+            when (it) {
+                is ThinkToolsRow.Header -> it.info.group.startIndex
+                is ThinkToolsRow.Content -> it.index
+                else -> error("普通消息不产生 Waifu 行")
+            }
+        }.distinct())
     }
 
     @Test
@@ -85,13 +84,14 @@ class ThinkToolsRowsTest {
             listOf(card, node("中途说明", xml = false)) + tools(1) +
             listOf(card, node("答案", xml = false))
         val grouper = grouper()
-        val groups = grouper.group(nodes, "test")
-        val group = groups.filterIsInstance<MarkdownGroupedItem.Group>().single()
+        val groups = grouper.groupProcessRuns(nodes, hasA2uiOwner = true)
+        val localGroups = groups.filterIsInstance<MarkdownGroupedItem.Group>()
+        assertEquals(listOf(2..3, 6..7), localGroups.map { it.startIndex..it.endIndexInclusive })
         val end = completedProcessEnd(nodes, hasA2uiOwner = true)
         assertEquals(8, end)
         for (split in listOf(false, true)) {
             fun project(local: Boolean, folded: Boolean) = buildThinkToolsRows(
-                groups, nodes, mapOf(group.stableKey to !folded), hasA2uiOwner = true,
+                groups, nodes, localGroups.associate { it.stableKey to !folded }, hasA2uiOwner = true,
                 processEnd = if (local) -1 else end, processExpanded = !folded, splitPlainText = split,
             ) { grouper.describeGroup(it, nodes, isMessageStreaming = local) }
             val all = listOf(project(true, true), project(true, false), project(false, true), project(false, false))
@@ -111,51 +111,85 @@ class ThinkToolsRowsTest {
     }
 
     @Test
-    fun manyBatches_keepLateResultsReachableUnderOneExpandedHeader() {
-        val nodes = buildList {
-            repeat(50) { index ->
-                add(node("<think>思考 $index</think>"))
-                addAll(tools(2))
-                add(node("正文分隔 $index", xml = false))
-            }
-        }
+    fun eachLocalOverrideOnlyChangesItsOwnRunUntilCompletedControlTakesOver() {
+        val nodes = tools(2) + node("已检查，继续处理。", xml = false) + tools(2) +
+            node("已处理，开始核对。", xml = false) + tools(2)
+        val finishedNodes = nodes + node("核对结果。", xml = false)
         val grouper = grouper()
-        val groups = grouper.group(nodes, "test")
-        val headers = groups.filterIsInstance<MarkdownGroupedItem.Group>()
-        val overrides = headers.associate { it.stableKey to true }
-        val rows = buildThinkToolsRows(groups, nodes, overrides) {
-            grouper.describeGroup(it, nodes, isMessageStreaming = false)
+        val keys = grouper.group(nodes, "test").filterIsInstance<MarkdownGroupedItem.Group>().map { it.stableKey }
+        assertEquals(3, keys.toSet().size)
+        for (split in listOf(false, true)) {
+            fun project(current: List<MarkdownNodeStable>, streaming: Boolean, expanded: Boolean = false, only: Int? = null) =
+                buildThinkToolsRows(
+                    grouper.group(current, "test"), current, keys.associateWith { it == only?.let { index -> keys[index] } },
+                    processEnd = completedProcessEnd(current, streaming = streaming),
+                    processExpanded = expanded, splitPlainText = split,
+                ) { grouper.describeGroup(it, current, isMessageStreaming = streaming) }
+            // 流式与取消落盘的同一序列都没有尾答；收起仍能看到前后各段入口。
+            for (streaming in listOf(true, false)) {
+                val collapsed = project(nodes, streaming)
+                assertEquals(listOf("header-${keys[0]}", "header-${keys[1]}", "header-${keys[2]}"),
+                    collapsed.filterIsInstance<ThinkToolsRow.Header>().map { it.key })
+                assertEquals(listOf(0, 4, 5, 9, 10), collapsed.map {
+                    when (it) {
+                        is ThinkToolsRow.Header -> it.info.group.startIndex
+                        is ThinkToolsRow.Content -> it.index
+                        else -> error("普通消息不产生 Waifu 行")
+                    }
+                })
+                for ((run, indices) in listOf(0..3, 5..8, 10..13).withIndex()) {
+                    val opened = project(nodes, streaming, only = run)
+                    assertEquals(keys.mapIndexed { index, _ -> index == run }, opened.filterIsInstance<ThinkToolsRow.Header>().map { it.expanded })
+                    val content = opened.filterIsInstance<ThinkToolsRow.Content>()
+                    assertEquals((indices.toList() + listOf(4, 9)).sorted(), content.map { it.index })
+                    assertEquals(indices.toList(), content.filter { it.inGroup }.map { it.index })
+                }
+            }
+            assertEquals(3, project(finishedNodes, streaming = true).filterIsInstance<ThinkToolsRow.Header>().size)
+            val folded = project(finishedNodes, streaming = false, only = 1)
+            assertEquals(finishedNodes.lastIndex, (folded.single() as ThinkToolsRow.Content).index)
+            val opened = project(finishedNodes, streaming = false, expanded = true)
+            assertTrue(opened.all { it is ThinkToolsRow.Content && !it.inGroup })
+            assertEquals(finishedNodes.indices.toList(), opened.filterIsInstance<ThinkToolsRow.Content>().map { it.index })
+            assertEquals(nodes.indices.filter { it !in listOf(4, 9) }, opened.filterIsInstance<ThinkToolsRow.Content>()
+                .filter { it.expandProcessContent }.map { it.index })
         }
-        val header = rows.filterIsInstance<ThinkToolsRow.Header>().single()
-        assertEquals(50, header.info.thoughtCount)
-        assertEquals(100, header.info.toolCount)
-        val content = rows.filterIsInstance<ThinkToolsRow.Content>()
-        assertEquals(nodes.indices.toList(), content.map { it.index })
-        assertFalse(content.last().inGroup)
-        assertEquals(rows.size, rows.map { it.key }.toSet().size)
     }
 
     @Test
-    fun manualCollapseAppliesToLaterProcessNodesButNotToInterleavedBody() {
+    fun cardOnlyContainersAndHiddenNodesKeepARunCompactButMixedContainersSplitIt() {
+        val card = node("```a2ui\n{}\n```", xml = false).copy(type = MarkdownProcessorType.CODE_BLOCK)
+        val quote = node("> 原生卡片", xml = false).copy(type = MarkdownProcessorType.BLOCK_QUOTE, children = listOf(card))
+        val hidden = node("""<meta provider="openai:responses_reasoning">隐藏协议</meta>""")
+        val status = node("""<status type="completion"/>""")
+        val nodes = tools(1) + listOf(quote, hidden, status, node(" ", xml = false)) + tools(1)
         val grouper = grouper()
-        val prefix = listOf(node("前言", xml = false)) + tools(1)
-        val first = grouper.group(prefix, "test").filterIsInstance<MarkdownGroupedItem.Group>().single()
-        val nodes = prefix + node("中途说明", xml = false) + tools(1) + node("最终正文", xml = false)
-        for (streaming in listOf(true, false)) {
-            val current = if (streaming) nodes else nodes.dropLast(1)
-            val processEnd = completedProcessEnd(current, streaming = streaming)
-            assertEquals(-1, processEnd)
-            val groups = grouper.group(current, "test")
-            val rows = buildThinkToolsRows(groups, current, mapOf(first.stableKey to false), processEnd = processEnd) {
-                grouper.describeGroup(it, current, isMessageStreaming = streaming)
-            }
-            val header = rows.filterIsInstance<ThinkToolsRow.Header>().single()
-            assertEquals(first.stableKey, header.info.group.stableKey)
-            assertFalse(header.expanded)
-            val body = rows.filterIsInstance<ThinkToolsRow.Content>()
-            assertEquals(if (streaming) listOf(0, 3, nodes.lastIndex) else listOf(0, 3), body.map { it.index })
-            assertTrue(body.none { it.inGroup })
+        val runs = grouper.groupProcessRuns(nodes, showStatusTags = false, hasA2uiOwner = true)
+        val group = runs.single() as MarkdownGroupedItem.Group
+        assertEquals(0..7, group.startIndex..group.endIndexInclusive)
+        val content = buildThinkToolsRows(runs, nodes, mapOf(group.stableKey to false), showStatusTags = false, hasA2uiOwner = true) {
+            grouper.describeGroup(it, nodes, isMessageStreaming = false)
+        }.filterIsInstance<ThinkToolsRow.Content>().single()
+        assertEquals(2, content.index)
+        assertEquals(markdownNodeIdentityKeys(nodes)[2], content.key)
+        assertFalse(content.inGroup)
+
+        val mixed = nodes.toMutableList().apply { this[2] = quote.copy(children = listOf(card, node("引用中的正文", xml = false))) }
+        for ((current, hasOwner) in listOf(mixed to true, nodes to false)) {
+            val groups = grouper.groupProcessRuns(current, showStatusTags = false, hasA2uiOwner = hasOwner)
+            assertEquals(listOf(0..1, 6..7), groups.filterIsInstance<MarkdownGroupedItem.Group>().map { it.startIndex..it.endIndexInclusive })
+            assertEquals(MarkdownGroupedItem.Single(2), groups[1])
         }
+    }
+
+    @Test
+    fun loneThoughtsOnBothSidesOfBodyKeepTheirOwnEntries() {
+        val nodes = listOf(node("<think>先思考</think>"), node("中途正文", xml = false), node("<thinking>再思考</thinking>"))
+        val grouper = grouper()
+        val groups = grouper.group(nodes, "test")
+        assertEquals(nodes.indices.map { MarkdownGroupedItem.Single(it) }, groups)
+        val rows = buildThinkToolsRows(groups, nodes, emptyMap()) { error("单段思考用自己的入口") }
+        assertTrue(rows.all { it is ThinkToolsRow.Content && !it.inGroup && !it.expandProcessContent })
     }
 
     @Test

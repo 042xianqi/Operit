@@ -56,7 +56,7 @@ internal fun completedProcessEnd(
     return answerStart - 1
 }
 
-private fun MarkdownNodeStable.isOrdinaryBody(
+internal fun MarkdownNodeStable.isOrdinaryBody(
     showThinkingProcess: Boolean,
     showStatusTags: Boolean,
     hasA2uiOwner: Boolean,

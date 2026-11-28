@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -81,6 +83,7 @@ class AggregatedToolProcessAndroidTest {
         )
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val title = context.getString(R.string.collapse_process_duration, formatElapsedDuration(9_000L))
+        val thinkingTitle = context.getString(R.string.thinking_process)
         val toolLabel = context.getString(R.string.tool_call)
         val paramsLabel = context.getString(R.string.tool_call_parameters)
         val close = context.getString(R.string.common_close)
@@ -123,6 +126,8 @@ class AggregatedToolProcessAndroidTest {
         introNode.assertIsDisplayed()
         transitionNode.assertIsDisplayed()
         thoughtNode.assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(thinkingTitle, useUnmergedTree = true)
+            .assertIsDisplayed().assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
         answerNode.assertIsDisplayed()
         val rows = paths.map { path ->
             // 精确匹配工具名和参数预览，单项状态或毫秒耗时混入描述都会失败。
@@ -154,6 +159,66 @@ class AggregatedToolProcessAndroidTest {
         answerNode.assertIsDisplayed()
     }
     @Test
+    fun intermediateBodyKeepsItsPositionBetweenSeparateLocalControlsUntilFinalAnswerArrives() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val paths = (0 until 6).map { "part-$it.txt" }
+        val intro = "开场说明"
+        val firstBody = "中间进度说明甲"
+        val secondBody = "中间进度说明乙"
+        val answer = "末尾最终答复"
+        val initial = listOf(
+            plainTimingNode(intro),
+            toolTimingCall(paths[0]), toolTimingCall(paths[1]), toolTimingResult(0), toolTimingResult(1),
+            plainTimingNode(firstBody),
+            toolTimingCall(paths[2]), toolTimingCall(paths[3]), toolTimingResult(2), toolTimingResult(3),
+            plainTimingNode(secondBody),
+            toolTimingCall(paths[4]), toolTimingCall(paths[5]), toolTimingResult(4), toolTimingResult(5),
+        )
+        val nodes = mutableStateOf(initial)
+        val localTitle = context.getString(R.string.tool_timing_simple, context.getString(R.string.tool_timing_completed), 2)
+        val totalTitle = context.getString(R.string.collapse_process_duration, formatElapsedDuration(9_000L))
+        val headers = composeRule.onAllNodesWithContentDescription(localTitle)
+        val first = composeRule.onNodeWithContentDescription(firstBody)
+        val second = composeRule.onNodeWithContentDescription(secondBody)
+        composeRule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalResponseProcessId provides "intermediate-body-boundaries") {
+                    ProcessTimingCanvas(nodes.value, emptyList(), modifier = Modifier.width(280.dp),
+                        collapseCompletedProcess = true, responseDurationMs = 9_000L)
+                }
+            }
+        }
+        headers.assertCountEquals(3)
+        composeRule.onNodeWithText(totalTitle).assertDoesNotExist()
+        first.assertIsDisplayed()
+        second.assertIsDisplayed()
+        paths.forEach { composeRule.onNodeWithContentDescription(it, substring = true).assertDoesNotExist() }
+        assertTrue(headers[0].fetchSemanticsNode().boundsInRoot.top < first.fetchSemanticsNode().boundsInRoot.top)
+        assertTrue(first.fetchSemanticsNode().boundsInRoot.top < headers[1].fetchSemanticsNode().boundsInRoot.top)
+        assertTrue(headers[1].fetchSemanticsNode().boundsInRoot.top < second.fetchSemanticsNode().boundsInRoot.top)
+        assertTrue(second.fetchSemanticsNode().boundsInRoot.top < headers[2].fetchSemanticsNode().boundsInRoot.top)
+        headers[1].performClick()
+        for (index in paths.indices) {
+            val row = composeRule.onNodeWithContentDescription(paths[index], substring = true)
+            if (index in 2..3) row.assertIsDisplayed() else row.assertDoesNotExist()
+        }
+        assertTrue(first.fetchSemanticsNode().boundsInRoot.top <
+            composeRule.onNodeWithContentDescription(paths[2], substring = true).fetchSemanticsNode().boundsInRoot.top)
+        assertTrue(composeRule.onNodeWithContentDescription(paths[3], substring = true).fetchSemanticsNode().boundsInRoot.top <
+            second.fetchSemanticsNode().boundsInRoot.top)
+        headers[1].performClick()
+        composeRule.runOnIdle { nodes.value = initial + plainTimingNode(answer) }
+        headers.assertCountEquals(0)
+        first.assertDoesNotExist()
+        second.assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(answer).assertIsDisplayed()
+        composeRule.onNodeWithText(totalTitle).performClick()
+        first.assertIsDisplayed()
+        second.assertIsDisplayed()
+        paths.forEach { composeRule.onNodeWithContentDescription(it, substring = true).assertIsDisplayed() }
+    }
+
+    @Test
     fun nativeFormStaysVisibleAndKeepsInputThroughBothCollapseModes() = verifyNativeForm { it }
 
     @Test
@@ -184,9 +249,9 @@ class AggregatedToolProcessAndroidTest {
         val owner = A2uiOwner("fold-form-regression-${System.nanoTime()}", 1L, 0, "")
         val mode = mutableStateOf(MarkdownRenderMode.STREAMING)
         val totalTitle = context.getString(R.string.collapse_process_duration, formatElapsedDuration(9_000L))
-        val localTitle = context.getString(R.string.tool_timing_simple, context.getString(R.string.tool_timing_completed), 2)
+        val localTitle = context.getString(R.string.tool_timing_simple, context.getString(R.string.tool_timing_completed), 1)
         val input = composeRule.onNode(hasSetTextAction())
-        val localHeader = composeRule.onNodeWithContentDescription(localTitle)
+        val localHeaders = composeRule.onAllNodesWithContentDescription(localTitle)
         val totalHeader = composeRule.onNodeWithText(totalTitle)
         composeRule.setContent {
             MaterialTheme {
@@ -204,12 +269,14 @@ class AggregatedToolProcessAndroidTest {
         composeRule.waitUntil(5_000) { composeRule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 1 }
         input.performTextReplacement("Remembered form value")
         totalHeader.assertDoesNotExist()
-        localHeader.performClick()
+        localHeaders.assertCountEquals(2)
+        localHeaders[0].performClick()
+        localHeaders[1].performClick()
         input.assertIsDisplayed().assertTextContains("Remembered form value")
         composeRule.onNodeWithContentDescription(intro).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(answer).assertIsDisplayed()
         composeRule.runOnIdle { mode.value = MarkdownRenderMode.STATIC }
-        localHeader.assertDoesNotExist()
+        localHeaders.assertCountEquals(0)
         input.assertIsDisplayed().assertTextContains("Remembered form value")
         composeRule.onNodeWithContentDescription(intro).assertDoesNotExist()
         totalHeader.performClick()

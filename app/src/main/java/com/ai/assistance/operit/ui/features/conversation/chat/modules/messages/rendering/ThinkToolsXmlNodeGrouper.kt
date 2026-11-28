@@ -31,6 +31,7 @@ import com.ai.assistance.operit.ui.common.markdown.MarkdownRenderMode
 import com.ai.assistance.operit.ui.common.markdown.XmlContentRenderer
 import com.ai.assistance.operit.ui.common.markdown.lazy.markdownNodeIdentityKeys
 import com.ai.assistance.operit.ui.common.markdown.isMarkdownProcessNode
+import com.ai.assistance.operit.ui.common.markdown.isOrdinaryBody
 import com.ai.assistance.operit.ui.common.markdown.markdownProcessTag
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.LocalToolTimingIndex
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.ToolTimingIndex
@@ -71,27 +72,49 @@ class ThinkToolsXmlNodeGrouper(
         CompositionLocalProvider(LocalToolTimingIndex provides timingFor(nodes)) { content() }
     }
 
-    override fun group(nodes: List<MarkdownNodeStable>, rendererId: String): List<MarkdownGroupedItem> {
+    override fun group(nodes: List<MarkdownNodeStable>, rendererId: String): List<MarkdownGroupedItem> =
+        groupProcessRuns(nodes)
+
+    internal fun groupProcessRuns(
+        nodes: List<MarkdownNodeStable>,
+        showStatusTags: Boolean = true,
+        hasA2uiOwner: Boolean = false,
+    ): List<MarkdownGroupedItem> {
         // Waifu 的逻辑过程段使用专用入口，节点仍逐项懒加载。
         if (!groupProcessNodes) return nodes.indices.map { MarkdownGroupedItem.Single(it) }
-        var first = -1
-        var last = -1
-        var hasToolOrSearch = false
-        nodes.forEachIndexed { index, node ->
-            if (!isMarkdownProcessNode(node, showThinkingProcess)) return@forEachIndexed
-            when (markdownProcessTag(node)) {
-                "tool", "tool_result", "search" -> hasToolOrSearch = true
-            }
-            if (first == -1) first = index
-            last = index
-        }
-        // 单个思考本身已有折叠入口，多个过程节点才需要局部汇总。
-        if (!hasToolOrSearch && first == last) return nodes.indices.map { MarkdownGroupedItem.Single(it) }
-        val nodeKeys = markdownNodeIdentityKeys(nodes)
+        val nodeKeys by lazy(LazyThreadSafetyMode.NONE) { markdownNodeIdentityKeys(nodes) }
         return buildList {
-            for (index in 0 until first) add(MarkdownGroupedItem.Single(index))
-            add(MarkdownGroupedItem.Group(first, last, "tool-process-${nodeKeys[first]}"))
-            for (index in last + 1 until nodes.size) add(MarkdownGroupedItem.Single(index))
+            var next = 0
+            var first = -1
+            var last = -1
+            var hasToolOrSearch = false
+            fun finishRun() {
+                if (first < 0) return
+                while (next < first) add(MarkdownGroupedItem.Single(next++))
+                // 单个思考本身已有折叠入口，不再添加局部标题。
+                if (first == last && !hasToolOrSearch) {
+                    add(MarkdownGroupedItem.Single(first))
+                } else {
+                    add(MarkdownGroupedItem.Group(first, last, "tool-process-${nodeKeys[first]}"))
+                }
+                next = last + 1
+                first = -1
+                hasToolOrSearch = false
+            }
+            nodes.forEachIndexed { index, node ->
+                if (isMarkdownProcessNode(node, showThinkingProcess)) {
+                    if (first < 0) first = index
+                    last = index
+                    when (markdownProcessTag(node)) {
+                        "tool", "tool_result", "search" -> hasToolOrSearch = true
+                    }
+                } else if (node.isOrdinaryBody(showThinkingProcess, showStatusTags, hasA2uiOwner)) {
+                    // 可见正文终止局部过程段；空白、隐藏协议和纯卡片不切断过程。
+                    finishRun()
+                }
+            }
+            finishRun()
+            while (next < nodes.size) add(MarkdownGroupedItem.Single(next++))
         }
     }
 

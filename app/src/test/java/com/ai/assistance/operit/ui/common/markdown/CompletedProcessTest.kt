@@ -52,6 +52,16 @@ class CompletedProcessTest {
         assertEquals(-1, completedProcessEnd(prefix + xml("<status type=\"completion\"/>"), hasA2uiOwner = true))
     }
 
+    @Test fun progressBetweenThreeBatchesIsNeverTheFinalBody() {
+        val process = listOf(tool, result, text("已检查"), tool, result, text("已处理"), tool, result)
+        val withoutAnswer = process + listOf(hidden, card)
+        assertEquals(-1, completedProcessEnd(withoutAnswer, streaming = true, hasA2uiOwner = true))
+        assertEquals(-1, completedProcessEnd(withoutAnswer, hasA2uiOwner = true))
+        val withAnswer = withoutAnswer + text("核对结果")
+        assertEquals(-1, completedProcessEnd(withAnswer, streaming = true, hasA2uiOwner = true))
+        assertEquals(withoutAnswer.lastIndex, completedProcessEnd(withAnswer, hasA2uiOwner = true))
+    }
+
     @Test fun a2uiUsesRealCodeLanguageAndOwnerNotToolOutputOrLiteralExamples() {
         assertTrue(isNativeA2uiNode(card, hasA2uiOwner = true))
         assertFalse(isNativeA2uiNode(card, hasA2uiOwner = false))

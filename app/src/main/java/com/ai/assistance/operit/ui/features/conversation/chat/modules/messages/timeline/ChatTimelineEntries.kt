@@ -216,7 +216,9 @@ internal fun rememberChatTimelineEntries(
                                 isVisibleChatMarkdownNode(node, showThinkingProcess, showStatusTags)
                         } else emptySet()
                     }
-                    val groups = remember(nodes, grouper) { grouper.group(nodes, messageKey) }
+                    val groups = remember(nodes, grouper, showStatusTags, hasA2uiOwner) {
+                        grouper.groupProcessRuns(nodes, showStatusTags, hasA2uiOwner)
+                    }
                     val containsCard = remember(nodes, hasA2uiOwner) { nodes.any { isNativeA2uiNode(it, hasA2uiOwner) } }
                     var wasSplit by remember(waifuEnabled) { mutableStateOf(false) }
                     // 旧消息的过程可能出现在任意位置，按可见的过程节点拆出无气泡片段。

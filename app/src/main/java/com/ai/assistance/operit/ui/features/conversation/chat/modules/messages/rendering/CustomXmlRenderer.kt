@@ -760,7 +760,7 @@ class CustomXmlRenderer(
         val isThinkingInProgress = (xmlStream != null) && !isXmlFullyClosed(content)
         val thinkingTitleBaseColor = textColor.copy(alpha = 0.7f)
         val thinkingTitleShimmerShiftPx =
-            if (isThinkingInProgress && !processExpanded) {
+            if (isThinkingInProgress) {
                 val titleHighlightTransition =
                     rememberInfiniteTransition(label = "thinkingTitleHighlight")
                 val highlightShift by
@@ -917,7 +917,7 @@ class CustomXmlRenderer(
                         label = "arrowRotation"
                     )
 
-                if (!processExpanded) CanvasExpandableHeaderRow(
+                CanvasExpandableHeaderRow(
                     title = thinkingHeader,
                     semanticDescription =
                         if (expanded) stringResource(R.string.common_collapse) else stringResource(R.string.common_expand),
@@ -925,6 +925,7 @@ class CustomXmlRenderer(
                     titleColor = thinkingTitleBaseColor,
                     rotationDegrees = rotation,
                     shimmerShiftPx = thinkingTitleShimmerShiftPx,
+                    toggleEnabled = !processExpanded,
                     onClick = {
                         skipCollapseAnimationOnce = false
                         val newExpandedValue = !expanded

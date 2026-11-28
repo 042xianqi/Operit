@@ -768,6 +768,16 @@ private fun <T> StreamMarkdownRendererInternal(
                     }
                 }
 
+                if (tempBlockType in markdownBodyContainerTypes) {
+                    // 后续块开始前发布这个容器的实际子树；正在追加的块不逐字重解析。
+                    val containerContent = newNode.content.toString()
+                    val children = withContext(Dispatchers.Default) {
+                        parseMarkdownContainerChildren(tempBlockType, containerContent)
+                    }
+                    newNode.children.clear()
+                    newNode.children.addAll(children)
+                    batchUpdater.requestStructuralUpdate(nodeIndex)
+                }
                 if (isLatexBlock) {
                     val latexContent = newNode.content.toString()
                     val latexNode =
@@ -899,12 +909,15 @@ internal suspend fun parseMarkdownToNodes(content: String): List<MarkdownNode> {
     }
     // 容器的可见子树与实际递归绘制使用同一套语法，折叠不会把引用中的卡片当成正文。
     for (node in nodes) {
-        for (body in markdownContainerBodies(node.type, node.content.toString())) {
-            node.children.addAll(parseMarkdownToNodes(body))
+        if (node.type in markdownBodyContainerTypes) {
+            node.children.addAll(parseMarkdownContainerChildren(node.type, node.content.toString()))
         }
     }
     return nodes
 }
+private suspend fun parseMarkdownContainerChildren(type: MarkdownProcessorType, content: String): List<MarkdownNode> =
+    markdownContainerBodies(type, content).flatMap { parseMarkdownToNodes(it) }
+
 
 private suspend fun parseNativeMarkdownToNodes(content: String): List<MarkdownNode> {
     val parsedNodes = mutableListOf<MarkdownNode>()
@@ -1348,15 +1361,19 @@ internal fun UnifiedMarkdownCanvas(
         }
     }
 
-    val groupedItems = remember(nodeSnapshot, rendererId, nodeGrouper) {
-        nodeGrouper.group(nodeSnapshot, rendererId)
-    }
     val processId = LocalResponseProcessId.current
     val processChatId = LocalResponseProcessChatId.current
     val thinkToolsGrouper = nodeGrouper as? ThinkToolsXmlNodeGrouper
     val streaming = LocalMarkdownRenderMode.current == MarkdownRenderMode.STREAMING
     val showStatusTags = (xmlRenderer as? CustomXmlRenderer)?.showStatusTags != false
     val hasA2uiOwner = LocalA2uiOwner.current != null
+    val groupedItems = remember(nodeSnapshot, rendererId, nodeGrouper, showStatusTags, hasA2uiOwner) {
+        if (thinkToolsGrouper != null) {
+            thinkToolsGrouper.groupProcessRuns(nodeSnapshot, showStatusTags, hasA2uiOwner)
+        } else {
+            nodeGrouper.group(nodeSnapshot, rendererId)
+        }
+    }
     val hideProcessContent = LocalMarkdownProcessContentHidden.current
     val processEnd = remember(nodeSnapshot, collapseCompletedProcess, processId, streaming, thinkToolsGrouper, showStatusTags, hasA2uiOwner) {
         completedProcessEnd(
