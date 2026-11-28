@@ -418,18 +418,29 @@ private fun extractXmlTagName(xml: String): String? {
 }
 
 private fun extractRawXmlTagName(xml: String): String? {
+    // 先走 Rust：流式渲染时这里每帧每节点都会调用，正则每次都要分配 Matcher。
+    // Rust 不可用时（库未加载/异常）回退到原正则，行为不变。
+    NativeXmlGroup.tagName(xml)?.let { return it }
     return ChatMarkupRegex.extractOpeningTagName(xml)
 }
 
 private fun extractToolName(xml: String): String? {
+    // 流式渲染每帧对每个 tool 节点调用；Rust 线性扫描替代正则 Matcher。
+    NativeXmlGroup.nameAttr(xml)?.let { return it }
     val nameMatch = ChatMarkupRegex.nameAttr.find(xml)
     return nameMatch?.groupValues?.getOrNull(1)
 }
 
 private fun isXmlFullyClosed(xml: String): Boolean {
     val tagName = extractRawXmlTagName(xml) ?: return false
+    // thinking 标签的闭合规则由 ThinkingMarkup 决定，与通用 XML 不同，
+    // 必须先分流，否则 Rust 快路径会给出错误结果。
+    if (!ThinkingMarkup.isThinkingTag(tagName)) {
+        // 流式渲染时每个节点每帧都会调用，Rust 侧一次扫描完成。
+        NativeXmlGroup.isFullyClosed(xml)?.let { return it }
+    }
     val trimmed = xml.trim()
-    if (trimmed.endsWith("/>") || trimmed.startsWith("<$tagName") && trimmed.endsWith("/>")) {
+    if (trimmed.endsWith("/>")) {
         return true
     }
     if (ThinkingMarkup.isThinkingTag(tagName)) {

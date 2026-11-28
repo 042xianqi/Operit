@@ -78,6 +78,8 @@ on:
       - modules/terminal
       - tools/native_ripgrep/**
       - tools/native_apply_patch/**
+      - tools/native_xml_group/**
+      - tools/native_output_compress/**
       - tools/web_chat_cli/**
       - tools/html_build_cli/**
       - tools/terminal_commands/**
@@ -265,6 +267,23 @@ jobs:
             tools/native_ripgrep/target/aarch64-linux-android/release/liboperit_ripgrep.so \
             app/src/main/jniLibs/arm64-v8a/liboperit_ripgrep.so
           test -s app/src/main/jniLibs/arm64-v8a/liboperit_ripgrep.so
+      - name: Build native xml group and output compress
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android${ANDROID_API_LEVEL}-clang"
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup target add --toolchain "$RUST_VERSION" aarch64-linux-android
+          for crate in native_xml_group native_output_compress; do
+            cargo "+$RUST_VERSION" build \
+              --manifest-path "tools/$crate/Cargo.toml" \
+              --release \
+              --target aarch64-linux-android
+            install -Dm755 "tools/$crate/target/aarch64-linux-android/release/liboperit_${crate#native_}.so" \
+              "app/src/main/jniLibs/arm64-v8a/liboperit_${crate#native_}.so"
+            test -s "app/src/main/jniLibs/arm64-v8a/liboperit_${crate#native_}.so"
+          done
 
       - name: Install JavaScript dependencies
         shell: bash
