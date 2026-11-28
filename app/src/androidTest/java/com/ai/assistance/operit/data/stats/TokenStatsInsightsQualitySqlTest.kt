@@ -13,6 +13,7 @@ import java.util.concurrent.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -153,6 +154,100 @@ class TokenStatsInsightsQualitySqlTest {
     }
 
     @Test
+    fun missingSourceKeepsHistoricalRequestsAndExcludesKnownExecutionModels() = withDatabase { db ->
+        // 历史批次按请求数累计，Token 已是合计；已知子代理不再挤入未记录分组。
+        fact(db, null, output = 10L, count = 79_520L)
+        log(db, "worker", duration = 1L, status = "SUCCESS", function = null, execution = "worker-a")
+        fact(db, "worker", output = 1L, count = 1_775L)
+        val overview = TokenStatsInsightsService.aggregate(
+            db, prices, TokenStatsInsightsFilter(), params, ZoneId.of("UTC"), TokenStatsInsightsGranularity.DAILY, {},
+        )
+        assertEquals(81_295L, overview.totals.requests)
+        assertEquals(79_520L, overview.functions.single().totals.requests)
+        assertNull(overview.functions.single().key)
+        assertEquals("worker-a", overview.executionModels.single().key)
+        assertEquals(1_775L, overview.executionModels.single().totals.requests)
+        assertEquals(11L, overview.totals.totalTokens.knownSum)
+        assertEquals(22.0, overview.totals.cost.knownAmount, 0.0)
+    }
+
+    @Test
+    fun executionOnlySourcesDoNotCreateAnUnknownFunctionGroup() = withDatabase { db ->
+        log(db, "cancelled-worker", duration = 1L, status = "CANCELLED", function = null, execution = "worker-a")
+        log(db, "successful-worker", duration = 1L, status = "SUCCESS", function = null, execution = "worker-b")
+        fact(db, "successful-worker", output = 1L)
+        val overview = TokenStatsInsightsService.aggregate(
+            db, prices, TokenStatsInsightsFilter(), params, ZoneId.of("UTC"), TokenStatsInsightsGranularity.DAILY, {},
+        )
+        assertEquals(2L, overview.totals.requests)
+        assertTrue(overview.functions.isEmpty())
+        assertEquals(mapOf("worker-a" to 1L, "worker-b" to 1L), overview.executionModels.associate { it.key to it.totals.requests })
+        assertEquals(1.0, requireNotNull(tokenStatsSuccessCoverage(overview.totals).ratio), 0.0)
+        val empty = TokenStatsInsightsService.aggregate(
+            db, prices, TokenStatsInsightsFilter(executionModels = emptySet()), params,
+            ZoneId.of("UTC"), TokenStatsInsightsGranularity.DAILY, {},
+        )
+        assertTrue(empty.functions.isEmpty())
+        assertTrue(empty.executionModels.isEmpty())
+    }
+
+    @Test
+    fun sourceGroupsRespectFiltersAndDoNotSubtractExecutionModelsFromRecordedFunctions() = withDatabase { db ->
+        log(db, "unknown", duration = 1L, function = null)
+        log(db, "worker", duration = 1L, status = "SUCCESS", function = null, execution = "worker-a")
+        fact(db, "worker", output = 1L)
+        // 两字段同时有值时保留已知用途，不能拿全部执行模型数去减未记录。
+        log(db, "tagged", duration = 1L, status = "SUCCESS", execution = "worker-a")
+        fact(db, "tagged", output = 1L)
+        log(db, "outside", duration = 1L, status = "SUCCESS", time = peak + 2L, function = null, execution = "worker-a")
+        fact(db, "outside", output = 1L, time = peak + 2L)
+        log(db, "other", duration = 1L, status = "CANCELLED", function = null, execution = "worker-b")
+        log(db, "other-model", duration = 1L, status = "SUCCESS", function = null, execution = "worker-a", model = "quality-other")
+        fact(db, "other-model", output = 1L, model = "quality-other")
+        log(db, "other-config", duration = 1L, status = "SUCCESS", function = null, execution = "worker-a", config = "other")
+        fact(db, "other-config", output = 1L, config = "other")
+        log(db, "failed-worker", duration = 1L, status = "FAILED", function = null, execution = "worker-a")
+        log(db, "other-success", duration = 1L, status = "SUCCESS", function = null, execution = "worker-b")
+        fact(db, "other-success", output = 1L)
+        val range = TokenStatsInsightsFilter(range = TokenStatsTimeRange(peak, peak + 1L))
+        val all = TokenStatsInsightsService.aggregate(
+            db, prices, range, params, ZoneId.of("UTC"), TokenStatsInsightsGranularity.DAILY, {},
+        )
+        assertEquals(8L, all.totals.requests)
+        assertEquals(mapOf(null to 1L, "CHAT" to 1L), all.functions.associate { it.key to it.totals.requests })
+        assertEquals(mapOf("worker-a" to 5L, "worker-b" to 2L), all.executionModels.associate { it.key to it.totals.requests })
+        val filter = range.copy(models = setOf("quality-synthetic"), configIds = setOf("rated"),
+            statuses = setOf("SUCCESS"), executionModels = setOf("worker-a"))
+        val selected = TokenStatsInsightsService.aggregate(
+            db, prices, filter, params, ZoneId.of("UTC"), TokenStatsInsightsGranularity.DAILY, {},
+        )
+        assertEquals(2L, selected.totals.requests)
+        assertEquals("CHAT", selected.functions.single().key)
+        assertEquals(1L, selected.functions.single().totals.requests)
+        assertEquals(2L, selected.executionModels.single().totals.requests)
+        val tagged = TokenStatsInsightsService.aggregate(
+            db, prices, filter.copy(functionTypes = setOf("CHAT")), params,
+            ZoneId.of("UTC"), TokenStatsInsightsGranularity.DAILY, {},
+        )
+        assertEquals(1L, tagged.totals.requests)
+        assertEquals("CHAT", tagged.functions.single().key)
+        assertEquals(1L, tagged.executionModels.single().totals.requests)
+        val failed = TokenStatsInsightsService.aggregate(
+            db, prices, filter.copy(statuses = setOf("FAILED")), params,
+            ZoneId.of("UTC"), TokenStatsInsightsGranularity.DAILY, {},
+        )
+        assertEquals(1L, failed.totals.requests)
+        assertTrue(failed.functions.isEmpty())
+        val other = TokenStatsInsightsService.aggregate(
+            db, prices, filter.copy(executionModels = setOf("worker-b")), params,
+            ZoneId.of("UTC"), TokenStatsInsightsGranularity.DAILY, {},
+        )
+        assertEquals(1L, other.totals.requests)
+        assertTrue(other.functions.isEmpty())
+        assertEquals("worker-b", other.executionModels.single().key)
+    }
+
+    @Test
     fun historicalCostIsWeightedByRequestsAndDetachedZeroIsExcluded() = withDatabase { db ->
         log(db, "individual", status = "SUCCESS", duration = null)
         fact(db, "individual", output = 8)
@@ -214,18 +309,19 @@ class TokenStatsInsightsQualitySqlTest {
 
     private fun log(
         db: SupportSQLiteDatabase, id: String, first: Long? = null, duration: Long?,
-        status: String = "FAILED", time: Long = peak,
+        status: String = "FAILED", time: Long = peak, function: String? = "CHAT", execution: String? = null,
+        config: String = "rated", model: String = "quality-synthetic",
     ) = db.execSQL(
-        "INSERT INTO token_request_logs VALUES (?, ?, 'rated', 'OPENAI', 'quality-synthetic', ?, 'CHAT', NULL, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
-        arrayOf(id, time, status, first, duration),
+        "INSERT INTO token_request_logs VALUES (?, ?, ?, 'OPENAI', ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+        arrayOf(id, time, config, model, status, function, execution, first, duration),
     )
 
     private fun fact(
         db: SupportSQLiteDatabase, id: String?, output: Long?, input: Long? = 0L,
         count: Long = 1L, config: String = "rated", cached: Long? = 0L, write: Long? = 0L,
-        totalInput: Long? = input, time: Long = peak,
+        totalInput: Long? = input, time: Long = peak, model: String = "quality-synthetic",
     ) = db.execSQL(
-        "INSERT INTO token_usage_records VALUES (NULL, ?, NULL, ?, ?, 'OPENAI', 'quality-synthetic', ?, ?, ?, ?, ?, ?)",
-        arrayOf(id, time, config, count, input, cached, write, totalInput, output),
+        "INSERT INTO token_usage_records VALUES (NULL, ?, NULL, ?, ?, 'OPENAI', ?, ?, ?, ?, ?, ?, ?)",
+        arrayOf(id, time, config, model, count, input, cached, write, totalInput, output),
     )
 }

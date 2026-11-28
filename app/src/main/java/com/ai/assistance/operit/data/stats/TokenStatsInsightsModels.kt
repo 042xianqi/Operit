@@ -130,6 +130,7 @@ data class TokenStatsInsightsOverview(
     val costComposition: TokenStatsInsightsCostComposition,
     val models: List<TokenStatsInsightsBreakdown>,
     val configurations: List<TokenStatsInsightsConfiguration>,
+    /** 空用途仅统计同时未记录执行模型的请求；已知子代理调用在 executionModels 中展示。 */
     val functions: List<TokenStatsInsightsBreakdown>,
     val peakPeriods: List<TokenStatsInsightsBreakdown>,
     val buckets: List<TokenStatsInsightsBucket>,

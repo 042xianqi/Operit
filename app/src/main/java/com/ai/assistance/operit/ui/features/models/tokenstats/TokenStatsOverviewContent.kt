@@ -506,11 +506,12 @@ private fun StatsOverviewRanking(
 @Composable
 private fun StatsOverviewSources(data: TokenStatsInsightsOverview, onRequests: (String?, String?, String?, TokenStatsTimeRange?) -> Unit) {
     val p = LocalTokenStatsPalette.current
-    val executions = data.executionModels.filter { it.key != null }
+    val functions = data.functions.filter { it.totals.requests > 0L }
+    val executions = data.executionModels.filter { it.key != null && it.totals.requests > 0L }
     StatsPanel {
         StatsOverviewHeading(stringResource(R.string.token_stats_design_sources), stringResource(R.string.token_stats_design_records), { onRequests(null, null, null, null) })
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            data.functions.sortedByDescending { it.totals.requests }.forEach { row ->
+            functions.sortedByDescending { it.totals.requests }.forEach { row ->
                 StatsOverviewSourceRow(insightsFunction(row.key), row.totals.requests, data.totals.requests, enabled = row.key != null) { onRequests(null, row.key, null, null) }
             }
             // 执行模型与功能用途是不同维度，分隔展示，避免把两组请求数相加。
@@ -521,7 +522,7 @@ private fun StatsOverviewSources(data: TokenStatsInsightsOverview, onRequests: (
                     StatsOverviewSourceRow(row.key ?: stringResource(R.string.token_insights_not_recorded), row.totals.requests, data.totals.requests) { onRequests(null, null, row.key, null) }
                 }
             }
-            if (data.functions.isEmpty() && executions.isEmpty()) StatsText(stringResource(R.string.token_insights_empty), color = p.muted)
+            if (functions.isEmpty() && executions.isEmpty()) StatsText(stringResource(R.string.token_insights_empty), color = p.muted)
         }
         StatsOverviewNote(stringResource(R.string.token_stats_design_source_note))
     }
