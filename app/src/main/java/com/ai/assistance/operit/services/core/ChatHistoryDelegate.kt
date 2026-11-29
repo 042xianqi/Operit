@@ -7,6 +7,7 @@ import com.ai.assistance.operit.core.chat.voice.VoiceMessageMarkup
 import com.ai.assistance.operit.core.chat.protocol.MessageSectionCodec
 import com.ai.assistance.operit.data.chat.deletion.ChatDeletionResult
 import android.content.Context
+import android.os.SystemClock
 import com.ai.assistance.operit.util.logging.AppLogger
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.EnhancedAIService
@@ -21,6 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -162,19 +164,12 @@ class ChatHistoryDelegate(
         chatId: String,
         messages: List<ChatMessage>,
     ): CurrentChatWindowLoadResult {
-        val displayStartTimestamp = messages.firstOrNull()?.timestamp
-        val displayEndTimestamp = messages.lastOrNull()?.timestamp
-        val hasOlderPersistedHistory =
-            displayStartTimestamp != null &&
-                chatHistoryManager.hasMessagesBefore(chatId, displayStartTimestamp)
-        val hasNewerPersistedHistory =
-            displayEndTimestamp != null &&
-                chatHistoryManager.hasMessagesAfter(chatId, displayEndTimestamp)
-        return CurrentChatWindowLoadResult(
-            messages = messages,
-            hasOlderPersistedHistory = hasOlderPersistedHistory,
-            hasNewerPersistedHistory = hasNewerPersistedHistory,
+        if (messages.isEmpty()) return CurrentChatWindowLoadResult(messages, false, false)
+
+        val bounds = chatHistoryManager.getMessageWindowBounds(
+            chatId, messages.first().timestamp, messages.last().timestamp,
         )
+        return CurrentChatWindowLoadResult(messages, bounds.hasOlder, bounds.hasNewer)
     }
 
     private suspend fun applyCurrentChatDisplayWindow(
@@ -184,8 +179,12 @@ class ChatHistoryDelegate(
         // 数据库不持有瞬态订阅，重载时按当前会话恢复页内仍在执行的工具分段。
         val liveRows = liveWaifuTimingSnapshot(chatId)
         val restored = restoreLiveWaifuTimingRows(chatId, messages) { liveRows }
+        val boundsStartedAt = SystemClock.elapsedRealtime()
         val loadResult = buildCurrentChatLoadResult(chatId, restored)
+        val boundsElapsedMs = SystemClock.elapsedRealtime() - boundsStartedAt
+        if (_currentChatId.value != chatId) return loadResult.messages
         currentChatWindow.applyLoadResult(loadResult, _chatHistory)
+        AppLogger.d(TAG, "【会话加载】$selectionMode 分页状态=${boundsElapsedMs}ms，已发布消息=${loadResult.messages.size}")
         if (loadResult.messages.isEmpty()) {
             latestDisplayPageCountByChatId.remove(chatId)
         } else if (!loadResult.hasNewerPersistedHistory) {
@@ -226,6 +225,7 @@ class ChatHistoryDelegate(
         endTimestampInclusive: Long? = null,
     ): List<ChatMessage> {
         if (pageCount <= 0) return emptyList()
+        val metadataStartedAt = SystemClock.elapsedRealtime()
         val collectedMetadataDesc = mutableListOf<ChatMessagePageMetadata>()
         var nextBeforeTimestampExclusive = beforeTimestampExclusive
         while (true) {
@@ -243,6 +243,11 @@ class ChatHistoryDelegate(
         }
         if (collectedMetadataDesc.isEmpty()) return emptyList()
         val ranges = resolveDisplayPageRangesFromMetadata(collectedMetadataDesc.asReversed())
+        AppLogger.d(
+            TAG,
+            "【会话加载】$selectionMode 分页边界=${SystemClock.elapsedRealtime() - metadataStartedAt}ms，" +
+                "元数据行=${collectedMetadataDesc.size}",
+        )
         val firstRange = ranges[(ranges.size - pageCount).coerceAtLeast(0)]
         // 页边界确定后只还原实际要显示的正文，较新的消息也不越过本次读取的截止点。
         return chatHistoryManager.loadChatMessagesWindow(
@@ -638,33 +643,43 @@ class ChatHistoryDelegate(
     suspend fun ensureTokenStatisticsLoaded(chatId: String): Boolean =
         tokenStatisticsLoader.ensureLoaded(chatId)
 
-    private suspend fun loadChatMessages(chatId: String) {
+    private suspend fun loadChatMessages(chatId: String) = coroutineScope {
         _loadedChatId.value = null
+        val startedAt = SystemClock.elapsedRealtime()
         try {
-            // 直接读取当前会话的持久化统计，避免依赖聊天列表 Flow 的到达顺序。
-            try {
-                if (!tokenStatisticsLoader.ensureLoaded(chatId, forceReload = true)) {
-                    AppLogger.w(TAG, "聊天 $chatId 统计未恢复，继续加载消息")
+            // 消息先显示，仍在会话就绪之前完成累计统计的恢复。
+            val restoreStatistics = launch {
+                val statisticsStartedAt = SystemClock.elapsedRealtime()
+                try {
+                    if (!tokenStatisticsLoader.ensureLoaded(chatId, forceReload = true)) {
+                        AppLogger.w(TAG, "聊天 $chatId 统计未恢复，继续加载消息")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLogger.w(TAG, "聊天 $chatId 统计恢复失败，继续加载消息", e)
+                } finally {
+                    val elapsedMs = SystemClock.elapsedRealtime() - statisticsStartedAt
+                    AppLogger.d(TAG, "【会话加载】$selectionMode Token 统计恢复=${elapsedMs}ms")
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                AppLogger.w(TAG, "聊天 $chatId 统计恢复失败，继续加载消息", e)
             }
             val initialPageCount = latestDisplayPageCountByChatId[chatId] ?: 1
             val messages = loadLatestCurrentChatDisplayWindow(chatId, pageCount = initialPageCount)
-            AppLogger.d(TAG, "加载聊天 $chatId 的消息：${messages.size} 条")
-            // 打开历史对话时也执行开场白同步：仅当当前会话还没有用户消息时
-            syncOpeningStatementIfNoUserMessage(chatId)
-            if (_currentChatId.value == chatId) _loadedChatId.value = chatId
+            val elapsedMs = SystemClock.elapsedRealtime() - startedAt
+            AppLogger.d(TAG, "【会话加载】$selectionMode 消息窗口=${elapsedMs}ms，消息=${messages.size}")
 
+            restoreStatistics.join()
+            if (_currentChatId.value == chatId) {
+                // 角色卡开场白仍在会话就绪前同步，已有历史消息可先显示。
+                syncOpeningStatementIfNoUserMessage(chatId)
+                if (_currentChatId.value == chatId) _loadedChatId.value = chatId
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             AppLogger.e(TAG, "加载聊天消息失败", e)
         } finally {
             allowAddMessage.set(true)
-            AppLogger.d(TAG, "聊天 $chatId 加载流程结束，已允许添加消息")
         }
     }
 
