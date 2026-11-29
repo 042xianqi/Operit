@@ -5,6 +5,7 @@ import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptTextButton as TextButton
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptAlertDialog as AlertDialog
 
+import com.ai.assistance.operit.core.chat.protocol.XmlEscaper
 import com.ai.assistance.operit.util.toolmarkup.ToolResultMarkup
 import com.ai.assistance.operit.ui.common.markdown.lazy.LocalMarkdownCardNodeIndex
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.LocalToolTimingIndex
@@ -319,8 +320,7 @@ class CustomXmlRenderer(
         }
 
         val targetToolName = params["tool_name"]
-            ?.replace("&quot;", "\"")
-            ?.replace("&amp;", "&")
+            ?.let(XmlEscaper::unescape)
             ?.trim()
             .orEmpty()
 

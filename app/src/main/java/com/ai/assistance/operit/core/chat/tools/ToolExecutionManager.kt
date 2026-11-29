@@ -36,6 +36,7 @@ import com.ai.assistance.operit.core.tools.protocol.AITool
 import com.ai.assistance.operit.core.tools.protocol.ToolParameter
 import com.ai.assistance.operit.ui.common.displays.MessageContentParser
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
+import com.ai.assistance.operit.core.chat.protocol.XmlEscaper
 import com.ai.assistance.operit.util.stream.plugins.StreamXmlPlugin
 import com.ai.assistance.operit.util.stream.splitBy
 import com.ai.assistance.operit.util.stream.stream
@@ -367,7 +368,7 @@ object ToolExecutionManager {
                         .forEach { paramMatch ->
                             val paramName = paramMatch.groupValues[1]
                             val paramValue = paramMatch.groupValues[2]
-                            parameters.add(ToolParameter(paramName, unescapeXml(paramValue)))
+                            parameters.add(ToolParameter(paramName, XmlEscaper.unescape(paramValue, stripCdata = true)))
                         }
 
                     val tool = AITool(name = toolName, parameters = parameters)
@@ -387,35 +388,6 @@ object ToolExecutionManager {
             "Found ${invocations.size} tool invocations: ${invocations.map { resolveDisplayToolName(it.tool) }}, response=${ChatTrace.describe(response)}"
         )
         return invocations
-    }
-
-    /**
-     * Unescapes XML special characters
-     * @param input The XML escaped string
-     * @return Unescaped string
-     */
-    private fun unescapeXml(input: String): String {
-        var result = input
-
-        // 处理 CDATA 标记
-        if (result.startsWith("<![CDATA[") && result.endsWith("]]>")) {
-            result = result.substring(9, result.length - 3)
-        }
-
-        // 即使没有完整的 CDATA 标记，也尝试清理末尾的 ]]> 和开头的 <![CDATA[
-        if (result.endsWith("]]>")) {
-            result = result.substring(0, result.length - 3)
-        }
-
-        if (result.startsWith("<![CDATA[")) {
-            result = result.substring(9)
-        }
-
-        return result.replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&amp;", "&")
-            .replace("&quot;", "\"")
-            .replace("&apos;", "'")
     }
 
     /**

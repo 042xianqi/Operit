@@ -247,6 +247,53 @@ class StructuredToolCallBridgeHistoryTest {
         )
     }
 
+    @Test
+    fun `package proxy history serializes valid params as a json object`() {
+        val messages =
+            buildMessages(
+                listOf(
+                    PromptTurn(kind = PromptTurnKind.USER, content = "Run command."),
+                    PromptTurn(
+                        kind = PromptTurnKind.ASSISTANT,
+                        content =
+                            toolCall(
+                                "package_proxy",
+                                "tool_name" to "super_admin:terminal",
+                                "params" to "{\"command\":\"echo hi\"}"
+                            )
+                    ),
+                    PromptTurn(
+                        kind = PromptTurnKind.TOOL_RESULT,
+                        content = toolResult("super_admin:terminal", "hi")
+                    )
+                )
+            )
+
+        val argumentsRaw =
+            messages.at(1).getJSONArray("tool_calls").getJSONObject(0)
+                .getJSONObject("function").getString("arguments")
+        val arguments = JSONObject(argumentsRaw)
+        assertTrue(arguments.get("params") is JSONObject)
+        assertEquals("echo hi", arguments.getJSONObject("params").getString("command"))
+    }
+
+    @Test
+    fun `convertToolCallPayloadToXml normalizes Gemini args and Claude input`() {
+        val geminiPayload = """```json
+            {"function_call":{"name":"package_proxy","args":{"tool_name":"time:now","params":{"timezone":"Asia/Seoul"}}}}
+        ```""".trimIndent()
+        val geminiXml = StructuredToolCallBridge.convertToolCallPayloadToXml(geminiPayload)
+        assertTrue(geminiXml.contains("name=\"package_proxy\""))
+        assertTrue(geminiXml.contains("<param name=\"tool_name\">time:now</param>"))
+        assertTrue(geminiXml.contains("<param name=\"params\">"))
+
+        val claudePayload =
+            """{"type":"function_call","name":"read_file","input":{"path":"/tmp/a.txt"}}"""
+        val claudeXml = StructuredToolCallBridge.convertToolCallPayloadToXml(claudePayload)
+        assertTrue(claudeXml.contains("name=\"read_file\""))
+        assertTrue(claudeXml.contains("<param name=\"path\">/tmp/a.txt</param>"))
+    }
+
     private fun buildMessages(history: List<PromptTurn>): JSONArray =
         JSONArray(
             StructuredToolCallBridge.buildMessagesJson(history, preserveThinkInHistory = false)

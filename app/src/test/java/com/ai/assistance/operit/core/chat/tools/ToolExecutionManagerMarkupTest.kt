@@ -1,8 +1,13 @@
 package com.ai.assistance.operit.core.chat.tools
 
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
+import com.ai.assistance.operit.util.logging.AppLogger
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
@@ -11,6 +16,22 @@ import org.junit.Test
  * treated the tool result as plain model text.
  */
 class ToolExecutionManagerMarkupTest {
+    private var previousSystemLogEnabled = true
+    private var previousFileLogEnabled = true
+
+    @Before
+    fun disableAndroidLogging() {
+        previousSystemLogEnabled = AppLogger.enableSystemLog
+        previousFileLogEnabled = AppLogger.enableFileLogging
+        AppLogger.enableSystemLog = false
+        AppLogger.enableFileLogging = false
+    }
+
+    @After
+    fun restoreAndroidLogging() {
+        AppLogger.enableSystemLog = previousSystemLogEnabled
+        AppLogger.enableFileLogging = previousFileLogEnabled
+    }
 
     private val toolResultMarkup =
         "<tool_result_Xy9Z name=\"zhipu_draw\" status=\"success\">" +
@@ -63,6 +84,21 @@ class ToolExecutionManagerMarkupTest {
     @Test
     fun ensureOwnLine_doesNotStackRedundantBlankLines() {
         assertEquals("\ndone\n", ToolExecutionManager.ensureOwnLine("\ndone\n"))
+    }
+
+    @Test
+    fun extractToolInvocations_preservesLiteralEntitiesInsideJsonParams() = runBlocking {
+        val xml =
+            "<tool_K4Sf name=\"package_proxy\">\n" +
+                "  <param name=\"params\">{&quot;command&quot;: &quot;sed &apos;s/&amp;quot;/\\&quot;/g&apos; /tmp/a.xml&quot;}</param>\n" +
+                "  <param name=\"tool_name\">super_admin:shell</param>\n" +
+                "</tool_K4Sf>"
+
+        val invocations = ToolExecutionManager.extractToolInvocations(xml)
+        assertEquals(1, invocations.size)
+        val paramsRaw = invocations.single().tool.parameters.first { it.name == "params" }.value
+        val parsed = JSONObject(paramsRaw)
+        assertEquals("sed 's/&quot;/\"/g' /tmp/a.xml", parsed.getString("command"))
     }
 
     private fun assertToolResultOpensAtLineStart(round: String) {

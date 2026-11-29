@@ -173,6 +173,9 @@ class OpenAiToolCallHistoryTest {
         assertEquals(proxyCall.getString("id"), messages.at(2).getString("tool_call_id"))
         assertEquals("alpha", messages.at(2).getString("content"))
         assertFalse(messages.toString().contains("工具结果缺失"))
+        val arguments = JSONObject(proxyCall.getJSONObject("function").getString("arguments"))
+        assertTrue(arguments.get("params") is JSONObject)
+        assertEquals("a.txt", arguments.getJSONObject("params").getString("path"))
     }
 
     @Test

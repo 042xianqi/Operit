@@ -353,27 +353,6 @@ open class GeminiProvider(
     }
 
     // ==================== Tool Call 支持 ====================
-    
-    /**
-     * XML转义/反转义工具
-     */
-    private object XmlEscaper {
-        fun escape(text: String): String {
-            return text.replace("&", "&amp;")
-                    .replace("<", "&lt;")
-                    .replace(">", "&gt;")
-                    .replace("\"", "&quot;")
-                    .replace("'", "&apos;")
-        }
-        
-        fun unescape(text: String): String {
-            return text.replace("&lt;", "<")
-                    .replace("&gt;", ">")
-                    .replace("&quot;", "\"")
-                    .replace("&apos;", "'")
-                    .replace("&amp;", "&")
-        }
-    }
 
     private data class GeminiThoughtSignaturePayload(
         val contentWithoutMeta: String,
@@ -485,13 +464,7 @@ open class GeminiProvider(
             matches.map { match ->
                 val toolName = match.groupValues[2]
                 val toolBody = match.groupValues[3]
-
-                val args = JSONObject()
-                ChatMarkupRegex.toolParamPattern.findAll(toolBody).forEach { paramMatch ->
-                    val paramName = paramMatch.groupValues[1]
-                    val paramValue = XmlEscaper.unescape(paramMatch.groupValues[2].trim())
-                    args.put(paramName, paramValue)
-                }
+                val args = StructuredToolCallBridge.parseXmlToolParameters(toolName, toolBody)
 
                 AppLogger.d(TAG, "XML→GeminiFunctionCall: $toolName")
                 JSONObject().apply {

@@ -174,3 +174,5 @@
 - [解除文件监控对工具与目录浏览的阻塞](monitor-tool-blocking/index.md)
 
 - [工具执行中的实时耗时](live-tool-execution-timing/index.md)
+
+- [工具调用 XML 转义收口与代理参数规范化](tool-call-xml-and-proxy-params/index.md) · `fix/tool-call-xml-and-proxy-params`

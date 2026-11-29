@@ -9,7 +9,6 @@ import com.ai.assistance.operit.api.chat.error.ResponseJson
 import com.ai.assistance.operit.api.chat.error.ProviderResponseErrors
 import com.ai.assistance.operit.api.chat.error.FirstTokenTimeoutException
 import com.ai.assistance.operit.api.chat.keypool.*
-import com.ai.assistance.operit.util.toolmarkup.ToolResultMarkup
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
@@ -25,6 +24,7 @@ import com.ai.assistance.operit.api.chat.transport.EndpointCompleter
 import com.ai.assistance.operit.util.logging.AppLogger
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
 import com.ai.assistance.operit.core.chat.protocol.ThinkingMarkup
+import com.ai.assistance.operit.core.chat.protocol.XmlEscaper
 import com.ai.assistance.operit.core.chat.context.ChatUtils
 import com.ai.assistance.operit.util.logging.HttpLogSanitizer
 import com.ai.assistance.operit.util.logging.RequestBodyLogFormatter
@@ -1458,39 +1458,18 @@ open class OpenAIProvider(
                 val key = keys.next()
                 val value = requireNotNull(params).get(key)
                 // 必须对值进行XML转义，否则会破坏XML结构
-                val escapedValue = escapeXml(value.toString())
+                val escapedValue = XmlEscaper.escape(value.toString())
                 xml.append("\n<param name=\"$key\">$escapedValue</param>")
             }
 
             if (params == null) {
                 xml.append("\n<param name=\"_raw_arguments\">")
-                    .append(escapeXml(argumentsJson)).append("</param>")
+                    .append(XmlEscaper.escape(argumentsJson)).append("</param>")
             }
             xml.append("\n</$toolTagName>\n")
         }
 
         return xml.toString()
-    }
-
-    /**
-     * XML转义/反转义工具
-     */
-    private object XmlEscaper {
-        fun escape(text: String): String {
-            return text.replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\"", "&quot;")
-                .replace("'", "&apos;")
-        }
-
-        fun unescape(text: String): String {
-            return text.replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replace("&quot;", "\"")
-                .replace("&apos;", "'")
-                .replace("&amp;", "&")
-        }
     }
 
     private fun sanitizeToolCallId(raw: String): String {
@@ -1520,9 +1499,6 @@ open class OpenAIProvider(
         base = base.filter { it.isLetterOrDigit() }.lowercase()
         return if (base.isEmpty()) "0" else base
     }
-
-    // 向后兼容的快捷方法
-    private fun escapeXml(text: String) = XmlEscaper.escape(text)
 
     /**
      * 字符串非空且非"null"检查
@@ -1745,133 +1721,22 @@ open class OpenAIProvider(
         return retryCount + 1
     }
 
-    protected fun wrapPackageToolCallsWithProxy(toolCalls: JSONArray): JSONArray {
-        val wrappedToolCalls = JSONArray()
-        var wrappedCount = 0
-
-        for (i in 0 until toolCalls.length()) {
-            val toolCall = toolCalls.optJSONObject(i) ?: continue
-            val function = toolCall.optJSONObject("function")
-            if (function == null) {
-                wrappedToolCalls.put(toolCall)
-                continue
-            }
-
-            val toolName = function.optString("name", "")
-            if (!toolName.contains(":") || toolName == "package_proxy") {
-                wrappedToolCalls.put(toolCall)
-                continue
-            }
-
-            val rawArguments = function.optString("arguments", "{}")
-            val originalArguments = JSONObject(if (rawArguments.isBlank()) "{}" else rawArguments)
-            val proxyArguments = JSONObject().apply {
-                put("tool_name", toolName)
-                put("params", originalArguments)
-            }
-
-            val wrappedFunction = JSONObject(function.toString()).apply {
-                put("name", "package_proxy")
-                put("arguments", proxyArguments.toString())
-            }
-
-            val wrappedToolCall = JSONObject(toolCall.toString()).apply {
-                put("function", wrappedFunction)
-            }
-            wrappedToolCalls.put(wrappedToolCall)
-            wrappedCount++
-        }
-
-        if (wrappedCount > 0) {
-            AppLogger.d("AIService", "已代理封装 $wrappedCount 个带冒号工具调用到 package_proxy")
-        }
-        return wrappedToolCalls
-    }
+    protected fun wrapPackageToolCallsWithProxy(toolCalls: JSONArray): JSONArray =
+        StructuredToolCallBridge.wrapPackageToolCallsWithProxy(toolCalls, logTag = "AIService")
 
     /**
      * 解析XML格式的tool调用，转换为OpenAI Tool Call格式
      * @return Pair<文本内容, tool_calls数组>
      */
-    open fun parseXmlToolCalls(content: String): Pair<String, JSONArray?> {
-        val matches = ChatMarkupRegex.toolCallPattern.findAll(content)
-
-        if (!matches.any()) {
-            return Pair(content, null)
-        }
-
-        val toolCalls = JSONArray()
-        var textContent = content
-        var callIndex = 0
-
-        matches.forEach { match ->
-            val toolName = match.groupValues[2]
-            val toolBody = match.groupValues[3]
-
-            // 解析参数
-            val params = JSONObject()
-
-            ChatMarkupRegex.toolParamPattern.findAll(toolBody).forEach { paramMatch ->
-                val paramName = paramMatch.groupValues[1]
-                val paramValue = XmlEscaper.unescape(paramMatch.groupValues[2].trim())
-                params.put(paramName, paramValue)
-            }
-
-            // 构建tool_call对象
-            // 使用工具名和参数的哈希生成确定性ID
-            val toolNamePart = sanitizeToolCallId(toolName)
-            val hashPart = stableIdHashPart("${toolName}:${params}")
-            val callId = sanitizeToolCallId("call_${toolNamePart}_${hashPart}_$callIndex")
-            toolCalls.put(JSONObject().apply {
-                put("id", callId)
-                put("type", "function")
-                put("function", JSONObject().apply {
-                    put("name", toolName)
-                    put("arguments", params.toString())
-                })
-            })
-
-            callIndex++
-
-            // 从文本内容中移除tool标签
-            textContent = textContent.replace(match.value, "")
-        }
-
-        return Pair(textContent.trim(), toolCalls)
-    }
+    open fun parseXmlToolCalls(content: String): Pair<String, JSONArray?> =
+        StructuredToolCallBridge.parseXmlToolCalls(content)
 
     /**
      * 解析XML格式的tool_result，转换为OpenAI Tool消息格式
      * @return List<Pair<tool_name, result_content>>，tool_name 用于把结果配回发起它的 tool_call
      */
-    fun parseXmlToolResults(content: String): Pair<String, List<Pair<String, String>>?> {
-        // 匹配带属性的tool_result标签，例如: <tool_result name="..." status="...">...</tool_result>
-        val matches = ChatMarkupRegex.toolResultAnyPattern.findAll(content)
-
-        if (!matches.any()) {
-            return Pair(content, null)
-        }
-
-        val results = mutableListOf<Pair<String, String>>()
-        var textContent = content
-
-        matches.forEach { match ->
-            // 提取<content>标签内的内容，如果有的话
-            val fullContent = match.groupValues[2].trim()
-            val resultContent = ToolResultMarkup.contentFromBody(fullContent).trim()
-
-            // 保留 name 属性，让结果能配回同名的 tool_call 而不是只按位置对齐
-            val openingTag = match.value.substringBefore('>')
-            val resultName =
-                ChatMarkupRegex.nameAttr.find(openingTag)?.groupValues?.getOrNull(1).orEmpty()
-            results.add(Pair(resultName, resultContent))
-
-            // 从文本内容中移除tool_result标签（包括前后的空白符）
-            textContent = textContent.replace(match.value, "").trim()
-        }
-
-        // trim 确保移除所有空白字符
-        return Pair(textContent.trim(), results)
-    }
+    fun parseXmlToolResults(content: String): Pair<String, List<Pair<String, String>>?> =
+        StructuredToolCallBridge.parseXmlToolResultsPairs(content)
 
     // 创建请求
     private suspend fun createRequest(
@@ -1979,7 +1844,7 @@ open class OpenAIProvider(
             if (name.isEmpty()) return
             if (state.toolCallState.nameEmitted[index] != true) {
                 val tag = state.toolCallState.getTagName(index)
-                emitter.emitTag("\n<$tag name=\"${escapeXml(name)}\">")
+                emitter.emitTag("\n<$tag name=\"${XmlEscaper.escape(name)}\">")
                 state.toolCallState.emitted[index] = true
                 state.toolCallState.nameEmitted[index] = true
             }
@@ -2355,17 +2220,8 @@ open class OpenAIProvider(
         output.append(" ")
         output.append(name)
         output.append("=\"")
-        output.append(escapeResponsesSearchXmlAttribute(value))
+        output.append(XmlEscaper.escapeAttribute(value))
         output.append("\"")
-    }
-
-    private fun escapeResponsesSearchXmlAttribute(text: String): String {
-        return text
-            .replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace("\"", "&quot;")
-            .replace("'", "&apos;")
     }
 
     private fun responsesWebSearchDisplayKey(item: JSONObject, outputIndex: Int): String {

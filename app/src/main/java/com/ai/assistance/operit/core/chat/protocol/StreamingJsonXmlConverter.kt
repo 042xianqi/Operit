@@ -65,7 +65,7 @@ class StreamingJsonXmlConverter {
 
         private fun flushContent() {
             if (content.isEmpty()) return
-            events.add(Event.Content(escapeXml(content.toString())))
+            events.add(Event.Content(XmlEscaper.escape(content.toString())))
             content.setLength(0)
         }
     }
@@ -167,7 +167,8 @@ class StreamingJsonXmlConverter {
                             '\"' -> "\""
                             '\\' -> "\\"
                             '/' -> "/"
-                            else -> c.toString()
+                            // 保留非标准 JSON 转义的反斜杠（如正则或 shell 中的 \x27 / \$），避免静默吞掉转义符。
+                            else -> "\\$c"
                         }
                         events.content(unescaped)
                         state = State.READ_STRING
@@ -177,10 +178,12 @@ class StreamingJsonXmlConverter {
                     buffer.append(c)
                     unicodeCount++
                     if (unicodeCount == 4) {
-                        try {
-                            val code = buffer.toString().toInt(16)
-                            events.content(code.toChar())
-                        } catch (_: Exception) { }
+                        val parsedCode = buffer.toString().toIntOrNull(16)
+                        if (parsedCode != null) {
+                            events.content(parsedCode.toChar())
+                        } else {
+                            events.content("\\u$buffer")
+                        }
                         state = State.READ_STRING
                     }
                 }
@@ -250,16 +253,5 @@ class StreamingJsonXmlConverter {
             emitPrimitiveParam(events)
         }
         return events.finish()
-    }
-
-    /**
-     * XML 转义辅助函数
-     */
-    private fun escapeXml(text: String): String {
-        return text.replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\"", "&quot;")
-                .replace("'", "&apos;")
     }
 }
