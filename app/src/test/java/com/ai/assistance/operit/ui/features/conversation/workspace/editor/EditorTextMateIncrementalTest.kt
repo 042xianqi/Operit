@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.ui.features.conversation.workspace.editor
 
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.highlight.EditorHighlightStyle
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -100,6 +101,23 @@ class EditorTextMateIncrementalTest {
         assertEquals(EditorTokenKind.KEYWORD, restored.kindAt(merged.start(2)))
         assertEquals(EditorTokenKind.KEYWORD, before.kindAt(index.start(2)))
         assertEquals(original, before.text.toString())
+    }
+
+    @Test fun stylesForVisualRowsMatchTheOriginalOffsetsAcrossWraps() {
+        val index = EditorLineIndex.fromText("val value = \"中文👋\" + 42\n/* comment\n continues */\n")
+        val snapshot = EditorTextSnapshot(index, 0, Any())
+        val highlight = checkNotNull(EditorTextMateHighlighter.highlight(snapshot, resources.rules("kotlin")))
+        val layout = EditorVisualLayout(snapshot, 6, 0)
+        for (row in layout.rows) {
+            val start = index.start(row.logicalLine)
+            val spans = highlight.spansForLine(row.logicalLine)
+            for (offset in row.start until row.end) {
+                val local = offset - start
+                val style = spans.firstOrNull { local in it.start until it.end }?.style
+                    ?: EditorHighlightStyle.Default
+                assertEquals(highlight.styleAt(offset), style)
+            }
+        }
     }
 
     private fun highlight(index: EditorLineIndex, version: Int, owner: Any): HighlightSnapshot =

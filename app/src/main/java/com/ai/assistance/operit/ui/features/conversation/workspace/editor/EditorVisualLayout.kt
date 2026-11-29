@@ -12,12 +12,13 @@ internal data class EditorVisualRow(
 internal class EditorVisualLayout(val text: CharSequence, val columns: Int, val version: Int, val wrapWords: Boolean = false, val tabWidth: Int = 4) {
     private val source = if (text is EditorTextSnapshot) text else
         EditorTextSnapshot(EditorLineIndex.fromText(text.toString(), tabWidth), version, Any())
-    val rows = EditorVisualRows(source.lines.root, EditorWrapSettings(columns, wrapWords, tabWidth))
+    val rows = EditorVisualRows(source.lines, EditorWrapSettings(columns, wrapWords, tabWidth))
 
     fun cellWidth(offset: Int, end: Int = text.length): Int = if (text[offset] == '\t') tabWidth else editorCellWidth(text, offset, end)
 
     fun rowForOffset(offset: Int): Int {
         val safe = offset.coerceIn(0, text.length)
+        if (columns == Int.MAX_VALUE) return source.lines.lineForOffset(safe)
         var low = 0
         var high = rows.lastIndex
         while (low <= high) {
