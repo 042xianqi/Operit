@@ -43,8 +43,8 @@ import com.ai.assistance.operit.util.android.LocaleUtils
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onCompletion
 import org.json.JSONObject
 
 /** Utility class for managing tool executions */
@@ -430,21 +430,31 @@ object ToolExecutionManager {
         executor: ToolExecutor,
         toolHandler: AIToolHandler? = null
     ): Flow<ToolResult> {
-        val validationResult = executor.validateParameters(invocation.tool)
-        if (!validationResult.valid) {
-            return flow {
-                emit(
-                    ToolResult(
-                        toolName = invocation.tool.name,
-                        success = false,
-                        result = StringResultData(""),
-                        error = "Invalid parameters: ${validationResult.errorMessage}"
-                    )
-                )
-            }
-        }
+        val invalidParameters = validateToolParameters(invocation, executor)
+        return if (invalidParameters != null) flowOf(invalidParameters)
+        else streamToolResults(invocation, executor, toolHandler)
+    }
 
-        return executor.invokeAndStream(invocation.tool).catch { e ->
+    private fun validateToolParameters(
+        invocation: ToolInvocation,
+        executor: ToolExecutor,
+    ): ToolResult? {
+        val validationResult = executor.validateParameters(invocation.tool)
+        if (validationResult.valid) return null
+        return ToolResult(
+            toolName = invocation.tool.name,
+            success = false,
+            result = StringResultData(""),
+            error = "Invalid parameters: ${validationResult.errorMessage}"
+        )
+    }
+
+    private fun streamToolResults(
+        invocation: ToolInvocation,
+        executor: ToolExecutor,
+        toolHandler: AIToolHandler?,
+    ): Flow<ToolResult> =
+        executor.invokeAndStream(invocation.tool).catch { e ->
             AppLogger.e(TAG, "Tool execution error: ${invocation.tool.name}", e)
             toolHandler?.notifyToolExecutionError(invocation.tool, e)
             emit(
@@ -456,7 +466,6 @@ object ToolExecutionManager {
                 )
             )
         }
-    }
 
     /**
      * Check if a tool requires permission and verify if it has permission
@@ -570,13 +579,6 @@ object ToolExecutionManager {
             publishAfterResult = ::publishA2uiCard,
             publish = ::publishMarkup,
         )
-        suspend fun completeResult(
-            index: Int, result: ToolResult, a2uiDocuments: List<String> = emptyList(),
-            presentation: ToolResultData? = null,
-        ) {
-            timing.completed(index)
-            orderedResults.complete(index, result, a2uiDocuments, presentation)
-        }
         // 默认工具注册现在可能在启动阶段被延后；这里确保在真正执行工具前已完成注册
         // registerDefaultTools() 是幂等且线程安全的，可安全重复调用
         withContext(Dispatchers.Default) {
@@ -629,8 +631,9 @@ object ToolExecutionManager {
             if (deniedResult == null) {
                 toolExposurePermittedInvocations.add(IndexedValue(index, invocation))
             } else {
+                timing.completed(index)
                 toolHandler.notifyToolExecutionResult(invocation.tool, deniedResult)
-                completeResult(index, deniedResult)
+                orderedResults.complete(index, deniedResult)
             }
         }
 
@@ -648,8 +651,9 @@ object ToolExecutionManager {
             if (deniedResult == null) {
                 roleCardPermittedInvocations.add(IndexedValue(index, invocation))
             } else {
+                timing.completed(index)
                 toolHandler.notifyToolExecutionResult(invocation.tool, deniedResult)
-                completeResult(index, deniedResult)
+                orderedResults.complete(index, deniedResult)
             }
         }
 
@@ -665,7 +669,8 @@ object ToolExecutionManager {
                     if (hasPermission) {
                         permittedInvocations.add(IndexedValue(index, invocation))
                     } else {
-                        completeResult(index, checkNotNull(errorResult))
+                        timing.completed(index)
+                        orderedResults.complete(index, checkNotNull(errorResult))
                     }
                 }
 
@@ -675,9 +680,10 @@ object ToolExecutionManager {
                             resolveDisplayToolName(invocation.tool),
                             interception
                         )
+                    timing.completed(index)
                     toolHandler.notifyToolExecutionResult(invocation.tool, interceptedResult)
                     toolHandler.notifyToolExecutionFinished(invocation.tool)
-                    completeResult(index, interceptedResult)
+                    orderedResults.complete(index, interceptedResult)
                 }
             }
         }
@@ -717,29 +723,31 @@ object ToolExecutionManager {
         // 启动并行工具
         val parallelJobs = parallelInvocations.map { (index, invocation) ->
             async {
-                timing.start(index)
                 val output =
                     executeTool(
                         invocation = invocation,
                         toolHandler = toolHandler,
                         packageManager = packageManager,
-                        runtimeContext = toolRuntimeContext.copy(invocationId = "$a2uiRunId:${toolCallOffset + index}")
+                        runtimeContext = toolRuntimeContext.copy(invocationId = "$a2uiRunId:${toolCallOffset + index}"),
+                        timing = timing,
+                        index = index,
                     )
-                completeResult(index, output.result, output.a2uiDocuments, output.presentation)
+                orderedResults.complete(index, output.result, output.a2uiDocuments, output.presentation)
             }
         }
 
         // 顺序执行串行工具
         for ((index, invocation) in serialInvocations) {
-            timing.start(index)
             val output =
                 executeTool(
                     invocation = invocation,
                     toolHandler = toolHandler,
                     packageManager = packageManager,
-                    runtimeContext = toolRuntimeContext.copy(invocationId = "$a2uiRunId:${toolCallOffset + index}")
+                    runtimeContext = toolRuntimeContext.copy(invocationId = "$a2uiRunId:${toolCallOffset + index}"),
+                    timing = timing,
+                    index = index,
                 )
-            completeResult(index, output.result, output.a2uiDocuments, output.presentation)
+            orderedResults.complete(index, output.result, output.a2uiDocuments, output.presentation)
         }
 
         // 等待所有并行任务完成
@@ -766,7 +774,9 @@ object ToolExecutionManager {
         invocation: ToolInvocation,
         toolHandler: AIToolHandler,
         packageManager: PackageManager,
-        runtimeContext: ToolRuntimeContext
+        runtimeContext: ToolRuntimeContext,
+        timing: ToolExecutionTiming,
+        index: Int,
     ): ToolExecutionOutput {
         val toolName = invocation.tool.name
         val displayToolName = resolveDisplayToolName(invocation.tool)
@@ -790,6 +800,7 @@ object ToolExecutionManager {
                             result = StringResultData(""),
                             error = errorMessage
                         )
+                    timing.completed(index)
                     toolHandler.notifyToolExecutionResult(invocation.tool, notAvailableResult)
                     return@withContext notAvailableResult
                 }
@@ -798,7 +809,17 @@ object ToolExecutionManager {
 
                 // 目录浏览和只读工具必须直接执行，文件观察由事件驱动，不能在工具边界等待全盘检查。
                 // 写入快照仍由 WorkspaceChangeRecorder 和终端日志各自保存。
-                val finalResult = aggregateToolResults(displayToolName, executeToolSafely(invocation, executor, toolHandler))
+                val invalidParameters = validateToolParameters(invocation, executor)
+                val source = if (invalidParameters != null) {
+                    flowOf(invalidParameters)
+                } else {
+                    // 默认执行器可能在构造结果流时直接执行工具。
+                    timing.start(index)
+                    streamToolResults(invocation, executor, toolHandler)
+                }
+                val finalResult = aggregateToolResults(displayToolName, source.onCompletion { cause ->
+                    if (cause == null) timing.completed(index)
+                })
                 toolHandler.notifyToolExecutionResult(invocation.tool, finalResult)
                 return@withContext finalResult
             } finally {

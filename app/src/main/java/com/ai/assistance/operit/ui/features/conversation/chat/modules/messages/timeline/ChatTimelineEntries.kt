@@ -4,7 +4,7 @@ import com.ai.assistance.operit.ui.common.markdown.ResponseProcessExpansionState
 import com.ai.assistance.operit.ui.common.markdown.ResponseActivityHeader
 import com.ai.assistance.operit.ui.common.markdown.responseProcessKey
 import com.ai.assistance.operit.ui.common.markdown.responseProcessItemVisible
-import com.ai.assistance.operit.ui.common.markdown.completedProcessEnd
+import com.ai.assistance.operit.ui.common.markdown.completedResponseProcess
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
 import com.ai.assistance.operit.data.preferences.DisplayPreferencesManager
 import androidx.compose.ui.platform.LocalContext
@@ -182,12 +182,15 @@ internal fun rememberChatTimelineEntries(
                     }
                     val nodes = state.renderNodes.toList()
                     // Waifu 使用专用过程入口，不叠加普通消息的整段回复折叠标题。
-                    val boundary = completedProcessEnd(nodes, collapseCompletedProcess && !waifuEnabled, stream != null)
-                    val processEnd = if (boundary >= 0 && nodes.take(boundary + 1).any {
-                        isVisibleChatMarkdownNode(it, showThinkingProcess, showStatusTags)
-                    }) boundary else -1
+                    val hasCardOwner = chatId.isNotBlank() && !message.isVariantPreview
+                    val responseProcess = remember(nodes, collapseCompletedProcess, waifuEnabled, stream != null, showThinkingProcess, hasCardOwner) {
+                        completedResponseProcess(nodes, collapseCompletedProcess && !waifuEnabled, stream != null, showThinkingProcess, hasCardOwner)
+                    }
+                    val processEnd = responseProcess?.foldEnd
+                    val responseDurationMs = message.waitDurationMs + message.outputDurationMs
+                    val showProcessHeader = responseProcess?.showsHeader(responseDurationMs) == true
                     val processId = responseProcessKey(message.timestamp, message.selectedVariantIndex)
-                    val processExpanded = ResponseProcessExpansionState.isExpanded(chatId, processId)
+                    val processExpanded = processEnd != null && ResponseProcessExpansionState.isExpanded(chatId, processId)
                     // 隐藏协议不触发拆块；原始节点仍用于分组键和 XML 子流索引。
                     val visibleNodes = remember(nodes, showThinkingProcess, showStatusTags) {
                         nodes.filter { isVisibleChatMarkdownNode(it, showThinkingProcess, showStatusTags) }
@@ -212,7 +215,7 @@ internal fun rememberChatTimelineEntries(
                     // 旧消息的过程可能出现在任意位置，按可见的过程节点拆出无气泡片段。
                     val contentNeedsSplit = wasSplit || shouldSplitChatMessage(visibleNodes) ||
                         standaloneNodes.isNotEmpty() || processNodes.isNotEmpty()
-                    val split = contentNeedsSplit || processEnd >= 0 || isWaifuProcess
+                    val split = contentNeedsSplit || showProcessHeader || isWaifuProcess
                     SideEffect { wasSplit = contentNeedsSplit }
                     val mode = if (stream == null) MarkdownRenderMode.STATIC else MarkdownRenderMode.STREAMING
                     val groups = remember(nodes, grouper) { grouper.group(nodes, messageKey) }
@@ -241,7 +244,7 @@ internal fun rememberChatTimelineEntries(
                     }
                     val fragments = remember(
                         state, nodes, visibleNodes, grouper, mode, rows, cardStore,
-                        processEnd, processId, processExpanded, message.waitDurationMs, message.outputDurationMs,
+                        processEnd, processId, processExpanded, showProcessHeader, responseDurationMs,
                     ) {
                         // Preserve original node indices, card ownership and small lazy rows.
                         val shownRows = rows.filter { row ->
@@ -255,13 +258,15 @@ internal fun rememberChatTimelineEntries(
                         }
                         when {
                             visibleNodes.isEmpty() -> emptyList()
-                            processEnd >= 0 -> listOf(
+                            showProcessHeader -> listOf(
                                 ChatMarkdownFragment(
                                     state, nodes, grouper, mode, null, cardStore,
                                     CompletedResponseProcessHeader(
-                                        message.waitDurationMs + message.outputDurationMs,
+                                        responseDurationMs,
                                         processExpanded,
-                                        { ResponseProcessExpansionState.toggle(chatId, processId) },
+                                        if (processEnd != null) {
+                                            { ResponseProcessExpansionState.toggle(chatId, processId) }
+                                        } else null,
                                     ),
                                 )
                             ) + shownRows.map { row ->
@@ -347,7 +352,7 @@ internal fun shouldSplitChatMessage(nodes: List<MarkdownNodeStable>): Boolean =
 private data class CompletedResponseProcessHeader(
     val durationMs: Long,
     val expanded: Boolean,
-    val onToggle: () -> Unit,
+    val onToggle: (() -> Unit)?,
 )
 
 private class ChatMarkdownFragment(

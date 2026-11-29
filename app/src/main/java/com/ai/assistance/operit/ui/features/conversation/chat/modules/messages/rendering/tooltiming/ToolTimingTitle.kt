@@ -47,7 +47,7 @@ internal fun rememberToolElapsedMillis(summary: ToolTimingSummary): Long? {
     return summary.elapsedMillis(now)
 }
 
-/** 工具完成和取消后使用固定区间，分组和单项共用同一个计时入口。 */
+/** 仅工具块标题显示执行耗时；工具完成或取消后使用固定区间。 */
 @Composable
 internal fun toolTimingTitle(
     summary: ToolTimingSummary,
@@ -60,16 +60,11 @@ internal fun toolTimingTitle(
     } else {
         stringResource(R.string.tool_timing_elapsed, formatElapsedDuration(millis))
     }
-    val status = when {
-        summary.complete -> R.string.tool_timing_completed
-        summary.stopped -> R.string.tool_timing_stopped
-        thoughtCount > 0 -> R.string.tool_timing_running
-        else -> R.string.tool_call_block
-    }
+    val status = stringResource(summary.statusRes)
     val title = if (thoughtCount > 0) {
-        stringResource(R.string.tool_timing_combined, stringResource(status), elapsed, thoughtCount, summary.calls.size)
+        stringResource(R.string.tool_timing_combined, status, elapsed, thoughtCount, summary.calls.size)
     } else {
-        stringResource(R.string.tool_timing_simple, stringResource(status), summary.calls.size, elapsed)
+        stringResource(R.string.tool_timing_simple, status, summary.calls.size, elapsed)
     }
     return if (searchCount > 0) title + " • " + stringResource(R.string.tool_timing_searches, searchCount) else title
 }
