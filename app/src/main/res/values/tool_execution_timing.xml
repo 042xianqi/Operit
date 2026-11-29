@@ -1,13 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="tool_timing_simple">%1$s · %2$d次调用</string>
-    <string name="tool_timing_combined">%1$s · %2$d次思考 · %3$d次调用</string>
+    <string name="tool_timing_simple">%1$s • %2$d次%3$s</string>
+    <string name="tool_timing_combined">%1$s%2$s • %3$d次思考 • %4$d次调用</string>
+    <string name="tool_timing_elapsed">（%1$s）</string>
     <string name="tool_timing_completed">已完成</string>
     <string name="tool_timing_running">正在执行</string>
     <string name="tool_timing_stopped">已停止</string>
     <string name="tool_timing_searches">%1$d次搜索</string>
-    <string name="tool_timing_editing">正在编辑工具</string>
-    <string name="tool_timing_waiting">等待执行</string>
-    <string name="tool_timing_thoughts">%1$d次思考</string>
-    <string name="tool_timing_detail_elapsed">执行耗时：%1$d ms</string>
 </resources>

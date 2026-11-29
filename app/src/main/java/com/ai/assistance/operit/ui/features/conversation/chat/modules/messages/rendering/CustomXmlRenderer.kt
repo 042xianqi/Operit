@@ -6,10 +6,10 @@ import com.ai.assistance.operit.ui.theme.script.ThemeScriptTextButton as TextBut
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptAlertDialog as AlertDialog
 
 import com.ai.assistance.operit.util.toolmarkup.ToolResultMarkup
-import com.ai.assistance.operit.ui.common.markdown.lazy.rememberMarkdownCardValue
 import com.ai.assistance.operit.ui.common.markdown.lazy.LocalMarkdownCardNodeIndex
-import com.ai.assistance.operit.ui.common.markdown.LocalMarkdownProcessExpanded
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.LocalToolTimingIndex
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.toolTimingTitle
+import com.ai.assistance.operit.ui.common.markdown.lazy.rememberMarkdownCardValue
 import android.webkit.WebView
 import android.webkit.WebSettings
 import androidx.compose.animation.*
@@ -80,7 +80,7 @@ private const val TOOL_PARAM_TOKEN_THRESHOLD = 50
 
 class CustomXmlRenderer(
     private val showThinkingProcess: Boolean = true,
-    internal val showStatusTags: Boolean = true,
+    private val showStatusTags: Boolean = true,
     private val initialThinkingExpanded: Boolean = false,
     private val allowExpandedThinkingFullHeight: Boolean = false,
     private val enableDialogs: Boolean = true,  // 新增参数：是否启用弹窗功能，默认启用
@@ -331,8 +331,7 @@ class CustomXmlRenderer(
     @Composable
     private fun renderSearchContent(content: String, modifier: Modifier, textColor: Color) {
         val renderState = remember(content) { parseSearchRenderState(content) }
-        val processExpanded = LocalMarkdownProcessExpanded.current
-        if (waifuProcessMode && !processExpanded) {
+        if (waifuProcessMode) {
             WaifuProcessToolRow(
                 name = listOf("search", renderState.provider, renderState.action).filter { it.isNotBlank() }.joinToString(" · "),
                 status = renderState.status,
@@ -349,8 +348,7 @@ class CustomXmlRenderer(
             return
         }
 
-        var individuallyExpanded by rememberMarkdownCardValue("tool-expanded", false)
-        val expanded = processExpanded || individuallyExpanded
+        var expanded by rememberMarkdownCardValue("tool-expanded", false)
 
         val rotation by
             animateFloatAsState(
@@ -360,14 +358,14 @@ class CustomXmlRenderer(
             )
 
         Column(modifier = modifier.fillMaxWidth().padding(horizontal = 0.dp, vertical = 0.dp)) {
-            if (!processExpanded) CanvasExpandableHeaderRow(
+            CanvasExpandableHeaderRow(
                 title = stringResource(id = R.string.search_sources),
                 semanticDescription =
                     if (expanded) stringResource(R.string.common_collapse) else stringResource(R.string.common_expand),
                 expanded = expanded,
                 titleColor = textColor.copy(alpha = 0.7f),
                 rotationDegrees = rotation,
-                onClick = { individuallyExpanded = !expanded },
+                onClick = { expanded = !expanded },
             )
 
             AnimatedVisibility(
@@ -752,7 +750,6 @@ class CustomXmlRenderer(
         xmlStream: Stream<String>?
     ) {
         val tagName = extractRawTagName(content) ?: "think"
-        val processExpanded = LocalMarkdownProcessExpanded.current
 
         var expandThinkingProcess by rememberLocal(key = "expand_thinking_process_default", defaultValue = false)
         // 仅在"流仍然存在"且标签未闭合时，才判定为进行中。
@@ -783,8 +780,7 @@ class CustomXmlRenderer(
                 null
             }
 
-        var individuallyExpanded by rememberMarkdownCardValue("think-expanded", initialThinkingExpanded)
-        val expanded = processExpanded || individuallyExpanded
+        var expanded by rememberMarkdownCardValue("think-expanded", initialThinkingExpanded)
         val collapsedPreview = remember(content, waifuProcessMode, expanded) {
             if (waifuProcessMode && !expanded) waifuThinkingPreview(content) else ""
         }
@@ -805,8 +801,7 @@ class CustomXmlRenderer(
         val accessibilityDesc = stringResource(R.string.thinking_process_block)
 
         // 使用LaunchedEffect来初始化和同步状态，避免在快速重组时状态被意外重置
-        LaunchedEffect(isThinkingInProgress, expandThinkingProcess, userExpansionOverride, processExpanded) {
-            if (processExpanded) return@LaunchedEffect
+        LaunchedEffect(isThinkingInProgress, expandThinkingProcess, userExpansionOverride) {
             val targetExpanded = if (userExpansionOverride != null) {
                 userExpansionOverride == true
             } else if (initialThinkingExpanded && !isThinkingInProgress) {
@@ -822,7 +817,7 @@ class CustomXmlRenderer(
             if (targetExpanded && !expanded) {
                 thinkExpandSession += 1
             }
-            individuallyExpanded = targetExpanded
+            expanded = targetExpanded
         }
 
         LaunchedEffect(expanded, skipCollapseAnimationOnce) {
@@ -870,10 +865,9 @@ class CustomXmlRenderer(
             } else {
                 ""
             }
-        val thinkStreamSession = if (processExpanded) thinkExpandSession.coerceAtLeast(1) else thinkExpandSession
         val thinkMarkdownStream =
-            remember(shouldComposeThinkBody, thinkStreamSession, xmlStream, tagName) {
-                if (!shouldComposeThinkBody || thinkStreamSession <= 0) {
+            remember(shouldComposeThinkBody, thinkExpandSession, xmlStream, tagName) {
+                if (!shouldComposeThinkBody || thinkExpandSession <= 0) {
                     null
                 } else {
                     xmlStream?.let { createThinkMarkdownCharStream(it, tagName) }
@@ -881,7 +875,7 @@ class CustomXmlRenderer(
             }
         val useStreamingThinkMarkdown = shouldComposeThinkBody && isThinkingInProgress && (thinkMarkdownStream != null)
         val renderExpandedThinkWithFullHeight =
-            (processExpanded || allowExpandedThinkingFullHeight || thinkBodyFullHeight) && expanded
+            (allowExpandedThinkingFullHeight || thinkBodyFullHeight) && expanded
         val thinkMaxHeight = 300.dp
 
         LaunchedEffect(expanded, thinkText) {
@@ -925,14 +919,13 @@ class CustomXmlRenderer(
                     titleColor = thinkingTitleBaseColor,
                     rotationDegrees = rotation,
                     shimmerShiftPx = thinkingTitleShimmerShiftPx,
-                    toggleEnabled = !processExpanded,
                     onClick = {
                         skipCollapseAnimationOnce = false
                         val newExpandedValue = !expanded
                         if (newExpandedValue) {
                             thinkExpandSession += 1
                         }
-                        individuallyExpanded = newExpandedValue
+                        expanded = newExpandedValue
                         userExpansionOverride = newExpandedValue
                         if (isThinkingInProgress) {
                             expandThinkingProcess = newExpandedValue
@@ -989,7 +982,7 @@ class CustomXmlRenderer(
                                         }
                                     )
                                     .clickable(
-                                        enabled = expanded && !processExpanded,
+                                        enabled = expanded,
                                         interactionSource = thinkBodyToggleInteractionSource,
                                         indication = null,
                                     ) {
@@ -1149,24 +1142,29 @@ class CustomXmlRenderer(
                 )
             }
 
+        // 独立渲染可能没有节点索引，此时不关联其他工具的耗时。
         val nodeIndex = LocalMarkdownCardNodeIndex.current
-        val timingIndex = LocalToolTimingIndex.current
-        val timing = nodeIndex?.let(timingIndex::tool)
-        val detailContent: (@Composable () -> Unit)? = if (timing == null) null else {
-            { ToolExecutionTimingDetails(timing) }
-        }
+        val timing = if (nodeIndex != null) LocalToolTimingIndex.current.tool(nodeIndex) else null
         if (waifuProcessMode) {
             WaifuProcessToolRow(
                 name = renderState.rawToolName,
-                status = stringResource(R.string.tool_call_block),
+                status = if (timing != null) toolTimingTitle(timing) else stringResource(R.string.tool_call_block),
                 details = renderState.paramText,
                 textColor = textColor,
                 modifier = modifier,
-                detailContent = detailContent,
             )
             return
         }
-        // 状态与累计耗时由过程标题统一绘制，工具行只保留名称和参数。
+        Column(modifier = modifier.fillMaxWidth()) {
+            // 分组汇总不代替单项计时，展开工具组时也要看见仍在执行的耗时。
+            if (timing != null) {
+                Text(
+                    toolTimingTitle(timing),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = textColor.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+            }
         // 特殊处理文件编辑类工具
         if (renderState.displayToolName == "apply_file" ||
             renderState.displayToolName == "create_file" ||
@@ -1178,8 +1176,7 @@ class CustomXmlRenderer(
                     params = renderState.paramText,
                     textColor = textColor,
                     modifier = modifier,
-                    enableDialog = enableDialogs,
-                    detailContent = detailContent,
+                    enableDialog = enableDialogs
                 )
             } else {
                 DetailedToolDisplay(
@@ -1187,8 +1184,7 @@ class CustomXmlRenderer(
                     params = renderState.paramText,
                     textColor = textColor,
                     modifier = modifier,
-                    enableDialog = enableDialogs,
-                    detailContent = detailContent,
+                    enableDialog = enableDialogs
                 )
             }
         } else {
@@ -1199,8 +1195,7 @@ class CustomXmlRenderer(
                         params = renderState.paramText,
                         textColor = textColor,
                         modifier = modifier,
-                        enableDialog = enableDialogs,
-                        detailContent = detailContent,
+                        enableDialog = enableDialogs  // 传递弹窗启用状态
                 )
             } else {
                 CompactToolDisplay(
@@ -1208,10 +1203,10 @@ class CustomXmlRenderer(
                         params = renderState.paramText,
                         textColor = textColor,
                         modifier = modifier,
-                        enableDialog = enableDialogs,
-                        detailContent = detailContent,
+                        enableDialog = enableDialogs  // 传递弹窗启用状态
                 )
             }
+        }
         }
     }
 

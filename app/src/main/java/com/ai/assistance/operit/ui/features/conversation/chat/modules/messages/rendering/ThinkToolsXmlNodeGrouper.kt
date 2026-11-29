@@ -1,47 +1,47 @@
 package com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.ToolTimingIndex
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.LocalToolTimingIndex
+import com.ai.assistance.operit.ui.common.markdown.lazy.LocalMarkdownCardNodeIndex
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
-import com.ai.assistance.operit.core.chat.tools.timing.ToolCallExecution
 import com.ai.assistance.operit.data.preferences.ToolCollapseMode
-import com.ai.assistance.operit.ui.common.markdown.AnimatedNode
-import com.ai.assistance.operit.ui.common.markdown.LocalMarkdownGroupNodeRendering
+import com.ai.assistance.operit.core.chat.tools.timing.ToolCallExecution
 import com.ai.assistance.operit.ui.common.markdown.LocalMarkdownRenderMode
+import com.ai.assistance.operit.ui.common.markdown.MarkdownRenderMode
 import com.ai.assistance.operit.ui.common.markdown.MarkdownGroupedItem
 import com.ai.assistance.operit.ui.common.markdown.MarkdownNodeGrouper
-import com.ai.assistance.operit.ui.common.markdown.MarkdownRenderMode
-import com.ai.assistance.operit.ui.common.markdown.XmlContentRenderer
 import com.ai.assistance.operit.ui.common.markdown.lazy.markdownNodeIdentityKeys
-import com.ai.assistance.operit.ui.common.markdown.isMarkdownProcessNode
-import com.ai.assistance.operit.ui.common.markdown.isOrdinaryBody
-import com.ai.assistance.operit.ui.common.markdown.markdownProcessTag
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.LocalToolTimingIndex
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.ToolTimingIndex
+import com.ai.assistance.operit.ui.common.markdown.XmlContentRenderer
+import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
+import com.ai.assistance.operit.core.chat.protocol.ThinkingMarkup
 import com.ai.assistance.operit.util.markdown.MarkdownNodeStable
 import com.ai.assistance.operit.util.markdown.MarkdownProcessorType
 import com.ai.assistance.operit.util.stream.Stream
 
 class ThinkToolsXmlNodeGrouper(
-    internal val showThinkingProcess: Boolean,
-    internal val forceExpandGroups: Boolean = false,
+    private val showThinkingProcess: Boolean,
+    private val forceExpandGroups: Boolean = false,
     private val toolCollapseMode: ToolCollapseMode = ToolCollapseMode.ALL,
     private val groupProcessNodes: Boolean = true,
 ) : MarkdownNodeGrouper {
@@ -54,7 +54,6 @@ class ThinkToolsXmlNodeGrouper(
     private var timingRecords: List<ToolCallExecution>? = null
     private var timingLive = false
     private var timingIndex = ToolTimingIndex.Empty
-
     private fun timingFor(nodes: List<MarkdownNodeStable>): ToolTimingIndex {
         val snapshot = nodes.map { it.type to it.content }
         val records = executionTimings
@@ -66,56 +65,172 @@ class ThinkToolsXmlNodeGrouper(
         }
         return timingIndex
     }
-
     @Composable
     override fun RenderScope(nodes: List<MarkdownNodeStable>, content: @Composable () -> Unit) {
         CompositionLocalProvider(LocalToolTimingIndex provides timingFor(nodes)) { content() }
     }
 
-    override fun group(nodes: List<MarkdownNodeStable>, rendererId: String): List<MarkdownGroupedItem> =
-        groupProcessRuns(nodes)
-
-    internal fun groupProcessRuns(
-        nodes: List<MarkdownNodeStable>,
-        showStatusTags: Boolean = true,
-        hasA2uiOwner: Boolean = false,
-    ): List<MarkdownGroupedItem> {
-        // Waifu 的逻辑过程段使用专用入口，节点仍逐项懒加载。
+    override fun group(nodes: List<MarkdownNodeStable>, rendererId: String): List<MarkdownGroupedItem> {
+        // Waifu 的逻辑过程段持续增长，节点仍逐项懒加载，避免再生成一层折叠分组。
         if (!groupProcessNodes) return nodes.indices.map { MarkdownGroupedItem.Single(it) }
-        val nodeKeys by lazy(LazyThreadSafetyMode.NONE) { markdownNodeIdentityKeys(nodes) }
-        return buildList {
-            var next = 0
-            var first = -1
-            var last = -1
-            var hasToolOrSearch = false
-            fun finishRun() {
-                if (first < 0) return
-                while (next < first) add(MarkdownGroupedItem.Single(next++))
-                // 单个思考本身已有折叠入口，不再添加局部标题。
-                if (first == last && !hasToolOrSearch) {
-                    add(MarkdownGroupedItem.Single(first))
-                } else {
-                    add(MarkdownGroupedItem.Group(first, last, "tool-process-${nodeKeys[first]}"))
-                }
-                next = last + 1
-                first = -1
-                hasToolOrSearch = false
+        val out = ArrayList<MarkdownGroupedItem>(nodes.size)
+        val nodeKeys = markdownNodeIdentityKeys(nodes)
+        var i = 0
+        while (i < nodes.size) {
+            val node = nodes[i]
+
+            if (node.type != MarkdownProcessorType.XML_BLOCK) {
+                out.add(MarkdownGroupedItem.Single(i))
+                i++
+                continue
             }
-            nodes.forEachIndexed { index, node ->
-                if (isMarkdownProcessNode(node, showThinkingProcess)) {
-                    if (first < 0) first = index
-                    last = index
-                    when (markdownProcessTag(node)) {
-                        "tool", "tool_result", "search" -> hasToolOrSearch = true
+
+            val tag = extractXmlTagName(node.content)
+
+            if (showThinkingProcess && (tag == "think" || tag == "thinking")) {
+                var j = i + 1
+                var toolCount = 0
+                var searchCount = 0
+                var xmlToolRelatedCount = 0
+                while (j < nodes.size) {
+                    val next = nodes[j]
+                    // 允许 think 与 tool/tool_result 之间出现纯空白文本（通常是换行）
+                    if (next.type == MarkdownProcessorType.PLAIN_TEXT && next.content.isBlank()) {
+                        j++
+                        continue
                     }
-                } else if (node.isOrdinaryBody(showThinkingProcess, showStatusTags, hasA2uiOwner)) {
-                    // 可见正文终止局部过程段；空白、隐藏协议和纯卡片不切断过程。
-                    finishRun()
+                    if (next.type != MarkdownProcessorType.XML_BLOCK) break
+
+                    val nextTag = extractXmlTagName(next.content)
+                    if (isIgnorableXmlTagForToolGrouping(nextTag)) {
+                        j++
+                        continue
+                    }
+                    val isThinkAgain = nextTag == "think" || nextTag == "thinking"
+                    val isToolRelated = nextTag == "tool" || nextTag == "tool_result"
+                    val isSearchRelated = nextTag == "search"
+                    if (!isThinkAgain && !isToolRelated && !isSearchRelated) break
+
+                    if (isToolRelated) {
+                        val toolName = extractToolNameFromToolOrResult(next.content)
+                        if (!shouldGroupToolByName(toolName, toolCollapseMode)) break
+                        if (nextTag == "tool") toolCount++
+                        xmlToolRelatedCount++
+                    }
+                    if (isSearchRelated) {
+                        searchCount++
+                        xmlToolRelatedCount++
+                    }
+
+                    j++
                 }
+
+                if (shouldCollapseThinkSequence(toolCollapseMode, toolCount, searchCount, xmlToolRelatedCount)) {
+                    out.add(
+                        MarkdownGroupedItem.Group(
+                            startIndex = i,
+                            endIndexInclusive = j - 1,
+                            stableKey = "think-tools-${nodeKeys[i]}"
+                        )
+                    )
+                    i = j
+                    continue
+                }
+
+                out.add(MarkdownGroupedItem.Single(i))
+                i++
+                continue
             }
-            finishRun()
-            while (next < nodes.size) add(MarkdownGroupedItem.Single(next++))
+
+            if (tag == "tool" || tag == "tool_result") {
+                val firstToolName = extractToolNameFromToolOrResult(node.content)
+                if (!shouldGroupToolByName(firstToolName, toolCollapseMode)) {
+                    out.add(MarkdownGroupedItem.Single(i))
+                    i++
+                    continue
+                }
+
+                var j = i + 1
+                var toolCount = if (tag == "tool") 1 else 0
+                var xmlToolRelatedCount = 1
+
+                while (j < nodes.size) {
+                    val next = nodes[j]
+                    if (next.type == MarkdownProcessorType.PLAIN_TEXT && next.content.isBlank()) {
+                        j++
+                        continue
+                    }
+                    if (next.type != MarkdownProcessorType.XML_BLOCK) break
+
+                    val nextTag = extractXmlTagName(next.content)
+                    if (isIgnorableXmlTagForToolGrouping(nextTag)) {
+                        j++
+                        continue
+                    }
+                    val isToolRelated = nextTag == "tool" || nextTag == "tool_result"
+                    if (!isToolRelated) break
+
+                    val toolName = extractToolNameFromToolOrResult(next.content)
+                    if (!shouldGroupToolByName(toolName, toolCollapseMode)) break
+
+                    xmlToolRelatedCount++
+                    if (nextTag == "tool") toolCount++
+                    j++
+                }
+
+                if (shouldCollapseToolSequence(toolCollapseMode, toolCount, xmlToolRelatedCount)) {
+                    out.add(
+                        MarkdownGroupedItem.Group(
+                            startIndex = i,
+                            endIndexInclusive = j - 1,
+                            stableKey = "tools-only-${nodeKeys[i]}"
+                        )
+                    )
+                    i = j
+                } else {
+                    out.add(MarkdownGroupedItem.Single(i))
+                    i++
+                }
+                continue
+            }
+
+            if (tag == "search") {
+                var j = i + 1
+
+                while (j < nodes.size) {
+                    val next = nodes[j]
+                    if (next.type == MarkdownProcessorType.PLAIN_TEXT && next.content.isBlank()) {
+                        j++
+                        continue
+                    }
+                    if (next.type != MarkdownProcessorType.XML_BLOCK) break
+
+                    val nextTag = extractXmlTagName(next.content)
+                    if (isIgnorableXmlTagForToolGrouping(nextTag)) {
+                        j++
+                        continue
+                    }
+                    if (nextTag != "search") break
+
+                    j++
+                }
+
+                out.add(
+                    MarkdownGroupedItem.Group(
+                        startIndex = i,
+                        endIndexInclusive = j - 1,
+                        stableKey = "search-only-${nodeKeys[i]}"
+                    )
+                )
+                i = j
+                continue
+            }
+
+            out.add(MarkdownGroupedItem.Single(i))
+            i++
         }
+
+        return out
     }
 
     internal fun describeGroup(
@@ -123,35 +238,32 @@ class ThinkToolsXmlNodeGrouper(
         nodes: List<MarkdownNodeStable>,
         isMessageStreaming: Boolean,
     ): ThinkToolsGroupInfo {
-        var toolCount = 0
-        var searchCount = 0
-        var thoughtCount = 0
-        var allToolsReadOnly = true
-        for (index in group.startIndex..group.endIndexInclusive) {
-            val node = nodes[index]
-            when (val tag = markdownProcessTag(node)) {
-                "tool", "tool_result" -> {
-                    if (tag == "tool") toolCount++
-                    val name = ChatMarkupRegex.nameAttr.find(node.content.substringBefore('>'))?.groupValues?.get(1)
-                    if (!isReadOnlyTool(name)) allToolsReadOnly = false
+        val end = (group.endIndexInclusive + 1).coerceAtMost(nodes.size)
+        val slice = if (group.startIndex in 0 until end) nodes.subList(group.startIndex, end) else emptyList()
+        val toolCount = slice.count { it.type == MarkdownProcessorType.XML_BLOCK && extractXmlTagName(it.content) == "tool" }
+        val searchCount = slice.count { it.type == MarkdownProcessorType.XML_BLOCK && extractXmlTagName(it.content) == "search" }
+        // XML 子流在每个工具块完成后都会移除，批次间隙必须沿用整段回复的生成状态。
+        val hasNonConformingTail = isMessageStreaming && nodes.subList(end, nodes.size).any { node ->
+            when (node.type) {
+                MarkdownProcessorType.PLAIN_TEXT -> node.content.isNotBlank()
+                MarkdownProcessorType.XML_BLOCK -> when (extractXmlTagName(node.content)) {
+                    "think", "thinking", "search", "meta" -> false
+                    "tool", "tool_result" -> {
+                        val name = extractToolNameFromToolOrResult(node.content)
+                        !(name == null && !isXmlFullyClosed(node.content)) && !shouldGroupToolByName(name, toolCollapseMode)
+                    }
+                    null -> isXmlFullyClosed(node.content)
+                    else -> true
                 }
-                "think", "thinking" -> if (showThinkingProcess) thoughtCount++
-                "search" -> searchCount++
+                else -> true
             }
         }
-        val collapseByDefault = when (toolCollapseMode) {
-            ToolCollapseMode.READ_ONLY -> allToolsReadOnly && (toolCount >= 2 || searchCount > 0)
-            ToolCollapseMode.ALL -> toolCount >= 2 || searchCount > 0
-            ToolCollapseMode.FULL -> true
+        val thoughtCount = slice.count {
+            it.type == MarkdownProcessorType.XML_BLOCK && extractXmlTagName(it.content) in setOf("think", "thinking")
         }
-        // 子流在每个 XML 块结束后移除，不能用来判断整段回复是否还在生成。
         return ThinkToolsGroupInfo(
-            group = group,
-            toolCount = toolCount,
-            searchCount = searchCount,
-            autoExpand = isMessageStreaming || !collapseByDefault,
-            thoughtCount = thoughtCount,
-            timing = timingFor(nodes).group(group.startIndex, group.endIndexInclusive),
+            group, toolCount, searchCount, isMessageStreaming && !hasNonConformingTail,
+            thoughtCount, timingFor(nodes).group(group.startIndex, group.endIndexInclusive),
         )
     }
 
@@ -168,55 +280,131 @@ class ThinkToolsXmlNodeGrouper(
         xmlRenderer: XmlContentRenderer,
         xmlStreamResolver: (Int) -> Stream<String>?,
         fillMaxWidth: Boolean,
-        fontSize: TextUnit,
+        fontSize: TextUnit
     ) {
-        val alpha = if (forceExpandGroups) 1f else animateFloatAsState(
-            targetValue = if (isVisible) 1f else 0f,
-            animationSpec = tween(durationMillis = 800),
-            label = "fadeIn-think-tools-$rendererId",
-        ).value
+        val alpha = if (forceExpandGroups) {
+            1f
+        } else {
+            animateFloatAsState(
+                targetValue = if (isVisible) 1f else 0f,
+                animationSpec = tween(durationMillis = 800),
+                label = "fadeIn-think-tools-$rendererId"
+            ).value
+        }
+        val sliceEndExclusive = (group.endIndexInclusive + 1).coerceAtMost(nodes.size)
+        val slice = if (group.startIndex in 0 until sliceEndExclusive) {
+            nodes.subList(group.startIndex, sliceEndExclusive)
+        } else {
+            emptyList()
+        }
         val info = describeGroup(
-            group, nodes, isMessageStreaming = LocalMarkdownRenderMode.current == MarkdownRenderMode.STREAMING,
+            group,
+            nodes,
+            isMessageStreaming = LocalMarkdownRenderMode.current == MarkdownRenderMode.STREAMING,
         )
-        val expanded = forceExpandGroups || (expansionOverrides[group.stableKey] ?: info.autoExpand)
-        val nodeRendering = LocalMarkdownGroupNodeRendering.current
+        val titleText = thinkToolsGroupTitle(info)
+        val shouldAutoExpand = info.autoExpand
 
-        Column(modifier = modifier.padding(bottom = 4.dp).graphicsLayer { this.alpha = alpha }) {
-            ThinkToolsHeader(
-                row = ThinkToolsRow.Header(info, expanded),
-                textColor = textColor,
-                onToggle = { expansionOverrides[group.stableKey] = !expanded },
-                forceExpanded = forceExpandGroups,
+        var expanded by remember(rendererId, group.stableKey, forceExpandGroups) {
+            mutableStateOf(forceExpandGroups || (expansionOverrides[group.stableKey] ?: shouldAutoExpand))
+        }
+        val userOverride = expansionOverrides[group.stableKey]
+        val appearedKeys = remember(rendererId, group.stableKey) { mutableStateMapOf<String, Boolean>() }
+
+        LaunchedEffect(forceExpandGroups, shouldAutoExpand, userOverride) {
+            when {
+                forceExpandGroups -> expanded = true
+                userOverride == null -> expanded = shouldAutoExpand
+                else -> expanded = userOverride
+            }
+        }
+
+        Column(
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .padding(start = 0.dp, top = 0.dp, end = 0.dp, bottom = 4.dp)
+                    .graphicsLayer { this.alpha = alpha }
+        ) {
+            val rotation = if (forceExpandGroups) {
+                if (expanded) 90f else 0f
+            } else {
+                animateFloatAsState(
+                    targetValue = if (expanded) 90f else 0f,
+                    animationSpec = tween(durationMillis = 300),
+                    label = "arrowRotation-think-tools-$rendererId"
+                ).value
+            }
+
+            CanvasExpandableHeaderRow(
+                title = titleText,
+                semanticDescription = if (expanded) "Collapse" else "Expand",
+                expanded = expanded,
+                titleColor = textColor.copy(alpha = 0.7f),
+                rotationDegrees = rotation,
+                onClick = {
+                    val newExpanded = !expanded
+                    expanded = newExpanded
+                    expansionOverrides[group.stableKey] = newExpanded
+                },
             )
+
             AnimatedVisibility(
                 visible = expanded,
-                enter = fadeIn(animationSpec = tween(if (forceExpandGroups) 0 else 200)),
-                exit = fadeOut(animationSpec = tween(if (forceExpandGroups) 0 else 200)),
+                enter = if (forceExpandGroups) fadeIn(animationSpec = tween(0)) else fadeIn(animationSpec = tween(200)),
+                exit = if (forceExpandGroups) fadeOut(animationSpec = tween(0)) else fadeOut(animationSpec = tween(200))
             ) {
-                val width = if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier
-                Column(modifier = width.padding(top = 2.dp, bottom = 4.dp, start = 24.dp)) {
-                    val nodeKeys = markdownNodeIdentityKeys(nodes)
-                    for (index in group.startIndex..group.endIndexInclusive) {
-                        val node = nodes[index]
-                        // 状态卡片自己的 XML 绘制器处理显示设置；这里不提前丢弃任一可见卡片。
-                        if (!isVisibleChatMarkdownNode(node, showThinkingProcess, showStatusTags = true)) continue
-                        val nodeKey = "node-$rendererId-${nodeKeys[index]}"
-                        androidx.compose.runtime.key(nodeKey) {
-                            AnimatedNode(
-                                nodeKey = nodeKey,
-                                node = node,
-                                index = index,
-                                isVisible = true,
-                                textColor = textColor,
-                                fontSize = fontSize,
-                                onLinkClick = onLinkClick,
-                                xmlRenderer = xmlRenderer,
-                                xmlStream = xmlStreamResolver(index),
-                                enableDialogs = nodeRendering.enableDialogs,
-                                fillMaxWidth = fillMaxWidth,
-                                isLastNode = isLastNode && index == group.endIndexInclusive,
-                                modifier = nodeRendering.modifierFor(index),
-                            )
+                Box(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .padding(top = 2.dp, bottom = 4.dp, start = 24.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        slice.forEachIndexed { idx, node ->
+                            val absoluteIndex = group.startIndex + idx
+                            val innerKey = "think-tools-$rendererId-${group.stableKey}-$absoluteIndex"
+                            androidx.compose.runtime.key(innerKey) {
+                                CompositionLocalProvider(LocalMarkdownCardNodeIndex provides absoluteIndex) {
+                                if (node.type == MarkdownProcessorType.XML_BLOCK) {
+                                    if (forceExpandGroups) {
+                                        xmlRenderer.RenderXmlContent(
+                                            xmlContent = node.content,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            textColor = textColor,
+                                            xmlStream = xmlStreamResolver(absoluteIndex),
+                                            renderInstanceKey = innerKey
+                                        )
+                                    } else {
+                                        val alreadyAppeared = appearedKeys[innerKey] == true
+                                        var itemVisible by remember(innerKey, alreadyAppeared) {
+                                            mutableStateOf(alreadyAppeared)
+                                        }
+
+                                        LaunchedEffect(innerKey) {
+                                            if (!alreadyAppeared) {
+                                                itemVisible = true
+                                                appearedKeys[innerKey] = true
+                                            }
+                                        }
+
+                                        val itemAlpha by animateFloatAsState(
+                                            targetValue = if (itemVisible) 1f else 0f,
+                                            animationSpec = tween(durationMillis = 800),
+                                            label = "fadeIn-$innerKey"
+                                        )
+
+                                        xmlRenderer.RenderXmlContent(
+                                            xmlContent = node.content,
+                                            modifier = Modifier.fillMaxWidth().graphicsLayer { this.alpha = itemAlpha },
+                                            textColor = textColor,
+                                            xmlStream = xmlStreamResolver(absoluteIndex),
+                                            renderInstanceKey = innerKey
+                                        )
+                                    }
+                                }
+
+                                }
+}
                         }
                     }
                 }
@@ -225,12 +413,89 @@ class ThinkToolsXmlNodeGrouper(
     }
 }
 
-private fun isReadOnlyTool(toolName: String?): Boolean {
-    val name = toolName?.trim()?.lowercase() ?: return false
-    return name.contains("search") || name in readOnlyToolNames
+private fun extractXmlTagName(xml: String): String? {
+    return ChatMarkupRegex.normalizeToolLikeTagName(extractRawXmlTagName(xml))
 }
 
-private val readOnlyToolNames = setOf(
-    "list_files", "grep_code", "grep_context", "read_file", "read_file_part", "read_file_full",
-    "read_file_binary", "use_package", "find_files", "visit_web",
-)
+private fun extractRawXmlTagName(xml: String): String? {
+    return ChatMarkupRegex.extractOpeningTagName(xml)
+}
+
+private fun extractToolName(xml: String): String? {
+    val nameMatch = ChatMarkupRegex.nameAttr.find(xml)
+    return nameMatch?.groupValues?.getOrNull(1)
+}
+
+private fun isXmlFullyClosed(xml: String): Boolean {
+    val tagName = extractRawXmlTagName(xml) ?: return false
+    val trimmed = xml.trim()
+    if (trimmed.endsWith("/>") || trimmed.startsWith("<$tagName") && trimmed.endsWith("/>")) {
+        return true
+    }
+    if (ThinkingMarkup.isThinkingTag(tagName)) {
+        return ThinkingMarkup.isClosed(trimmed)
+    }
+    return trimmed.contains("</$tagName>")
+}
+
+private fun extractToolNameFromToolOrResult(xml: String): String? {
+    val tag = extractXmlTagName(xml)
+    return when (tag) {
+        "tool", "tool_result" -> extractToolName(xml)
+        else -> null
+    }
+}
+
+private fun isIgnorableXmlTagForToolGrouping(tag: String?): Boolean {
+    return tag == "meta"
+}
+
+private fun shouldGroupToolByName(
+    toolName: String?,
+    toolCollapseMode: ToolCollapseMode
+): Boolean {
+    if (toolCollapseMode == ToolCollapseMode.ALL || toolCollapseMode == ToolCollapseMode.FULL) {
+        return true
+    }
+
+    val n = toolName?.trim()?.lowercase() ?: return false
+    if (n.contains("search")) return true
+    return n in setOf(
+        "list_files",
+        "grep_code",
+        "grep_context",
+        "read_file",
+        "read_file_part",
+        "read_file_full",
+        "read_file_binary",
+        "use_package",
+        "find_files",
+        "visit_web"
+    )
+}
+
+private fun shouldCollapseToolSequence(
+    toolCollapseMode: ToolCollapseMode,
+    toolCount: Int,
+    xmlToolRelatedCount: Int
+): Boolean {
+    if (xmlToolRelatedCount <= 0) return false
+    return when (toolCollapseMode) {
+        ToolCollapseMode.FULL -> true
+        ToolCollapseMode.READ_ONLY, ToolCollapseMode.ALL -> toolCount >= 2 && xmlToolRelatedCount >= 2
+    }
+}
+
+private fun shouldCollapseThinkSequence(
+    toolCollapseMode: ToolCollapseMode,
+    toolCount: Int,
+    searchCount: Int,
+    xmlToolRelatedCount: Int
+): Boolean {
+    if (xmlToolRelatedCount <= 0) return false
+    return when (toolCollapseMode) {
+        ToolCollapseMode.FULL -> true
+        ToolCollapseMode.READ_ONLY, ToolCollapseMode.ALL ->
+            searchCount > 0 || (toolCount >= 2 && xmlToolRelatedCount >= 2)
+    }
+}

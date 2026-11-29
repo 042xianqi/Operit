@@ -4,14 +4,6 @@ import com.ai.assistance.operit.core.chat.protocol.MessageSectionCodec
 import com.ai.assistance.operit.data.model.MessageSection
 import com.ai.assistance.operit.ui.common.markdown.lazy.LocalMarkdownCardStateStore
 import com.ai.assistance.operit.ui.common.markdown.lazy.LocalMarkdownRenderFragment
-import com.ai.assistance.operit.ui.common.markdown.lazy.MarkdownCardStateStore
-import com.ai.assistance.operit.ui.common.markdown.lazy.markdownNodeIdentityKeys
-import com.ai.assistance.operit.ui.common.a2ui.LocalA2uiOwner
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.CustomXmlRenderer
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ThinkToolsHeader
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ThinkToolsRow
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ThinkToolsXmlNodeGrouper
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.buildThinkToolsRows
 import com.ai.assistance.operit.util.logging.AppLogger
 import android.widget.ImageView
 import androidx.collection.LruCache
@@ -41,14 +33,10 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.mapSaver
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.snapshots.SnapshotStateMap
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -768,16 +756,6 @@ private fun <T> StreamMarkdownRendererInternal(
                     }
                 }
 
-                if (tempBlockType in markdownBodyContainerTypes) {
-                    // 后续块开始前发布这个容器的实际子树；正在追加的块不逐字重解析。
-                    val containerContent = newNode.content.toString()
-                    val children = withContext(Dispatchers.Default) {
-                        parseMarkdownContainerChildren(tempBlockType, containerContent)
-                    }
-                    newNode.children.clear()
-                    newNode.children.addAll(children)
-                    batchUpdater.requestStructuralUpdate(nodeIndex)
-                }
                 if (isLatexBlock) {
                     val latexContent = newNode.content.toString()
                     val latexNode =
@@ -907,17 +885,8 @@ internal suspend fun parseMarkdownToNodes(content: String): List<MarkdownNode> {
             nodes += MarkdownNode(type, initialContent = block.content)
         }
     }
-    // 容器的可见子树与实际递归绘制使用同一套语法，折叠不会把引用中的卡片当成正文。
-    for (node in nodes) {
-        if (node.type in markdownBodyContainerTypes) {
-            node.children.addAll(parseMarkdownContainerChildren(node.type, node.content.toString()))
-        }
-    }
     return nodes
 }
-private suspend fun parseMarkdownContainerChildren(type: MarkdownProcessorType, content: String): List<MarkdownNode> =
-    markdownContainerBodies(type, content).flatMap { parseMarkdownToNodes(it) }
-
 
 private suspend fun parseNativeMarkdownToNodes(content: String): List<MarkdownNode> {
     val parsedNodes = mutableListOf<MarkdownNode>()
@@ -1298,25 +1267,6 @@ internal fun AnimatedNode(
     }
 }
 
-/** 组内节点沿用同一份文档的锚点、布局坐标系和对话框配置。 */
-internal class MarkdownGroupNodeRendering(
-    val enableDialogs: Boolean,
-    val modifierFor: @Composable (Int) -> Modifier,
-)
-
-internal val LocalMarkdownGroupNodeRendering = compositionLocalOf<MarkdownGroupNodeRendering> {
-    error("过程组必须在 Markdown 文档中渲染")
-}
-
-private val DocumentCardValueSaver = mapSaver<SnapshotStateMap<String, Any?>>(
-    save = { it.toMap() },
-    restore = { saved -> mutableStateMapOf<String, Any?>().apply { putAll(saved) } },
-)
-
-private class MarkdownDocumentLayout {
-    var coordinates: LayoutCoordinates? = null
-}
-
 @Composable
 internal fun UnifiedMarkdownCanvas(
     nodes: List<MarkdownNodeStable>,
@@ -1335,11 +1285,9 @@ internal fun UnifiedMarkdownCanvas(
     responseDurationMs: Long = 0L,
 ) {
     val outline = LocalMarkdownOutline.current
-    // 使用真实节点快照，回滚后相同长度、相同尾节点也可能改变过程边界。
-    val nodeSnapshot = nodes.toList()
-    val headings = remember(nodeSnapshot) { markdownHeadings(nodeSnapshot) }
+    val headings = remember(nodes.toList()) { markdownHeadings(nodes) }
     val anchors = LocalMarkdownAnchorRegistry.current ?: remember(rendererId) { MarkdownAnchorRegistry() }
-    val anchorNames = remember(nodeSnapshot, headings) { markdownAnchorNames(nodeSnapshot, headings) }
+    val anchorNames = remember(nodes.toList(), headings) { markdownAnchorNames(nodes, headings) }
     val linkScope = rememberCoroutineScope()
     val linkContext = LocalContext.current
     val handleLink: (String) -> Unit = { url ->
@@ -1361,73 +1309,30 @@ internal fun UnifiedMarkdownCanvas(
         }
     }
 
+    val tailNode = nodes.lastOrNull()
+    val groupingKey = remember(nodes.size, tailNode?.content?.length, tailNode?.type, rendererId, nodeGrouper) {
+        Triple(nodes.size, tailNode?.content?.length ?: -1, tailNode?.type)
+    }
+
+    val groupedItems =
+        remember(groupingKey, rendererId, nodeGrouper) {
+            nodeGrouper.group(nodes, rendererId)
+        }
     val processId = LocalResponseProcessId.current
     val processChatId = LocalResponseProcessChatId.current
-    val thinkToolsGrouper = nodeGrouper as? ThinkToolsXmlNodeGrouper
-    val streaming = LocalMarkdownRenderMode.current == MarkdownRenderMode.STREAMING
-    val showStatusTags = (xmlRenderer as? CustomXmlRenderer)?.showStatusTags != false
-    val hasA2uiOwner = LocalA2uiOwner.current != null
-    val groupedItems = remember(nodeSnapshot, rendererId, nodeGrouper, showStatusTags, hasA2uiOwner) {
-        if (thinkToolsGrouper != null) {
-            thinkToolsGrouper.groupProcessRuns(nodeSnapshot, showStatusTags, hasA2uiOwner)
-        } else {
-            nodeGrouper.group(nodeSnapshot, rendererId)
+    val processEnd = completedProcessEnd(nodes, collapseCompletedProcess && processId != null)
+    val processExpanded = processId != null && ResponseProcessExpansionState.isExpanded(processChatId, processId)
+    val displayedItems = groupedItems.filter { item ->
+        val end = when (item) {
+            is MarkdownGroupedItem.Single -> item.index
+            is MarkdownGroupedItem.Group -> item.endIndexInclusive
         }
+        responseProcessItemVisible(end, processEnd, processExpanded)
     }
-    val hideProcessContent = LocalMarkdownProcessContentHidden.current
-    val processEnd = remember(nodeSnapshot, collapseCompletedProcess, processId, streaming, thinkToolsGrouper, showStatusTags, hasA2uiOwner) {
-        completedProcessEnd(
-            nodeSnapshot,
-            collapseEnabled = collapseCompletedProcess && processId != null && thinkToolsGrouper != null,
-            streaming = streaming,
-            showThinkingProcess = thinkToolsGrouper?.showThinkingProcess != false,
-            showStatusTags = showStatusTags,
-            hasA2uiOwner = hasA2uiOwner,
-        )
-    }
-    val processExpanded = processEnd >= 0 && processId != null &&
-        ResponseProcessExpansionState.isExpanded(processChatId, processId)
-    val rows = thinkToolsGrouper?.let { grouper ->
-        buildThinkToolsRows(
-            groupedItems, nodeSnapshot, grouper.expansionOverrides,
-            showThinkingProcess = grouper.showThinkingProcess,
-            showStatusTags = showStatusTags,
-            hasA2uiOwner = hasA2uiOwner,
-            processEnd = processEnd,
-            processExpanded = processExpanded,
-            forceExpandGroups = grouper.forceExpandGroups,
-            splitPlainText = false,
-        ) { group -> grouper.describeGroup(group, nodeSnapshot, isMessageStreaming = streaming) }
-    }
-    val cardStore = LocalMarkdownCardStateStore.current
-    // XML 详情状态随原节点键持有；原生 A2UI 始终留在本层，不需要重建来恢复表单。
-    val documentCardStore = if (cardStore == null && (thinkToolsGrouper != null || groupedItems.any { it is MarkdownGroupedItem.Group })) {
-        val values = rememberSaveable(saver = DocumentCardValueSaver) { mutableStateMapOf<String, Any?>() }
-        val nodeKeys = remember(nodeSnapshot) { markdownNodeIdentityKeys(nodeSnapshot) }
-        remember(nodeKeys, values) { MarkdownCardStateStore(nodeKeys, values) }
-    } else cardStore
-    val documentLayout = remember { MarkdownDocumentLayout() }
-    val modifierForNode: @Composable (Int) -> Modifier = { index ->
-        val anchorModifier = markdownAnchorModifier(anchors, anchorNames[index].orEmpty())
-        if (outline != null && index in headingIndices) {
-            anchorModifier.onGloballyPositioned { nodeCoordinates ->
-                val coordinates = documentLayout.coordinates
-                if (coordinates != null && coordinates.isAttached) {
-                    outline.updateOffset(index, coordinates.localPositionOf(nodeCoordinates, Offset.Zero).y.roundToInt())
-                }
-            }
-        } else anchorModifier
-    }
-    val groupRendering = MarkdownGroupNodeRendering(enableDialogs, modifierForNode)
-    // 只观察当前文档的顶层节点，组内成员沿用同一份目录与锚点注册表。
-    CompositionLocalProvider(
-        LocalMarkdownOutline provides null,
-        LocalMarkdownAnchorRegistry provides anchors,
-        LocalMarkdownCardStateStore provides documentCardStore,
-        LocalMarkdownGroupNodeRendering provides groupRendering,
-    ) {
-    nodeGrouper.RenderScope(nodeSnapshot) {
-    Column(modifier = if (outline != null) modifier.onPlaced { documentLayout.coordinates = it } else modifier) {
+    // 只观察当前文档的顶层节点，嵌套渲染器不会覆盖目录。
+    CompositionLocalProvider(LocalMarkdownOutline provides null, LocalMarkdownAnchorRegistry provides anchors) {
+    nodeGrouper.RenderScope(nodes) {
+    Column(modifier = modifier) {
         if (processEnd >= 0 && processId != null) {
             ResponseActivityHeader(
                 durationMs = responseDurationMs,
@@ -1436,49 +1341,11 @@ internal fun UnifiedMarkdownCanvas(
                 onClick = { ResponseProcessExpansionState.toggle(processChatId, processId) },
             )
         }
-        if (thinkToolsGrouper != null && rows != null) {
-            rows.forEach { row ->
-                key(row.key) {
-                    when (row) {
-                        is ThinkToolsRow.Header -> ThinkToolsHeader(
-                            row = row,
-                            textColor = textColor,
-                            onToggle = { thinkToolsGrouper.expansionOverrides[row.info.group.stableKey] = !row.expanded },
-                            forceExpanded = thinkToolsGrouper.forceExpandGroups,
-                        )
-                        is ThinkToolsRow.Content -> {
-                            val index = row.index
-                            CompositionLocalProvider(
-                                LocalMarkdownProcessExpanded provides row.expandProcessContent,
-                                LocalMarkdownProcessContentHidden provides row.processContentHidden,
-                            ) {
-                                AnimatedNode(
-                                    nodeKey = nodeKeyForIndex(index),
-                                    node = nodeSnapshot[index],
-                                    index = index,
-                                    isVisible = nodeAnimationStates[nodeKeyForIndex(index)] ?: true,
-                                    textColor = textColor,
-                                    fontSize = fontSize,
-                                    onLinkClick = handleLink,
-                                    xmlRenderer = xmlRenderer,
-                                    xmlStream = xmlStreamsByIndex[index],
-                                    enableDialogs = enableDialogs,
-                                    fillMaxWidth = fillMaxWidth,
-                                    isLastNode = index == lastRenderableIndex,
-                                    modifier = modifierForNode(index).padding(start = if (row.inGroup) 24.dp else 0.dp),
-                                )
-                            }
-                        }
-                        is ThinkToolsRow.WaifuHeader, is ThinkToolsRow.WaifuTool -> error("普通 Markdown 不产生 Waifu 行")
-                    }
-                }
-            }
-        } else groupedItems.forEach { item ->
+        displayedItems.forEach { item ->
             when (item) {
                 is MarkdownGroupedItem.Single -> {
                     val index = item.index
-                    val node = nodeSnapshot[index]
-                    if (hideProcessContent && !isNativeA2uiNode(node, hasA2uiOwner)) return@forEach
+                    val node = nodes.getOrNull(index) ?: return@forEach
                     val nodeKey = nodeKeyForIndex(index)
                     key(nodeKey) {
                         AnimatedNode(
@@ -1494,7 +1361,10 @@ internal fun UnifiedMarkdownCanvas(
                             enableDialogs = enableDialogs,
                             fillMaxWidth = fillMaxWidth,
                             isLastNode = index == lastRenderableIndex,
-                            modifier = modifierForNode(index),
+                            modifier = markdownAnchorModifier(anchors, anchorNames[index].orEmpty()).then(
+                                if (outline != null && index in headingIndices) Modifier.onGloballyPositioned {
+                                    outline.updateOffset(index, it.positionInParent().y.roundToInt())
+                                } else Modifier),
                         )
                     }
                 }
@@ -1505,7 +1375,7 @@ internal fun UnifiedMarkdownCanvas(
                     key(groupKey) {
                         nodeGrouper.RenderGroup(
                             group = item,
-                            nodes = nodeSnapshot,
+                            nodes = nodes,
                             rendererId = rendererId,
                             isVisible = nodeAnimationStates[firstNodeKey] ?: true,
                             isLastNode = item.endIndexInclusive == lastRenderableIndex,

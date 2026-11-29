@@ -60,7 +60,6 @@ internal fun CanvasExpandableHeaderRow(
     rotationDegrees: Float = if (expanded) 90f else 0f,
     shimmerShiftPx: Float? = null,
     titleAlpha: Float = 1f,
-    toggleEnabled: Boolean = true,
 ) {
     val textStroke = LocalThemeTextStroke.current
     val density = LocalDensity.current
@@ -80,18 +79,14 @@ internal fun CanvasExpandableHeaderRow(
                 .fillMaxWidth()
                 .semantics {
                     contentDescription = title
-                    if (toggleEnabled) {
-                        stateDescription = semanticDescription
-                        role = Role.Button
-                    }
+                    stateDescription = semanticDescription
+                    role = Role.Button
                 }
-                .then(
-                    if (toggleEnabled) Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = ripple(),
-                        role = Role.Button,
-                        onClick = onClick,
-                    ) else Modifier,
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = ripple(),
+                    role = Role.Button,
+                    onClick = onClick,
                 )
     ) {
         val widthPx = with(density) { maxWidth.roundToPx() }.fastCoerceAtLeast(1)
@@ -122,8 +117,7 @@ internal fun CanvasExpandableHeaderRow(
                 val contentTop = topBottomPaddingPx.toFloat()
                 val arrowTop = contentTop + (contentHeightPx - iconSizePx) / 2f
                 val arrowLeft = 0f
-                // 外层过程接管展开时保留标题文字，不绘制重复箭头或提供重复点击入口。
-                if (toggleEnabled) rotate(
+                rotate(
                     degrees = rotationDegrees,
                     pivot = Offset(arrowLeft + iconSizePx / 2f, arrowTop + iconSizePx / 2f),
                 ) {

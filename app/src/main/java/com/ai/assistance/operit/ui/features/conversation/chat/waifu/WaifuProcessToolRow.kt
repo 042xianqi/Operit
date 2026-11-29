@@ -59,7 +59,6 @@ internal fun WaifuProcessToolRow(
     isError: Boolean = false,
     summary: String = "",
     body: (@Composable () -> Unit)? = null,
-    detailContent: (@Composable () -> Unit)? = null,
 ) {
     var expanded by rememberMarkdownCardValue("waifu-tool-expanded", false)
     val clipboard = LocalClipboard.current
@@ -111,10 +110,7 @@ internal fun WaifuProcessToolRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 20.dp, top = 2.dp))
         }
         if (expanded && body != null) {
-            Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                detailContent?.invoke()
-                body()
-            }
+            Column(Modifier.fillMaxWidth().padding(top = 6.dp)) { body() }
         }
         if (expanded && body == null) {
             Column(Modifier.fillMaxWidth().padding(start = 22.dp, top = 2.dp, bottom = 6.dp)) {
@@ -135,7 +131,6 @@ internal fun WaifuProcessToolRow(
                     )
                 }
                 Text(status, color = statusColor, style = MaterialTheme.typography.labelSmall)
-                detailContent?.invoke()
                 if (details.isNotEmpty()) {
                     // 日志按原文拆成有限高度的可见行，巨量结果不测量为一个超高 Text。
                     val chunks = remember(details) {

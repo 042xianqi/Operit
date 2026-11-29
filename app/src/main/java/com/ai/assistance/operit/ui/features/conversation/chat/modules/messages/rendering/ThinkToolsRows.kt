@@ -1,22 +1,13 @@
 package com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
-import com.ai.assistance.operit.R
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.ToolTimingSummary
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.toolTimingTitle
+import androidx.compose.ui.res.stringResource
+import com.ai.assistance.operit.R
 import com.ai.assistance.operit.ui.common.markdown.MarkdownGroupedItem
 import com.ai.assistance.operit.ui.common.markdown.lazy.markdownNodeIdentityKeys
 import com.ai.assistance.operit.ui.common.markdown.lazy.splitPlainMarkdownNode
-import com.ai.assistance.operit.ui.common.markdown.isMarkdownProcessNode
-import com.ai.assistance.operit.ui.common.markdown.isNativeA2uiNode
 import com.ai.assistance.operit.util.markdown.MarkdownNodeStable
 import com.ai.assistance.operit.ui.features.conversation.chat.waifu.WaifuProcessItem
 import com.ai.assistance.operit.ui.features.conversation.chat.waifu.waifuProcessItems
@@ -44,15 +35,7 @@ internal sealed interface ThinkToolsRow {
 
     data class WaifuTool(val call: WaifuProcessItem.Tool, override val key: String) : ThinkToolsRow
 
-    data class Content(
-        val index: Int,
-        val inGroup: Boolean,
-        override val key: String,
-        val node: MarkdownNodeStable? = null,
-        val waifuProcess: Boolean = false,
-        val expandProcessContent: Boolean = false,
-        val processContentHidden: Boolean = false,
-    ) : ThinkToolsRow
+    data class Content(val index: Int, val inGroup: Boolean, override val key: String, val node: MarkdownNodeStable? = null, val waifuProcess: Boolean = false) : ThinkToolsRow
 }
 
 /** 过程标题和配对工具仍展开为独立懒加载行，长过程不会集中测量全部内容。 */
@@ -80,57 +63,46 @@ internal fun buildWaifuProcessRows(
     }
 }
 
-/** 只在原节点序列上投影显隐；原生卡片与普通节点同层，切换主控不搬动卡片。 */
+/** 组标题和组内节点属于同一滚动区域，单个大组也不会退化为一个超高条目。 */
 internal fun buildThinkToolsRows(
     groups: List<MarkdownGroupedItem>,
     nodes: List<MarkdownNodeStable>,
     overrides: Map<String, Boolean>,
     showThinkingProcess: Boolean = true,
     showStatusTags: Boolean = true,
-    hasA2uiOwner: Boolean = false,
-    processEnd: Int = -1,
-    processExpanded: Boolean = false,
-    forceExpandGroups: Boolean = false,
-    splitPlainText: Boolean = true,
     describeGroup: (MarkdownGroupedItem.Group) -> ThinkToolsGroupInfo,
 ): List<ThinkToolsRow> = buildList {
     val nodeKeys = markdownNodeIdentityKeys(nodes)
-    fun addContent(index: Int, inLocalGroup: Boolean = false, localExpanded: Boolean = true) {
-        val node = nodes[index]
-        if (!isVisibleChatMarkdownNode(node, showThinkingProcess, showStatusTags)) return
-        val nativeCard = isNativeA2uiNode(node, hasA2uiOwner)
-        val processNode = isMarkdownProcessNode(node, showThinkingProcess)
-        // 局部标题只管理过程节点，批次之间的正文仍在原位置，且不使用组内缩进。
-        val inGroup = inLocalGroup && processNode
-        if (inGroup && !localExpanded) return
-        if (!nativeCard && index <= processEnd && !processExpanded) return
-        val expandProcessContent = processNode && (inGroup || index <= processEnd)
-        if (splitPlainText && node.type == MarkdownProcessorType.PLAIN_TEXT) {
-            splitPlainMarkdownNode(node).forEachIndexed { piece, chunk ->
-                if (isVisibleChatMarkdownNode(chunk, showThinkingProcess, showStatusTags)) {
-                    add(ThinkToolsRow.Content(index, inGroup, "${nodeKeys[index]}/part-$piece", chunk))
-                }
-            }
-        } else {
-            add(ThinkToolsRow.Content(
-                index, inGroup, nodeKeys[index], expandProcessContent = expandProcessContent,
-                processContentHidden = index <= processEnd && !processExpanded,
-            ))
-        }
-    }
     for (item in groups) {
         when (item) {
-            is MarkdownGroupedItem.Single -> addContent(item.index)
+            is MarkdownGroupedItem.Single -> {
+                if (item.index in nodes.indices) {
+                    val node = nodes[item.index]
+                    if (!isVisibleChatMarkdownNode(node, showThinkingProcess, showStatusTags)) continue
+                    if (node.type == MarkdownProcessorType.PLAIN_TEXT) {
+                        splitPlainMarkdownNode(node).forEachIndexed { piece, chunk ->
+                            if (isVisibleChatMarkdownNode(chunk, showThinkingProcess, showStatusTags)) {
+                                add(ThinkToolsRow.Content(item.index, false, "${nodeKeys[item.index]}/part-$piece", chunk))
+                            }
+                        }
+                    } else {
+                        add(ThinkToolsRow.Content(item.index, false, nodeKeys[item.index]))
+                    }
+                }
+            }
             is MarkdownGroupedItem.Group -> {
-                val useLocalControl = processEnd < 0
-                val expanded = if (useLocalControl) {
-                    val info = describeGroup(item)
-                    val localExpanded = forceExpandGroups || (overrides[item.stableKey] ?: info.autoExpand)
-                    add(ThinkToolsRow.Header(info, localExpanded))
-                    localExpanded
-                } else true
-                for (index in item.startIndex..item.endIndexInclusive) {
-                    addContent(index, inLocalGroup = useLocalControl, localExpanded = expanded)
+                val info = describeGroup(item)
+                val expanded = overrides[item.stableKey] ?: info.autoExpand
+                add(ThinkToolsRow.Header(info, expanded))
+                if (expanded) {
+                    for (index in item.startIndex..item.endIndexInclusive.coerceAtMost(nodes.lastIndex)) {
+                        if (index in nodes.indices &&
+                            nodes[index].type == MarkdownProcessorType.XML_BLOCK &&
+                            isVisibleChatMarkdownNode(nodes[index], showThinkingProcess, showStatusTags)
+                        ) {
+                            add(ThinkToolsRow.Content(index, true, nodeKeys[index]))
+                        }
+                    }
                 }
             }
         }
@@ -138,24 +110,11 @@ internal fun buildThinkToolsRows(
 }
 
 @Composable
-internal fun ThinkToolsHeader(
-    row: ThinkToolsRow.Header,
-    textColor: Color,
-    onToggle: () -> Unit,
-    forceExpanded: Boolean = false,
-) {
-    val rotation by animateFloatAsState(
-        targetValue = if (row.expanded) 90f else 0f,
-        animationSpec = tween(if (forceExpanded) 0 else 300),
-        label = "think-tools-arrow",
-    )
-    CanvasExpandableHeaderRow(
-        title = toolTimingTitle(row.info.timing, row.info.thoughtCount, row.info.searchCount, row.info.toolCount),
-        semanticDescription = stringResource(if (row.expanded) R.string.common_collapse else R.string.common_expand),
-        expanded = row.expanded,
-        titleColor = textColor.copy(alpha = 0.7f),
-        rotationDegrees = rotation,
-        modifier = Modifier.padding(bottom = 4.dp),
-        onClick = onToggle,
-    )
+internal fun thinkToolsGroupTitle(info: ThinkToolsGroupInfo): String = when {
+    info.toolCount > 0 -> toolTimingTitle(info.timing, info.thoughtCount, info.searchCount)
+    info.group.stableKey.startsWith("tools-only-") -> stringResource(R.string.tools_group_title_with_count, info.toolCount)
+    info.group.stableKey.startsWith("search-only-") -> stringResource(R.string.search_group_title)
+    info.searchCount > 0 && info.toolCount > 0 -> stringResource(R.string.thinking_search_tools_group_title_with_count, info.toolCount)
+    info.searchCount > 0 -> stringResource(R.string.thinking_search_group_title)
+    else -> stringResource(R.string.thinking_tools_group_title_with_count, info.toolCount)
 }

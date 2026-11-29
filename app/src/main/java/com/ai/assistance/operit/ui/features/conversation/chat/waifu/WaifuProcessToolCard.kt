@@ -35,9 +35,8 @@ import com.ai.assistance.operit.ui.common.markdown.XmlRenderPluginRegistry
 import com.ai.assistance.operit.ui.common.markdown.lazy.rememberMarkdownCardValue
 import com.ai.assistance.operit.ui.common.markdown.lazy.splitPlainMarkdownNode
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.FileDiff
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ToolExecutionTimingDetails
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.LocalToolTimingIndex
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.FileDiffDisplay
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming.LocalToolTimingIndex
 import com.ai.assistance.operit.util.markdown.MarkdownNodeStable
 import com.ai.assistance.operit.util.markdown.MarkdownProcessorType
 import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
@@ -60,8 +59,8 @@ internal fun WaifuProcessToolCard(
         name = if (request != null) requestContent.name else resultContent.name,
         parameters = requestContent.parameters,
     )
-    val timingIndex = LocalToolTimingIndex.current
-    val timing = call.requestIndex?.let(timingIndex::tool)
+    val timing = call.requestIndex?.let { LocalToolTimingIndex.current.tool(it) }
+    val elapsed = if (timing != null) waifuElapsedLabel(timing) else ""
     val normalizedStatus = content.status?.lowercase()
     val state = when {
         normalizedStatus == "success" -> stringResource(R.string.success)
@@ -72,12 +71,11 @@ internal fun WaifuProcessToolCard(
     }
     WaifuProcessToolRow(
         name = content.name.ifBlank { stringResource(R.string.unknown_tool) },
-        status = state,
+        status = listOf(state, elapsed).filter(String::isNotEmpty).joinToString(" · "),
         details = "",
         textColor = textColor,
         isError = normalizedStatus == "error",
         summary = content.parameters.lineSequence().firstOrNull().orEmpty().take(120),
-        detailContent = if (timing == null) null else { { ToolExecutionTimingDetails(timing) } },
         body = {
             SelectionContainer { Text(content.name, color = textColor, style = MaterialTheme.typography.labelMedium) }
             if (request != null) {

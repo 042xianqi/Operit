@@ -1,8 +1,8 @@
 package com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming
 
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
-import com.ai.assistance.operit.core.chat.tools.timing.ToolCallExecution
 import com.ai.assistance.operit.core.chat.tools.timing.ToolExecutionTiming
+import com.ai.assistance.operit.core.chat.tools.timing.ToolCallExecution
 import com.ai.assistance.operit.util.markdown.MarkdownNodeStable
 import com.ai.assistance.operit.util.markdown.MarkdownProcessorType
 import com.ai.assistance.operit.util.toolmarkup.ToolResultMarkup
@@ -15,10 +15,9 @@ internal data class ToolCallTiming(
     val durationMs: Long? = null,
     val batchEndedMs: Long? = null,
     val batchStopped: Boolean = false,
-    val requestClosed: Boolean = true,
 ) {
-    // 执行终态先于按调用顺序发布的结果文本；无计时记录的历史仍以结果为证。
-    val complete: Boolean get() = !batchStopped && if (clockId == null) resultSeen else durationMs != null
+    val complete: Boolean get() = resultSeen && !batchStopped &&
+        (clockId == null || durationMs != null || batchEndedMs != null)
     fun ticking(live: Boolean): Boolean = live && clockId == ToolExecutionTiming.clockId &&
         startedMs != null && durationMs == null && batchEndedMs == null && !batchStopped
 
@@ -41,11 +40,7 @@ internal data class ToolTimingSummary(
     val live: Boolean = false,
 ) {
     val complete: Boolean get() = calls.isNotEmpty() && calls.all { it.complete }
-    val stopped: Boolean get() = calls.any { it.batchStopped }
-    val editing: Boolean get() = live && calls.any { !it.complete && it.clockId == null && !it.requestClosed }
-    val waiting: Boolean get() = live && calls.any {
-        !it.complete && !it.batchStopped && it.startedMs == null && (it.requestClosed || it.clockId != null)
-    }
+    val stopped: Boolean get() = !complete && calls.any { it.batchStopped }
     fun ticking(): Boolean = calls.any { it.ticking(live) }
 
     fun elapsedMillis(now: Long): Long? {
@@ -95,19 +90,12 @@ internal class ToolTimingIndex private constructor(
             records: List<ToolCallExecution> = emptyList(),
             live: Boolean = false,
         ): ToolTimingIndex {
-            data class Call(val node: Int, val requestClosed: Boolean, var result: Boolean = false)
+            data class Call(val node: Int, var result: Boolean = false)
             val calls = mutableListOf<Call>()
             for ((index, node) in nodes.withIndex()) {
                 if (node.type != MarkdownProcessorType.XML_BLOCK) continue
-                val xml = node.content.trim()
-                val name = ChatMarkupRegex.extractOpeningTagName(xml) ?: continue
-                val tag = ChatMarkupRegex.normalizeToolLikeTagName(name)
-                val nameBoundary = xml.getOrNull(name.length + 1)
-                if (tag == "tool" && xml.startsWith("<$name") &&
-                    (nameBoundary == null || nameBoundary.isWhitespace() || nameBoundary in "/>")
-                ) {
-                    calls += Call(index, isToolRequestClosed(xml, name))
-                }
+                val tag = ChatMarkupRegex.normalizeToolLikeTagName(ChatMarkupRegex.extractOpeningTagName(node.content))
+                if (tag == "tool") calls += Call(index)
                 if (tag == "tool_result" && ToolResultMarkup.isCompleteBlock(node.content)) {
                     // 结果层已经按原始调用顺序发布，同名并行工具仍按位置对应。
                     calls.firstOrNull { !it.result }?.result = true
@@ -124,30 +112,8 @@ internal class ToolTimingIndex private constructor(
                     durationMs = execution?.durationMs,
                     batchEndedMs = execution?.endedMs,
                     batchStopped = execution?.stopped == true,
-                    requestClosed = call.requestClosed,
                 )
             }.toMap(), live)
         }
     }
-}
-
-// CDATA、注释和带引号的属性中的字面标签不参与工具根标签闭合判断。
-private val requestXmlToken = Regex(
-    """<!\[CDATA\[[\s\S]*?(?:\]\]>|\z)|<!--[\s\S]*?(?:-->|\z)|<(/?)([A-Za-z][A-Za-z0-9_.:-]*)(?=[\s/>])(?:[^<>"']++|"[^"]*(?:"|\z)|'[^']*(?:'|\z))*+(>|\z)""",
-)
-
-private fun isToolRequestClosed(xml: String, name: String): Boolean {
-    var depth = 0
-    for (token in requestXmlToken.findAll(xml)) {
-        val tag = token.groupValues[2]
-        if (tag.isNotEmpty() && token.groupValues[3].isEmpty()) return false
-        if (depth == 0 && (token.range.first != 0 || !tag.equals(name, ignoreCase = true))) return false
-        if (!tag.equals(name, ignoreCase = true)) continue
-        when {
-            token.groupValues[1] == "/" -> depth--
-            !token.value.endsWith("/>") -> depth++
-        }
-        if (depth == 0) return token.range.last == xml.lastIndex
-    }
-    return false
 }
