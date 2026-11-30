@@ -708,6 +708,38 @@ android {
         
         jniLibs {
             useLegacyPackaging = true
+
+            // 这些库全部来自第三方 AAR，厂商已按 16KB 页编译好。
+            // AGP 打包时的 llvm-strip 会重写段表，把 p_align 打回 4096，
+            // 于是 Android 15+ 的 16KB 页设备报「ELF 文件对齐检查失败」。
+            // keepDebugSymbols 让 AGP 跳过对这些库的 strip。
+            //
+            // 本仓库自编的 liboperit_* 已在 CI 里带 -Wl,-z,max-page-size=16384，
+            // 不需要列在这里。
+            keepDebugSymbols += listOf(
+                "libavcodec.so",
+                "libavdevice.so",
+                "libavfilter.so",
+                "libavformat.so",
+                "libavutil.so",
+                "libc++_shared.so",
+                "libffmpegkit.so",
+                "libffmpegkit_abidetect.so",
+                "libggml-base.so",
+                "libggml-cpu.so",
+                "libggml.so",
+                "libllama-common.so",
+                "libllama.so",
+                "libmediapipe_tasks_text_jni.so",
+                "libmlkit_google_ocr_pipeline.so",
+                "libomp.so",
+                "libonnxruntime.so",
+                "libonnxruntime4j_jni.so",
+                "libpl_droidsonroids_gif.so",
+                "libsherpa-ncnn-jni.so",
+                "libswresample.so",
+                "libswscale.so",
+            )
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

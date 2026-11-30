@@ -32,14 +32,22 @@ fun TerminalEntryScreen(
     val context = LocalContext.current
     LaunchedEffect(initialPage) {
         try {
-            val resourcesReady = withContext(Dispatchers.IO) {
-                OfflineResources.ubuntuInstalled(context) ||
-                    OfflineResources.isReady(context, OfflineResources.UBUNTU)
+            // 内置 Alpine 随 APK 打包、首启自动解包，所以这里必须同时认它。
+            // 只查 Ubuntu（原来的写法）会把已经有 Alpine 的用户拦到下载页，
+            // 让他去下 64MB 的 Ubuntu —— 而终端本来就能用。
+            val readyGroup = withContext(Dispatchers.IO) {
+                when {
+                    OfflineResources.alpineInstalled(context) -> OfflineResources.ALPINE
+                    OfflineResources.ubuntuInstalled(context) -> OfflineResources.UBUNTU
+                    OfflineResources.isReady(context, OfflineResources.ALPINE) -> OfflineResources.ALPINE
+                    OfflineResources.isReady(context, OfflineResources.UBUNTU) -> OfflineResources.UBUNTU
+                    else -> null
+                }
             }
-            if (!resourcesReady) {
+            if (readyGroup == null) {
                 context.startActivity(
                     Intent(context, OfflineResourcesActivity::class.java)
-                        .putExtra(OfflineResourcesActivity.EXTRA_GROUP, OfflineResources.UBUNTU)
+                        .putExtra(OfflineResourcesActivity.EXTRA_GROUP, OfflineResources.ALPINE)
                 )
                 onGoBack()
                 return@LaunchedEffect

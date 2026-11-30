@@ -34,6 +34,8 @@ import okhttp3.Request
 object OfflineResources {
     const val SPEECH = "speech"
     const val UBUNTU = "ubuntu"
+    /** 内置 Alpine：归档在 APK assets 内，首启自动解包，不需要下载。 */
+    const val ALPINE = "alpine"
     const val ANDROID_EXPORT = "android-export"
     const val WINDOWS_EXPORT = "windows-export"
     const val RELEASE_URL = "https://github.com/3316891527/Operit-Kong-resources/releases/tag/resources-v1"
@@ -87,6 +89,21 @@ object OfflineResources {
         val root = ubuntuRoot(context)
         // 与终端安装脚本判断相同，保留已有环境的离线可用性。
         return File(root, ".operit_installed_ok").isFile || File(root, "etc/issue.net").isFile
+    }
+
+    /**
+     * 内置 Alpine 是否已解包完成。
+     *
+     * 与 ubuntuInstalled 的区别：Ubuntu 是下载组（有 downloaded_resources 归档），
+     * Alpine 的归档打在 APK 的 assets 里，首启由 AlpineRuntime 解包到
+     * installed-rootfs/alpine，因此只需判断标记文件。
+     */
+    fun alpineInstalled(context: Context): Boolean {
+        val root = File(
+            context.filesDir,
+            "usr/var/lib/proot-distro/installed-rootfs/alpine"
+        )
+        return File(root, ".operit_installed_ok").isFile || File(root, "etc/alpine-release").isFile
     }
 
     suspend fun hasLocalData(context: Context, id: String): Boolean = withContext(Dispatchers.IO) {
