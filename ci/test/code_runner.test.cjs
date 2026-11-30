@@ -271,3 +271,152 @@ test('exported tool errors preserve SDK timeout data and partial output', async 
   assert.equal(loaded.completions[0].message, failure.message);
   assert.equal(loaded.completions[0].data, failure.data);
 });
+
+// 统一入口与旧入口共用以上执行器，验证参数保真、分派和执行前拒绝无效请求。
+test('unified help describes actual options without starting a terminal or running code', async () => {
+  const loaded = loadRunner(mockTerminal(() => { throw new Error('help must not execute'); }));
+  const all = await loaded.runner.run({ action: 'help' });
+  assert.deepEqual(Array.from(Object.keys(all.languages)).sort(), ['c', 'cpp', 'go', 'javascript', 'python', 'ruby', 'rust']);
+  const python = await loaded.runner.run({ action: 'help', lang: 'python' });
+  assert.deepEqual(Array.from(Object.keys(python.languages)), ['python']);
+  assert.match(python.languages.python.environment, /virtualenv/);
+  assert.equal(loaded.calls.length, 0);
+  assert.equal(typeof loaded.exports.run, 'function');
+});
+
+test('unified requests accept host runtime metadata without weakening config validation', async () => {
+  const runtime = {
+    __operit_package_name: 'code_runner', __operit_toolpkg_runtime_kind: 'sandbox',
+    __operit_package_chat_id: 'chat', __operit_package_state: 'default',
+    __operit_package_caller_name: 'caller', __operit_package_caller_card_id: 'card',
+  };
+  const loaded = loadRunner(mockTerminal());
+  assert.equal((await loaded.runner.run({ action: 'help', ...runtime })).tool, 'code_runner:run');
+  assert.equal(loaded.calls.length, 0);
+  assert.equal(await loaded.runner.run({ lang: 'python', code: 'source', ...runtime }), 'ok');
+  assert.ok(loaded.calls.some(call => isPythonExecution(call.command)));
+});
+
+test('unified requests reject invalid fields and source/config combinations before execution', async () => {
+  const invalid = [
+    null, [], {}, { lang: 'bash', code: 'source' }, { action: 'install', lang: 'python', code: 'source' },
+    { action: null, lang: 'python', code: 'source' },
+    { lang: 'python', code: 'source', file_path: '/tmp/script.py' },
+    { lang: 'python', code: 42 }, { lang: 'python', file_path: '' },
+    { lang: 'python', code: 'source', extra: true },
+    { lang: 'python', code: 'source', __operit_unknown_config: 'typo' },
+    { lang: 'python', code: 'source', config: null },
+    { lang: 'python', code: 'source', config: [] },
+    { lang: 'python', code: 'source', config: { flags: '-u' } },
+    { lang: 'python', code: 'source', config: { flags: [1] } },
+    { lang: 'python', code: 'source', config: { args: ['ok', null] } },
+    { lang: 'python', code: 'source', config: { timeout: 5 } },
+    { lang: 'python', code: 'source', config: { runtime: 'node' } },
+    { lang: 'javascript', code: 'source', config: { runtime: 'browser' } },
+    { lang: 'javascript', code: 'source', config: { runtime: 'sandbox', args: ['x'] } },
+    { lang: 'javascript', code: 'source', config: { runtime: 'sandbox', flags: ['-u'] } },
+    { lang: 'rust', code: 'source', config: { flags: ['--profile=custom'] } },
+    { lang: 'python', code: 'source', config: { args: ['a\0b'] } },
+    { lang: 'python', code: 'a\0b' },
+    { action: 'help', lang: 'python', code: 'must not run' },
+    { action: 'help', config: {} },
+  ];
+  for (const params of invalid) {
+    const loaded = loadRunner(mockTerminal());
+    await assert.rejects(loaded.runner.run(params), { name: 'Error' }, JSON.stringify(params));
+    assert.equal(loaded.calls.length, 0);
+  }
+});
+
+test('unified JavaScript selects sandbox explicitly and defaults to Node', async () => {
+  const sandbox = loadRunner();
+  assert.equal(await sandbox.runner.run({ lang: 'javascript', code: 'return 42;', config: { runtime: 'sandbox' } }), 'Return value: 42');
+  const file = path.join(fixture, 'unified-sandbox.js');
+  fs.writeFileSync(file, 'return 43;');
+  assert.equal(await sandbox.runner.run({ lang: 'javascript', file_path: file, config: { runtime: 'sandbox' } }), 'Return value: 43');
+  assert.equal(sandbox.calls.length, 0);
+  const node = loadRunner(mockTerminal());
+  assert.equal(await node.runner.run({ lang: 'javascript', code: 'console.log(42)' }), 'ok');
+  assert.ok(node.calls.some(call => call.command.includes('NODE_PATH=') && call.command.includes(' node ')));
+});
+
+test('unified Python preserves empty args, literal pipes and shell metacharacters', { timeout: 60000 }, async () => {
+  const loaded = loadRunner();
+  const marker = path.join(fixture, 'unified-must-not-exist');
+  const args = ['', 'a|b', 'with spaces', "quote's", `$(touch ${marker})`, '`echo literal`', '$HOME', '中文'];
+  const output = await loaded.runner.run({
+    lang: 'python', code: 'import json,sys\nprint(json.dumps(sys.argv[1:], ensure_ascii=False))',
+    config: { flags: ['-u'], args },
+  });
+  assert.deepEqual(JSON.parse(output), args);
+  assert.equal(fs.existsSync(marker), false);
+});
+
+test('unified file input preserves its bytes and arguments', { timeout: 60000 }, async () => {
+  const loaded = loadRunner();
+  const file = path.join(fixture, "unified quoted's file.py");
+  const source = 'import json,sys\nprint(json.dumps(sys.argv[1:]))\n';
+  fs.writeFileSync(file, source);
+  const args = ['', 'x|y'];
+  const output = await loaded.runner.run({ lang: 'python', file_path: file, config: { args } });
+  assert.deepEqual(JSON.parse(output), args);
+  assert.equal(fs.readFileSync(file, 'utf8'), source);
+});
+
+test('unified flags are single shell arguments rather than command fragments', { timeout: 60000 }, async () => {
+  const loaded = loadRunner();
+  const marker = path.join(fixture, 'flag-must-not-exist');
+  await assert.rejects(loaded.runner.run({ lang: 'python', code: 'print(42)', config: { flags: [`-u; touch ${marker}`] } }));
+  assert.equal(fs.existsSync(marker), false);
+  assert.ok(loaded.calls.some(call => isCleanup(call.command)));
+});
+
+test('unified Node forwards arrays after the script without changing empty values', { timeout: 60000 }, async () => {
+  const loaded = loadRunner();
+  const args = ['', 'a|b', 'with spaces', '$HOME'];
+  const output = await loaded.runner.run({ lang: 'javascript', code: 'console.log(JSON.stringify(process.argv.slice(2)))', config: { flags: ['--no-warnings'], args } });
+  assert.deepEqual(JSON.parse(output), args);
+});
+
+test('unified dispatch covers inline and file sources for every terminal language', async () => {
+  for (const lang of ['javascript', 'python', 'ruby', 'go', 'rust', 'c', 'cpp']) {
+    const loaded = loadRunner(mockTerminal());
+    assert.equal(await loaded.runner.run({ lang, code: 'source', config: { args: ['a|b', ''] } }), 'ok');
+    assert.equal(await loaded.runner.run({ lang, file_path: "/tmp/user's source", config: { args: ['a|b', ''] } }), 'ok');
+    const executions = loaded.calls.filter(call => call.command.includes("'a|b' ''"));
+    assert.equal(executions.length, 2, lang);
+  }
+});
+
+test('unified explicit empty flags override defaults while legacy empty strings retain defaults', async () => {
+  for (const lang of ['c', 'cpp', 'rust']) {
+    const fresh = loadRunner(mockTerminal());
+    await fresh.runner.run({ lang, code: 'source', config: { flags: [] } });
+    const compilation = fresh.calls.find(call => /(?:gcc |g\+\+ |cargo build )/.test(call.command));
+    assert.ok(compilation);
+    assert.doesNotMatch(compilation.command, /-O3|--release/);
+    if (lang === 'rust') assert.ok(fresh.calls.some(call => call.command.includes('/target/debug/')));
+    const legacy = loadRunner(mockTerminal());
+    await legacy.runner[`run_${lang}`]({ script: 'source', [lang === 'rust' ? 'cargo_flags' : 'compile_flags']: '' });
+    const oldCompilation = legacy.calls.find(call => /(?:gcc |g\+\+ |cargo build )/.test(call.command));
+    assert.match(oldCompilation.command, lang === 'rust' ? /--release/ : /-O3/);
+  }
+});
+
+test('unified Rust short release flag selects the matching output directory', async () => {
+  const loaded = loadRunner(mockTerminal());
+  await loaded.runner.run({ lang: 'rust', code: 'source', config: { flags: ['-r'] } });
+  assert.ok(loaded.calls.some(call => call.command.includes('/target/release/temp_rust_script')));
+});
+
+test('unified exported failures keep partial output and SDK timeout data', async () => {
+  const failure = Object.assign(new Error('unified execution timed out'), { data: { timedOut: true, output: 'partial' } });
+  const loaded = loadRunner(mockTerminal(command => {
+    if (isPythonExecution(command)) throw failure;
+  }));
+  await loaded.exports.run({ lang: 'python', code: 'source' });
+  assert.equal(loaded.completions.length, 1);
+  assert.equal(loaded.completions[0].success, false);
+  assert.equal(loaded.completions[0].data, failure.data);
+  assert.equal(loaded.completions[0].message, failure.message);
+});

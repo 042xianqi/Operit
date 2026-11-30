@@ -60,6 +60,15 @@ class ToolPermissionCatalogTest {
     }
 
     @Test
+    fun promptHiddenCompatibilityNamesRemainInPermissionSettings() {
+        val compatibility = tool("run_python").copy(hiddenFromPrompt = true)
+        assertEquals(
+            listOf("installed:run", "installed:run_python"),
+            permissionToolNames(emptyList(), listOf(tools(tool("run"), compatibility)), emptySet()),
+        )
+    }
+
+    @Test
     fun mcpToolsRequireBothAnActiveServerAndARegisteredExecutor() {
         val registered = listOf("read_file", "connected:read", "offline:read")
         assertEquals(

@@ -544,7 +544,7 @@ object CliToolModeSupport {
         sourceKind: HiddenToolSourceKind,
         keywordTag: String
     ) {
-        toolPackage.tools
+        toolPackage.promptTools
             .filter { !it.advice }
             .forEach { packageTool ->
                 val targetToolName = "$prefix:${packageTool.name}"

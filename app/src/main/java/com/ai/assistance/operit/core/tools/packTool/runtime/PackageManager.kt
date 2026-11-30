@@ -3708,7 +3708,7 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
         sb.appendLine()
         sb.appendLine("Available tools in this package:")
 
-        toolPackage.tools.forEach { tool ->
+        toolPackage.promptTools.forEach { tool ->
             val toolLabel =
                 if (tool.advice) {
                     "- (advice): ${tool.description.resolve(context)}"
@@ -4284,7 +4284,7 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
      * @return PackageToolPromptCategory 对象
      */
     fun toPromptCategory(toolPackage: ToolPackage): PackageToolPromptCategory {
-        val toolPrompts = toolPackage.tools.map { packageTool ->
+        val toolPrompts = toolPackage.promptTools.map { packageTool ->
             // 将 PackageTool 转换为 ToolPrompt
             val parametersString = if (packageTool.parameters.isNotEmpty()) {
                 packageTool.parameters.joinToString(", ") { param ->
@@ -4319,7 +4319,7 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
         val enabledPackageNames = getEnabledPackageNames()
         return enabledPackageNames.mapNotNull { packageName ->
             getPackageTools(packageName)
-                ?.takeIf { it.tools.isNotEmpty() }
+                ?.takeIf { it.promptTools.isNotEmpty() }
                 ?.let { toolPackage ->
                     toPromptCategory(toolPackage)
                 }

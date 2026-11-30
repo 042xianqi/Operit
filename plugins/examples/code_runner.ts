@@ -7,12 +7,67 @@
   }
   description: { zh: "提供多语言代码执行能力，支持JavaScript、Python、Ruby、Go、Rust、C和C++脚本的运行。可直接执行代码字符串或运行外部文件，适用于快速测试、自动化脚本和教学演示。", en: "Multi-language code execution. Supports running JavaScript, Python, Ruby, Go, Rust, C and C++ scripts. You can execute code strings directly or run external files, useful for quick tests, automation, and demos." }
   enabledByDefault: true
-  
+
   category: "Development"
-  // Multiple tools in this package
+  // 模型只看到统一运行入口和两个安装入口，旧名称保持注册以兼容已保存调用。
   tools: [
     {
+      "name": "run",
+      "description": {
+        "zh": "运行代码或文件。action=help 查询各语言配置；默认执行。JavaScript 默认 Node.js，可选 sandbox。",
+        "en": "Run code or a file. action=help returns language options; execution is the default. JavaScript defaults to Node.js; sandbox is optional."
+      },
+      "parameters": [
+        {
+          "name": "action",
+          "type": "string",
+          "required": false,
+          "description": {
+            "zh": "run 或 help，默认 run。help 可带 lang。",
+            "en": "run or help; defaults to run. help accepts optional lang."
+          }
+        },
+        {
+          "name": "lang",
+          "type": "string",
+          "required": false,
+          "description": {
+            "zh": "运行必填：javascript、python、ruby、go、rust、c、cpp。",
+            "en": "Required to run: javascript, python, ruby, go, rust, c, cpp."
+          }
+        },
+        {
+          "name": "code",
+          "type": "string",
+          "required": false,
+          "description": {
+            "zh": "代码原文，与 file_path 二选一。",
+            "en": "Source code; provide exactly one of code or file_path."
+          }
+        },
+        {
+          "name": "file_path",
+          "type": "string",
+          "required": false,
+          "description": {
+            "zh": "已有文件路径，与 code 二选一。",
+            "en": "Existing file path; mutually exclusive with code."
+          }
+        },
+        {
+          "name": "config",
+          "type": "object",
+          "required": false,
+          "description": {
+            "zh": "可选配置：flags、args 为字符串数组；JavaScript 可设 runtime=node 或 sandbox。省略即使用默认值。",
+            "en": "Optional: flags and args are string arrays; JavaScript runtime is node or sandbox. Omit for defaults."
+          }
+        }
+      ]
+    },
+    {
       name: run_javascript_es5
+      hidden_from_prompt: true
       description: { zh: "运行自定义 JavaScript (ES5) 脚本。会捕获 console.log 的输出以及最终的返回值。", en: "Run custom JavaScript (ES5). Captures console.log output and the final return value." }
       // This tool takes parameters
       parameters: [
@@ -26,6 +81,7 @@
     },
     {
       name: run_javascript_file
+      hidden_from_prompt: true
       description: { zh: "运行 JavaScript (ES5) 文件。会捕获 console.log 的输出以及最终的返回值。", en: "Run a JavaScript (ES5) file. Captures console.log output and the final return value." }
       parameters: [
         {
@@ -38,6 +94,7 @@
     },
     {
       name: run_javascript_node
+      hidden_from_prompt: true
       description: { zh: "使用 Node.js 运行 JavaScript 脚本。返回 stdout/stderr 输出。", en: "Run JavaScript using Node.js. Returns stdout/stderr output." }
       parameters: [
         {
@@ -56,6 +113,7 @@
     },
     {
       name: run_javascript_node_file
+      hidden_from_prompt: true
       description: { zh: "使用 Node.js 运行 JavaScript 文件。返回 stdout/stderr 输出。", en: "Run a JavaScript file using Node.js. Returns stdout/stderr output." }
       parameters: [
         {
@@ -110,6 +168,7 @@
     },
     {
       name: run_python
+      hidden_from_prompt: true
       description: { zh: "运行自定义 Python 脚本。会捕获 print 函数的输出。", en: "Run custom Python scripts. Captures output from print()." }
       parameters: [
         {
@@ -134,6 +193,7 @@
     },
     {
       name: run_python_file
+      hidden_from_prompt: true
       description: { zh: "运行 Python 文件。会捕获 print 函数的输出。", en: "Run a Python file. Captures output from print()." }
       parameters: [
         {
@@ -158,6 +218,7 @@
     },
     {
       name: run_ruby
+      hidden_from_prompt: true
       description: { zh: "运行自定义 Ruby 脚本", en: "Run custom Ruby scripts." }
       parameters: [
         {
@@ -176,6 +237,7 @@
     },
     {
       name: run_ruby_file
+      hidden_from_prompt: true
       description: { zh: "运行 Ruby 文件", en: "Run a Ruby file." }
       parameters: [
         {
@@ -194,6 +256,7 @@
     },
     {
       name: run_go
+      hidden_from_prompt: true
       description: { zh: "运行自定义 Go 代码", en: "Run custom Go code." }
       parameters: [
         {
@@ -212,6 +275,7 @@
     },
     {
       name: run_go_file
+      hidden_from_prompt: true
       description: { zh: "运行 Go 文件", en: "Run a Go file." }
       parameters: [
         {
@@ -230,6 +294,7 @@
     },
     {
       name: run_rust
+      hidden_from_prompt: true
       description: { zh: "运行自定义 Rust 代码", en: "Run custom Rust code." }
       parameters: [
         {
@@ -248,6 +313,7 @@
     },
     {
       name: run_rust_file
+      hidden_from_prompt: true
       description: { zh: "运行 Rust 文件", en: "Run a Rust file." }
       parameters: [
         {
@@ -266,6 +332,7 @@
     },
     {
       name: run_c
+      hidden_from_prompt: true
       description: { zh: "运行自定义 C 代码", en: "Run custom C code." }
       parameters: [
         {
@@ -284,6 +351,7 @@
     },
     {
       name: run_c_file
+      hidden_from_prompt: true
       description: { zh: "运行 C 文件", en: "Run a C file." }
       parameters: [
         {
@@ -302,6 +370,7 @@
     },
     {
       name: run_cpp
+      hidden_from_prompt: true
       description: { zh: "运行自定义 C++ 代码", en: "Run custom C++ code." }
       parameters: [
         {
@@ -320,6 +389,7 @@
     },
     {
       name: run_cpp_file
+      hidden_from_prompt: true
       description: { zh: "运行 C++ 文件", en: "Run a C++ file." }
       parameters: [
         {
@@ -340,6 +410,152 @@
 }*/
 
 const codeRunner = (function () {
+
+  type RunnerLanguage = "javascript" | "python" | "ruby" | "go" | "rust" | "c" | "cpp";
+  type RunnerConfig = { runtime?: "node" | "sandbox"; flags?: string[]; args?: string[] };
+  type RunParams = {
+    action?: "run" | "help";
+    lang?: RunnerLanguage;
+    code?: string;
+    file_path?: string;
+    config?: RunnerConfig;
+  };
+  type CodeSource = { kind: "code"; code: string } | { kind: "file"; path: string };
+  const RUNNER_LANGUAGES: RunnerLanguage[] = ["javascript", "python", "ruby", "go", "rust", "c", "cpp"];
+  // 宿主会注入包归属信息；它们不是用户配置，不能被顶层字段校验误拒绝。
+  const HOST_RUNTIME_FIELDS = [
+    "__operit_package_name", "__operit_toolpkg_runtime_kind", "__operit_package_chat_id",
+    "__operit_package_state", "__operit_package_caller_name", "__operit_package_caller_card_id",
+  ];
+
+  /** 参数逐项引用，保留空串、竖线和空格，不把配置当 Shell 语句执行。 */
+  function quoteArguments(values: string[]): string {
+    return values.map(value => `'${escapeForShell(value)}'`).join(" ");
+  }
+
+  /** 统一入口使用数组；兼容入口保留旧字符串选项及其默认值语义。 */
+  function commandFlags(flags: string[] | undefined, legacy: string | undefined, defaults = ""): string {
+    return flags === undefined ? legacy || defaults : quoteArguments(flags);
+  }
+
+  function checkObject(value: object, label: string): void {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      throw new Error(`${label} 必须是对象`);
+    }
+  }
+
+  function checkFields(value: object, allowed: string[], label: string): void {
+    const invalid = Object.keys(value).filter(key => !allowed.includes(key));
+    if (invalid.length > 0) throw new Error(`${label} 不支持字段: ${invalid.join(", ")}`);
+  }
+
+  function checkStringArray(values: string[] | undefined, label: string): string[] {
+    if (values === undefined) return [];
+    if (!Array.isArray(values) || values.some(value => typeof value !== "string" || value.includes("\0"))) {
+      throw new Error(`${label} 必须是无 NUL 字符的字符串数组`);
+    }
+    return values;
+  }
+
+  function runnerHelp(lang?: RunnerLanguage) {
+    const languages = {
+      javascript: { runtime: "node", runtimes: ["node", "sandbox"], flags: "Node.js options; sandbox does not accept flags/args", defaults: [], environment: "node: persistent ~/.code_runner/node; sandbox: package JS engine, no Node APIs" },
+      python: { flags: "Python interpreter options, e.g. ['-u']", defaults: [], environment: "persistent ~/.code_runner/py virtualenv" },
+      ruby: { flags: "Ruby interpreter options", defaults: [] },
+      go: { flags: "go build options", defaults: [] },
+      rust: { flags: "cargo build options; --target, --profile and custom output directories are not supported", defaults: ["--release"] },
+      c: { flags: "gcc options", defaults: ["-O3", "-march=native", "-fopenmp"] },
+      cpp: { flags: "g++ options", defaults: ["-O3", "-march=native", "-fopenmp"] },
+    };
+    return {
+      tool: "code_runner:run",
+      usage: { lang: "python", code: "print('hello')", config: { flags: ["-u"], args: ["with space", "", "a|b"] } },
+      source: "Provide exactly one of code or file_path. Terminal file paths use the Linux environment; sandbox files use Tools.Files.read.",
+      config: "Optional object: flags and args are string arrays. Omit flags to use language defaults; [] disables default flags. runtime is only valid for javascript.",
+      execution: "Terminal commands use isolated child shells, temporary code/output files, stdin EOF and persistent language dependencies. Shell command limit is 120000ms; Rust executable limit is 30000ms.",
+      languages: lang === undefined ? languages : { [lang]: languages[lang] },
+      dependencies: ["code_runner:install_python_packages", "code_runner:install_node_packages"],
+    };
+  }
+
+  /** 帮助和所有参数校验先完成，非法请求不能创建目录或启动解释器。 */
+  async function run(params: RunParams) {
+    checkObject(params, "参数");
+    checkFields(params, ["action", "lang", "code", "file_path", "config", ...HOST_RUNTIME_FIELDS], "run");
+    const action = params.action === undefined ? "run" : params.action;
+    if (action !== "run" && action !== "help") throw new Error("action 只支持 run 或 help");
+    if (params.lang !== undefined && !RUNNER_LANGUAGES.includes(params.lang)) {
+      throw new Error(`lang 只支持: ${RUNNER_LANGUAGES.join(", ")}`);
+    }
+    if (action === "help") {
+      if (params.code !== undefined || params.file_path !== undefined || params.config !== undefined) {
+        throw new Error("help 只接受 action 和可选 lang，不执行代码或处理 config");
+      }
+      return runnerHelp(params.lang);
+    }
+    const lang = params.lang;
+    if (lang === undefined) throw new Error("运行时必须提供 lang；action=help 查询支持的语言");
+    const hasCode = params.code !== undefined;
+    const hasFile = params.file_path !== undefined;
+    if (hasCode === hasFile) throw new Error("code 和 file_path 必须且只能提供一个");
+    const config: RunnerConfig = params.config === undefined ? {} : params.config;
+    checkObject(config, "config");
+    checkFields(config, ["runtime", "flags", "args"], "config");
+    const args = checkStringArray(config.args, "config.args");
+    checkStringArray(config.flags, "config.flags");
+    if (config.runtime !== undefined && (lang !== "javascript" || !["node", "sandbox"].includes(config.runtime))) {
+      throw new Error("config.runtime 仅用于 javascript，支持 node 或 sandbox");
+    }
+    if (lang === "rust" && config.flags?.some(flag => /^(?:--target|--profile|--target-dir|--artifact-dir|--out-dir)(?:=|$)/.test(flag))) {
+      throw new Error("Rust 暂不支持自定义 target、profile 或输出目录");
+    }
+    const source = sourceFromParams(params);
+    if (lang === "javascript" && config.runtime === "sandbox") {
+      if (args.length > 0 || (config.flags !== undefined && config.flags.length > 0)) {
+        throw new Error("sandbox 不支持 config.flags 或 config.args；需要这些选项时使用 node");
+      }
+      return source.kind === "code" ? run_javascript_es5({ script: source.code })
+        : run_javascript_file({ file_path: source.path });
+    }
+    const flags = config.flags;
+    switch (lang) {
+      case "javascript": return source.kind === "code"
+        ? run_javascript_node({ script: source.code, flags, args })
+        : run_javascript_node_file({ file_path: source.path, flags, args });
+      case "python": return source.kind === "code"
+        ? run_python({ script: source.code, flags, args })
+        : run_python_file({ file_path: source.path, flags, args });
+      case "ruby": return source.kind === "code"
+        ? run_ruby({ script: source.code, flags, args })
+        : run_ruby_file({ file_path: source.path, flags, args });
+      case "go": return source.kind === "code"
+        ? run_go({ script: source.code, flags, args })
+        : run_go_file({ file_path: source.path, flags, args });
+      case "rust": return source.kind === "code"
+        ? run_rust({ script: source.code, flags, args })
+        : run_rust_file({ file_path: source.path, flags, args });
+      case "c": return source.kind === "code"
+        ? run_c({ script: source.code, flags, args })
+        : run_c_file({ file_path: source.path, flags, args });
+      case "cpp": return source.kind === "code"
+        ? run_cpp({ script: source.code, flags, args })
+        : run_cpp_file({ file_path: source.path, flags, args });
+    }
+  }
+
+  function sourceFromParams(params: RunParams): CodeSource {
+    if (params.code !== undefined) {
+      if (typeof params.code !== "string" || params.code.trim().length === 0 || params.code.includes("\0")) {
+        throw new Error("code 必须是非空且无 NUL 字符的字符串");
+      }
+      return { kind: "code", code: params.code };
+    }
+    if (typeof params.file_path !== "string" || params.file_path.trim().length === 0 || params.file_path.includes("\0")) {
+      throw new Error("file_path 必须是非空且无 NUL 字符的字符串");
+    }
+    return { kind: "file", path: params.file_path };
+  }
+
 
   const CARGO_MIRROR_ENV = 'export CARGO_REGISTRIES_CRATES_IO_REPLACE_WITH="ustc" && export CARGO_REGISTRIES_USTC_INDEX="https://mirrors.ustc.edu.cn/crates.io-index"';
   const CODE_RUNNER_HIDDEN_EXECUTOR_KEY = "code_runner_hidden_executor";
@@ -687,38 +903,40 @@ const codeRunner = (function () {
     return executeJavaScript(fileResult.content);
   }
 
-  async function run_javascript_node(params: { script: string; node_flags?: string }) {
+  async function run_javascript_node(params: { script: string; node_flags?: string; args?: string[]; flags?: string[] }) {
     const script = params.script;
     if (!script || script.trim() === "") throw new Error("请提供要执行的 JavaScript 脚本内容");
     const { workspaceDir } = await ensurePersistentNodeWorkspace();
-    const nodeFlags = params.node_flags || "";
+    const scriptArgs = quoteArguments(params.args ?? []);
+    const nodeFlags = commandFlags(params.flags, params.node_flags, "");
     // 临时目录位于持久 Node 工作区内，包解析仍能找到上级 node_modules。
     return withTemporaryDirectory(async directory => {
       const filePath = `${directory}/main.js`;
       await writeScript(filePath, script);
-      const result = await executeTerminalCommand(`cd "${workspaceDir}" && NODE_PATH="${workspaceDir}/node_modules" node ${nodeFlags} '${escapeForShell(filePath)}'`.trim());
+      const result = await executeTerminalCommand(`cd "${workspaceDir}" && NODE_PATH="${workspaceDir}/node_modules" node ${nodeFlags} '${escapeForShell(filePath)}' ${scriptArgs}`.trim());
       requireCommandSuccess(result, "JavaScript (Node.js) 脚本执行失败");
       return result.output.trim();
     }, workspaceDir);
   }
 
-  async function run_javascript_node_file(params: { file_path: string; node_flags?: string }) {
+  async function run_javascript_node_file(params: { file_path: string; node_flags?: string; args?: string[]; flags?: string[] }) {
     const filePath = params.file_path;
     if (!filePath || filePath.trim() === "") throw new Error("请提供要执行的 JavaScript 文件路径");
     await requireExistingFile(filePath, "JavaScript");
     const { workspaceDir } = await ensurePersistentNodeWorkspace();
-    const nodeFlags = params.node_flags || "";
-    const result = await executeTerminalCommand(`cd "${workspaceDir}" && NODE_PATH="${workspaceDir}/node_modules" node ${nodeFlags} '${escapeForShell(filePath)}'`.trim());
+    const scriptArgs = quoteArguments(params.args ?? []);
+    const nodeFlags = commandFlags(params.flags, params.node_flags, "");
+    const result = await executeTerminalCommand(`cd "${workspaceDir}" && NODE_PATH="${workspaceDir}/node_modules" node ${nodeFlags} '${escapeForShell(filePath)}' ${scriptArgs}`.trim());
     requireCommandSuccess(result, "JavaScript (Node.js) 文件执行失败");
     return result.output.trim();
   }
 
-  async function run_python(params: { script: string; python_flags?: string; script_args?: string }) {
+  async function run_python(params: { script: string; python_flags?: string; script_args?: string; args?: string[]; flags?: string[] }) {
     const script = params.script;
     if (!script || script.trim() === "") throw new Error("请提供要执行的 Python 脚本内容");
     const { pythonBin } = await ensurePersistentVenv();
-    const pythonFlags = params.python_flags || "";
-    const scriptArgs = buildPipeSeparatedShellArgs(params.script_args);
+    const pythonFlags = commandFlags(params.flags, params.python_flags, "");
+    const scriptArgs = params.args === undefined ? buildPipeSeparatedShellArgs(params.script_args) : quoteArguments(params.args);
     return withTemporaryDirectory(async directory => {
       const filePath = `${directory}/main.py`;
       await writeScript(filePath, script);
@@ -728,80 +946,87 @@ const codeRunner = (function () {
     });
   }
 
-  async function run_python_file(params: { file_path: string; python_flags?: string; script_args?: string }) {
+  async function run_python_file(params: { file_path: string; python_flags?: string; script_args?: string; args?: string[]; flags?: string[] }) {
     const filePath = params.file_path;
     if (!filePath || filePath.trim() === "") throw new Error("请提供要执行的 Python 文件路径");
     await requireExistingFile(filePath, "Python");
     const { pythonBin } = await ensurePersistentVenv();
-    const pythonFlags = params.python_flags || "";
-    const scriptArgs = buildPipeSeparatedShellArgs(params.script_args);
+    const pythonFlags = commandFlags(params.flags, params.python_flags, "");
+    const scriptArgs = params.args === undefined ? buildPipeSeparatedShellArgs(params.script_args) : quoteArguments(params.args);
     const result = await executeTerminalCommand(`${pythonBin} ${pythonFlags} '${escapeForShell(filePath)}' ${scriptArgs}`.trim());
     requireCommandSuccess(result, "Python 文件执行失败");
     return result.output.trim();
   }
 
-  async function run_ruby(params: { script: string; ruby_flags?: string }) {
+  async function run_ruby(params: { script: string; ruby_flags?: string; args?: string[]; flags?: string[] }) {
     const script = params.script;
     if (!script || script.trim() === "") throw new Error("请提供要执行的 Ruby 脚本内容");
-    const rubyFlags = params.ruby_flags || "";
+    const scriptArgs = quoteArguments(params.args ?? []);
+    const rubyFlags = commandFlags(params.flags, params.ruby_flags, "");
     return withTemporaryDirectory(async directory => {
       const filePath = `${directory}/main.rb`;
       await writeScript(filePath, script);
-      const result = await executeTerminalCommand(`ruby ${rubyFlags} '${escapeForShell(filePath)}'`);
+      const result = await executeTerminalCommand(`ruby ${rubyFlags} '${escapeForShell(filePath)}' ${scriptArgs}`);
       requireCommandSuccess(result, "Ruby 脚本执行失败");
       return result.output.trim();
     });
   }
 
-  async function run_ruby_file(params: { file_path: string; ruby_flags?: string }) {
+  async function run_ruby_file(params: { file_path: string; ruby_flags?: string; args?: string[]; flags?: string[] }) {
     const filePath = params.file_path;
     if (!filePath || filePath.trim() === "") throw new Error("请提供要执行的 Ruby 文件路径");
     await requireExistingFile(filePath, "Ruby");
-    const rubyFlags = params.ruby_flags || "";
-    const result = await executeTerminalCommand(`ruby ${rubyFlags} '${escapeForShell(filePath)}'`);
+    const scriptArgs = quoteArguments(params.args ?? []);
+    const rubyFlags = commandFlags(params.flags, params.ruby_flags, "");
+    const result = await executeTerminalCommand(`ruby ${rubyFlags} '${escapeForShell(filePath)}' ${scriptArgs}`);
     requireCommandSuccess(result, "Ruby 文件执行失败");
     return result.output.trim();
   }
 
-  async function run_go(params: { script: string; build_flags?: string }) {
+  async function run_go(params: { script: string; build_flags?: string; args?: string[]; flags?: string[] }) {
     const script = params.script;
     if (!script || script.trim() === "") throw new Error("请提供要执行的 Go 代码内容");
-    const buildFlags = params.build_flags || "";
+    const scriptArgs = quoteArguments(params.args ?? []);
+    const buildFlags = commandFlags(params.flags, params.build_flags, "");
     return withTemporaryDirectory(async directory => {
       const filePath = `${directory}/main.go`;
       const executable = `${directory}/main`;
       await writeScript(filePath, script);
       const compiled = await executeTerminalCommand(`cd '${escapeForShell(directory)}' && go build ${buildFlags} -o main main.go`);
       requireCommandSuccess(compiled, "Go 代码编译失败");
-      const result = await executeTerminalCommand(`'${escapeForShell(executable)}'`);
+      const result = await executeTerminalCommand(`'${escapeForShell(executable)}' ${scriptArgs}`);
       requireCommandSuccess(result, "Go 代码执行失败");
       return result.output.trim();
     });
   }
 
-  async function run_go_file(params: { file_path: string; build_flags?: string }) {
+  async function run_go_file(params: { file_path: string; build_flags?: string; args?: string[]; flags?: string[] }) {
     const filePath = params.file_path;
     if (!filePath || filePath.trim() === "") throw new Error("请提供要执行的 Go 文件路径");
     await requireExistingFile(filePath, "Go");
-    const buildFlags = params.build_flags || "";
+    const scriptArgs = quoteArguments(params.args ?? []);
+    const buildFlags = commandFlags(params.flags, params.build_flags, "");
     return withTemporaryDirectory(async directory => {
       const executable = `${directory}/main`;
       const compiled = await executeTerminalCommand(`go build ${buildFlags} -o '${escapeForShell(executable)}' '${escapeForShell(filePath)}'`);
       requireCommandSuccess(compiled, "Go 文件编译失败");
-      const result = await executeTerminalCommand(`'${escapeForShell(executable)}'`);
+      const result = await executeTerminalCommand(`'${escapeForShell(executable)}' ${scriptArgs}`);
       requireCommandSuccess(result, "Go 文件执行失败");
       return result.output.trim();
     });
   }
 
-  async function run_rust(params: { script: string; cargo_flags?: string }) {
+  async function run_rust(params: { script: string; cargo_flags?: string; args?: string[]; flags?: string[] }) {
     const script = params.script;
     if (!script || script.trim() === "") throw new Error("请提供要执行的 Rust 代码内容");
 
     const rustConfig = await ensureRustConfigured();
     if (!rustConfig.success) throw new Error(rustConfig.message);
-    const cargoFlags = params.cargo_flags || "--release";
-    const buildMode = cargoFlags.includes("--release") ? "release" : "debug";
+    const scriptArgs = quoteArguments(params.args ?? []);
+    const cargoFlags = commandFlags(params.flags, params.cargo_flags, "--release");
+    const release = params.flags === undefined ? cargoFlags.includes("--release")
+      : params.flags.includes("--release") || params.flags.includes("-r");
+    const buildMode = release ? "release" : "debug";
     return withTemporaryDirectory(async directory => {
       const created = await executeTerminalCommand(`mkdir -p '${escapeForShell(directory)}/src'`, CODE_RUNNER_PREFLIGHT_TIMEOUT_MS);
       requireCommandSuccess(created, "创建 Rust 源码目录失败");
@@ -811,21 +1036,24 @@ const codeRunner = (function () {
       const compiled = await executeTerminalCommand(`cd '${escapeForShell(directory)}' && ${CARGO_MIRROR_ENV} && cargo build ${cargoFlags}`);
       requireCommandSuccess(compiled, "Rust 代码编译失败");
       const executable = `${directory}/target/${buildMode}/temp_rust_script`;
-      const result = await executeTerminalCommand(`'${escapeForShell(executable)}'`, 30000);
+      const result = await executeTerminalCommand(`'${escapeForShell(executable)}' ${scriptArgs}`, 30000);
       requireCommandSuccess(result, "Rust 代码执行失败");
       return result.output.trim();
     });
   }
 
-  async function run_rust_file(params: { file_path: string; cargo_flags?: string }) {
+  async function run_rust_file(params: { file_path: string; cargo_flags?: string; args?: string[]; flags?: string[] }) {
     const filePath = params.file_path;
     if (!filePath || filePath.trim() === "") throw new Error("请提供要执行的 Rust 文件路径");
     await requireExistingFile(filePath, "Rust");
 
     const rustConfig = await ensureRustConfigured();
     if (!rustConfig.success) throw new Error(rustConfig.message);
-    const cargoFlags = params.cargo_flags || "--release";
-    const buildMode = cargoFlags.includes("--release") ? "release" : "debug";
+    const scriptArgs = quoteArguments(params.args ?? []);
+    const cargoFlags = commandFlags(params.flags, params.cargo_flags, "--release");
+    const release = params.flags === undefined ? cargoFlags.includes("--release")
+      : params.flags.includes("--release") || params.flags.includes("-r");
+    const buildMode = release ? "release" : "debug";
     return withTemporaryDirectory(async directory => {
       const created = await executeTerminalCommand(`mkdir -p '${escapeForShell(directory)}/src'`, CODE_RUNNER_PREFLIGHT_TIMEOUT_MS);
       requireCommandSuccess(created, "创建 Rust 源码目录失败");
@@ -836,69 +1064,73 @@ const codeRunner = (function () {
       const compiled = await executeTerminalCommand(`cd '${escapeForShell(directory)}' && ${CARGO_MIRROR_ENV} && cargo build ${cargoFlags}`);
       requireCommandSuccess(compiled, "Rust 代码编译失败");
       const executable = `${directory}/target/${buildMode}/temp_rust_script`;
-      const result = await executeTerminalCommand(`'${escapeForShell(executable)}'`, 30000);
+      const result = await executeTerminalCommand(`'${escapeForShell(executable)}' ${scriptArgs}`, 30000);
       requireCommandSuccess(result, "Rust 代码执行失败");
       return result.output.trim();
     });
   }
 
-  async function run_c(params: { script: string; compile_flags?: string }) {
+  async function run_c(params: { script: string; compile_flags?: string; args?: string[]; flags?: string[] }) {
     const script = params.script;
     if (!script || script.trim() === "") throw new Error("请提供要执行的 C 代码内容");
-    const compileFlags = params.compile_flags || "-O3 -march=native -fopenmp";
+    const scriptArgs = quoteArguments(params.args ?? []);
+    const compileFlags = commandFlags(params.flags, params.compile_flags, "-O3 -march=native -fopenmp");
     return withTemporaryDirectory(async directory => {
       const filePath = `${directory}/main.c`;
       const executable = `${directory}/main`;
       await writeScript(filePath, script);
       const compiled = await executeTerminalCommand(`gcc ${compileFlags} '${escapeForShell(filePath)}' -o '${escapeForShell(executable)}'`);
       requireCommandSuccess(compiled, "C 代码编译失败");
-      const result = await executeTerminalCommand(`'${escapeForShell(executable)}'`);
+      const result = await executeTerminalCommand(`'${escapeForShell(executable)}' ${scriptArgs}`);
       requireCommandSuccess(result, "C 代码执行失败");
       return result.output.trim();
     });
   }
 
-  async function run_c_file(params: { file_path: string; compile_flags?: string }) {
+  async function run_c_file(params: { file_path: string; compile_flags?: string; args?: string[]; flags?: string[] }) {
     const filePath = params.file_path;
     if (!filePath || filePath.trim() === "") throw new Error("请提供要执行的 C 文件路径");
     await requireExistingFile(filePath, "C");
-    const compileFlags = params.compile_flags || "-O3 -march=native -fopenmp";
+    const scriptArgs = quoteArguments(params.args ?? []);
+    const compileFlags = commandFlags(params.flags, params.compile_flags, "-O3 -march=native -fopenmp");
     return withTemporaryDirectory(async directory => {
       const executable = `${directory}/main`;
       const compiled = await executeTerminalCommand(`gcc ${compileFlags} '${escapeForShell(filePath)}' -o '${escapeForShell(executable)}'`);
       requireCommandSuccess(compiled, "C 文件编译失败");
-      const result = await executeTerminalCommand(`'${escapeForShell(executable)}'`);
+      const result = await executeTerminalCommand(`'${escapeForShell(executable)}' ${scriptArgs}`);
       requireCommandSuccess(result, "C 文件执行失败");
       return result.output.trim();
     });
   }
 
-  async function run_cpp(params: { script: string; compile_flags?: string }) {
+  async function run_cpp(params: { script: string; compile_flags?: string; args?: string[]; flags?: string[] }) {
     const script = params.script;
     if (!script || script.trim() === "") throw new Error("请提供要执行的 C++ 代码内容");
-    const compileFlags = params.compile_flags || "-O3 -march=native -fopenmp";
+    const scriptArgs = quoteArguments(params.args ?? []);
+    const compileFlags = commandFlags(params.flags, params.compile_flags, "-O3 -march=native -fopenmp");
     return withTemporaryDirectory(async directory => {
       const filePath = `${directory}/main.cpp`;
       const executable = `${directory}/main`;
       await writeScript(filePath, script);
       const compiled = await executeTerminalCommand(`g++ ${compileFlags} '${escapeForShell(filePath)}' -o '${escapeForShell(executable)}'`);
       requireCommandSuccess(compiled, "C++ 代码编译失败");
-      const result = await executeTerminalCommand(`'${escapeForShell(executable)}'`);
+      const result = await executeTerminalCommand(`'${escapeForShell(executable)}' ${scriptArgs}`);
       requireCommandSuccess(result, "C++ 代码执行失败");
       return result.output.trim();
     });
   }
 
-  async function run_cpp_file(params: { file_path: string; compile_flags?: string }) {
+  async function run_cpp_file(params: { file_path: string; compile_flags?: string; args?: string[]; flags?: string[] }) {
     const filePath = params.file_path;
     if (!filePath || filePath.trim() === "") throw new Error("请提供要执行的 C++ 文件路径");
     await requireExistingFile(filePath, "C++");
-    const compileFlags = params.compile_flags || "-O3 -march=native -fopenmp";
+    const scriptArgs = quoteArguments(params.args ?? []);
+    const compileFlags = commandFlags(params.flags, params.compile_flags, "-O3 -march=native -fopenmp");
     return withTemporaryDirectory(async directory => {
       const executable = `${directory}/main`;
       const compiled = await executeTerminalCommand(`g++ ${compileFlags} '${escapeForShell(filePath)}' -o '${escapeForShell(executable)}'`);
       requireCommandSuccess(compiled, "C++ 文件编译失败");
-      const result = await executeTerminalCommand(`'${escapeForShell(executable)}'`);
+      const result = await executeTerminalCommand(`'${escapeForShell(executable)}' ${scriptArgs}`);
       requireCommandSuccess(result, "C++ 文件执行失败");
       return result.output.trim();
     });
@@ -925,6 +1157,7 @@ const codeRunner = (function () {
   }
 
   return {
+    run,
     main,
     run_javascript_es5,
     run_javascript_file,
@@ -948,7 +1181,8 @@ const codeRunner = (function () {
   };
 })();
 
-// 逐个导出
+// 新请求使用统一入口；旧导出与包元数据共同保留兼容。
+exports.run = codeRunner.wrap(codeRunner.run);
 exports.main = codeRunner.wrap(codeRunner.main);
 exports.run_javascript_es5 = codeRunner.wrap(codeRunner.run_javascript_es5);
 exports.run_javascript_file = codeRunner.wrap(codeRunner.run_javascript_file);
