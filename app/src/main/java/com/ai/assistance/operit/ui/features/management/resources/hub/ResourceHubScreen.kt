@@ -60,6 +60,14 @@ import okhttp3.Request
 import java.io.File
 import java.util.concurrent.TimeUnit
 
+/**
+ * 内置 Alpine 的实例 id，与 `AlpineRuntime.PROFILE_ID` 一致。
+ *
+ * terminal 模块的 `AlpineRuntime` 未把该常量暴露给 UI 层使用场景，
+ * 这里显式声明一次；若将来 id 变更，两处同步修改。
+ */
+private const val ALPINE_PROFILE_ID = "alpine"
+
 internal fun categoryTitle(category: String): Int = when (category) {
     "stt" -> R.string.resource_catalog_speech
     "tts" -> R.string.hub_category_tts
@@ -365,7 +373,8 @@ private fun TerminalInstancesCard(
     val downloadable = remember { TerminalDistributions.availableOnCurrentDevice() }
     // 「在注册表里」≠「已安装」：reconcile() 会把磁盘上已知的候选 rootfs
     // 全部补进 profiles（含未解包的），所以必须看 profile.installed 字段。
-    val installedCount = settings.profiles.count { it.installed }
+    // 内置 Alpine 未解包也可立即切换，计入「可切换」。
+    val readyCount = settings.profiles.count { it.installed || it.id == ALPINE_PROFILE_ID }
     val pending = downloadable.filter { distribution ->
         settings.profiles.none { it.id == distribution.rootfsDirectoryName && it.installed }
     }
@@ -383,7 +392,7 @@ private fun TerminalInstancesCard(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("终端实例", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "已安装 $installedCount 个 · 可再下载 ${pending.size} 个；点击切换默认",
+                        "可切换 $readyCount 个 · 可再下载 ${pending.size} 个；点击切换默认",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -396,10 +405,14 @@ private fun TerminalInstancesCard(
                     Text(error, Modifier.fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodySmall)
                 }
             }
-            // 已安装：可点切换。
-            // 只看 installed=true —— profiles 里同时含「候选但未解包」的条目，
-            // 那些要到下面的下载区，不能在这里重复出现。
-            settings.profiles.filter { it.installed }.forEach { profile ->
+            // 可切换区。包含两类：
+            //   1) 已安装的（installed=true）
+            //   2) 内置的 Alpine —— 它随 APK 打包，未解包时也必须能选为默认。
+            //      否则全新安装的用户在列表里根本看不到它：既过不了 installed
+            //      过滤，也不在 pending（那份清单来自可下载发行版，不含内置环境）。
+            settings.profiles
+                .filter { it.installed || it.id == ALPINE_PROFILE_ID }
+                .forEach { profile ->
                 TerminalInstanceRow(
                     profile = profile,
                     isDefault = profile.id == settings.defaultProfileId,
@@ -491,7 +504,12 @@ private fun TerminalInstanceRow(profile: TerminalProfile, isDefault: Boolean, on
             )
             val detail = buildString {
                 append(profile.distributionId ?: "custom")
-                append(if (profile.installed) " · 已安装" else " · 未安装")
+                when {
+                    profile.installed -> append(" · 已安装")
+                    // 内置环境：rootfs 随 APK 打包，首次进终端时由 AlpineRuntime 解包。
+                    profile.id == ALPINE_PROFILE_ID -> append(" · 内置 · 首次使用自动解包")
+                    else -> append(" · 未安装")
+                }
                 if (isDefault) append(" · 默认")
             }
             Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
