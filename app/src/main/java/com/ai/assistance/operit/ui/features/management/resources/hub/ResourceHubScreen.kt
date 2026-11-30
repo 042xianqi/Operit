@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,9 +24,11 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -40,6 +43,12 @@ import com.ai.assistance.operit.ui.features.management.settings.components.speec
 import com.ai.assistance.operit.ui.features.management.settings.components.speech.workbench.SpeechChoice
 import com.ai.assistance.operit.ui.features.management.settings.components.speech.workbench.SpeechChoicePanel
 import com.ai.assistance.operit.ui.features.management.settings.components.speech.workbench.SpeechWorkbenchSheet
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import com.ai.assistance.operit.terminal.data.TerminalProfile
+import com.ai.assistance.operit.terminal.data.TerminalProfileSettings
+import com.ai.assistance.operit.terminal.utils.TerminalProfileStore
 
 internal fun categoryTitle(category: String): Int = when (category) {
     "stt" -> R.string.resource_catalog_speech
@@ -80,6 +89,16 @@ internal fun ResourceHubScreen(model: ResourceHubViewModel, requested: String?, 
     var confirmEnvironment by rememberSaveable { mutableStateOf(false) }
     var confirmTemplates by remember { mutableStateOf(false) }
     var download by remember { mutableStateOf<HubEntry?>(null) }
+    // 终端实例注册表。放在这里而不是 ViewModel，是因为它只服务这张卡片：
+    // 切换默认实例要立刻落盘（TerminalProfileStore.save 是原子写），
+    // 不需要跨页面共享状态。
+    val terminalStore = remember(context) { TerminalProfileStore(context) }
+    var terminalSettings by remember {
+        mutableStateOf(
+            terminalStore.load() ?: terminalStore.defaultSettings(context.filesDir)
+        )
+    }
+    var terminelExpanded by rememberSaveable { mutableStateOf(true) }
     val busy = state.active != null || state.checking || maintenance
     val input = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -133,6 +152,19 @@ internal fun ResourceHubScreen(model: ResourceHubViewModel, requested: String?, 
                         }
                     }
                 }
+            }
+            item {
+                TerminalInstancesCard(
+                    settings = terminalSettings,
+                    expanded = terminelExpanded,
+                    onToggle = { terminelExpanded = !terminelExpanded },
+                    onSelect = { id ->
+                        terminalSettings.withDefault(id)?.let { updated ->
+                            terminalSettings = updated
+                            runCatching { terminalStore.save(updated) }
+                        }
+                    },
+                )
             }
             item {
                 SecondaryTabRow(selectedTabIndex = tab, modifier = Modifier.fillMaxWidth(), contentColor = TabRowDefaults.primaryContentColor) {
@@ -237,6 +269,95 @@ internal fun ResourceHubScreen(model: ResourceHubViewModel, requested: String?, 
     if (confirmTemplates) AlertDialog(onDismissRequest = { confirmTemplates = false }, title = { Text(stringResource(R.string.hub_prepare_all)) },
         text = { Text(stringResource(R.string.hub_prepare_all_hint)) }, confirmButton = { TextButton(onClick = { confirmTemplates = false; model.downloadTemplates() }) { Text(stringResource(R.string.offline_resources_download)) } },
         dismissButton = { TextButton(onClick = { confirmTemplates = false }) { Text(stringResource(R.string.cancel)) } })
+}
+
+/**
+ * 「终端实例」卡片。
+ *
+ * 「离线资源」页的标题就是「运行环境」，终端默认环境属于同一类概念，
+ * 因此放在这里而不是另开页面。数据直接来自 terminal 模块的
+ * [TerminalProfileStore]：Alpine 是随 APK 内置的（`AlpineRuntime`），
+ * 其余发行版由 `TerminalDistributions` 描述。
+ */
+@Composable
+private fun TerminalInstancesCard(
+    settings: TerminalProfileSettings,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    OutlinedCard(shape = RoundedCornerShape(20.dp), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { onToggle() },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(Icons.Default.Terminal, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("终端实例", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "点击切换默认环境；共 ${settings.profiles.size} 个实例",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+            }
+            if (!expanded) return@Column
+            if (settings.profiles.isEmpty()) {
+                Text(
+                    "暂无终端实例。安装环境后会自动出现在这里。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                return@Column
+            }
+            settings.profiles.forEach { profile ->
+                TerminalInstanceRow(
+                    profile = profile,
+                    isDefault = profile.id == settings.defaultProfileId,
+                    onClick = { onSelect(profile.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TerminalInstanceRow(profile: TerminalProfile, isDefault: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .padding(vertical = 10.dp, horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = if (isDefault) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+            contentDescription = null,
+            tint = if (isDefault) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                profile.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (isDefault) FontWeight.SemiBold else FontWeight.Normal,
+            )
+            val detail = buildString {
+                append(profile.distributionId ?: "custom")
+                append(if (profile.installed) " · 已安装" else " · 未安装")
+                if (isDefault) append(" · 默认")
+            }
+            Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (isDefault) {
+            Text("默认", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        }
+    }
 }
 
 @Composable
