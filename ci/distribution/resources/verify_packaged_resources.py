@@ -41,13 +41,20 @@ def main() -> None:
                                           for item in sorted(package.infolist(), key=lambda item: item.compress_size, reverse=True)[:20]]}
             (report_dir / (apk.parent.name + "-" + apk.name + ".json")).write_text(
                 json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+            # assets/packages/ 不再列为 forbidden：本仓库主动把内置插件打进 APK，
+            # 由下面 bundleBuiltinPackages 断言保证「打进去就必须真的有内容」。
             forbidden = [
                 name for name in package.namelist()
-                if name.startswith(("assets/packages/", "assets/subpack/", "assets/models/sherpa-ncnn-", "assets/templates/", "assets/mlkit-google-ocr-models/"))
+                if name.startswith(("assets/subpack/", "assets/models/sherpa-ncnn-", "assets/templates/", "assets/mlkit-google-ocr-models/"))
                 or name == "assets/ubuntu-noble-aarch64-pd-v4.18.0.tar.xz"
             ]
             if forbidden:
                 raise ValueError(f"Large resources were bundled in {apk.name}: {forbidden}")
+            bundled_packages = [n for n in package.namelist() if n.startswith("assets/packages/") and n.count("/") == 2]
+            expected_bundled = os.environ.get("OPERIT_BUNDLE_BUILTIN_PACKAGES", "").strip().lower() in ("1", "true")
+            if expected_bundled and not bundled_packages:
+                raise ValueError("operit.bundleBuiltinPackages=true 但 APK 里没有 assets/packages/*.js|*.toolpkg")
+            print(f"内置插件条目数：{len(bundled_packages)}")
             if package.read("assets/offline-resources.properties") != manifest:
                 raise ValueError("Packaged resource catalog differs from source")
             for catalog_name in ["local-speech-models.json", "offline-packs.json", "builtin-extensions.json"]:

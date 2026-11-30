@@ -439,6 +439,10 @@ fun runResourceScript(scriptName: String, arguments: List<String> = emptyList())
 }
 
 val bundleProjectResources = providers.gradleProperty("operit.bundleProjectResources").map { it.toBooleanStrict() }.getOrElse(false)
+// 独立开关：只决定 assets/packages 是否随 APK 内置，不影响 OCR 模型与模板。
+// 与 bundleProjectResources 分开，是因为后者会连带打开内置 OCR 依赖（:915），
+// 那批 mlkit 模型会被 verify_packaged_resources.py 判为超大资源而构建失败。
+val bundleBuiltinPackages = providers.gradleProperty("operit.bundleBuiltinPackages").map { it.toBooleanStrict() }.getOrElse(false)
 val ocrArtifacts = listOf("text-recognition", "text-recognition-chinese", "text-recognition-japanese", "text-recognition-korean", "text-recognition-devanagari")
 val ocrModelAars = configurations.create("ocrModelAars") {
     isCanBeResolved = true
@@ -504,7 +508,8 @@ val syncMainAssets by tasks.registering(Sync::class) {
 
     from("src/main/assets") {
         exclude("models/**", "subpack/**")
-        if (!bundleProjectResources) exclude("templates/**", "packages/**")
+        if (!bundleProjectResources) exclude("templates/**")
+        if (!bundleBuiltinPackages) exclude("packages/**")
     }
     from(generatedSttModelAssetsDir)
     from(generatedTerminalCommandAssetsDir)
@@ -513,6 +518,7 @@ val syncMainAssets by tasks.registering(Sync::class) {
     from("config/offline-packs.json")
     from("config/builtin-extensions.json")
     inputs.property("bundleProjectResources", bundleProjectResources)
+    inputs.property("bundleBuiltinPackages", bundleBuiltinPackages)
     inputs.file(rootProject.file("ci/distribution/resources/prepare_hub.py"))
     inputs.file(rootProject.file("ci/distribution/resources/verify_hub_catalog.py"))
     inputs.file(rootProject.file("ci/distribution/resources/distribution_catalog.py"))
@@ -541,7 +547,7 @@ val syncMainAssets by tasks.registering(Sync::class) {
                 target.parentFile.mkdirs()
                 source.copyTo(target, overwrite = true)
             }
-        } else {
+        } else if (!bundleBuiltinPackages) {
             runResourceScript("prepare_hub.py", listOf("--slim-assets", generatedMainAssetsDir.get().asFile.path))
         }
     }

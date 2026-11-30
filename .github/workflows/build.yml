@@ -331,7 +331,7 @@ jobs:
           esac
           chmod +x ./gradlew
           ./gradlew "$gradle_task" --stacktrace --no-daemon \
-            -Poperit.bundleProjectResources=true
+            -Poperit.bundleBuiltinPackages=true
 
       # 正式发布前先通过同份源码的回归与仪器测试编译，避免紧急包绕过验证。
       - name: Verify release regressions
@@ -347,6 +347,8 @@ jobs:
 
       - name: Verify external resource packaging and report APK size
         if: github.event_name == 'push' || inputs.gradle_task != ':app:bundleRelease'
+        env:
+          OPERIT_BUNDLE_BUILTIN_PACKAGES: "true"
         run: python3 ci/distribution/resources/verify_packaged_resources.py
       - name: Upload prepared offline-resource bundle
         if: github.event_name == 'workflow_dispatch' && inputs.gradle_task == ':app:verifyCiPreviewRelease' && inputs.publish_release == false
