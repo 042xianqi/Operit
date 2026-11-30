@@ -1,8 +1,8 @@
-# 统一入口与兼容实现
+# 统一入口实现
 
 ## 调用方式
 
-统一工具是 `code_runner:run`。直接运行代码时不需要填写 action 或 config：
+统一运行工具是 `code_runner:run`。直接运行代码时不需要填写 action 或 config：
 
 ```json
 {"lang":"python","code":"print('hello')"}
@@ -28,16 +28,18 @@ Python 和 Node 的依赖安装继续使用独立工具 install_python_packages�
 
 ## 执行与错误
 
-各语言继续复用现有执行函数。终端命令经隐藏执行器进入子 Shell，使用独立临时源码和产物目录；Python 虚拟环境和 Node 工作区保持持久。包内 JavaScript 继续通过原脚本引擎执行，不切换到终端。
+各语言的执行函数作为插件私有实现保留。终端命令经隐藏执行器进入子 Shell，使用独立临时源码和产物目录；Python 虚拟环境和 Node 工作区保持持久。包内 JavaScript 继续通过原脚本引擎执行。
 
-未知语言、action、配置字段、非字符串参数数组及错误的来源组合在执行前报错。代码、路径、flags、args 不接受 NUL。新数组配置不拆分竖线，也不作为 Shell 语句拼接执行。旧入口的字符串选项和 Python script_args 语义保持兼容。
+未知语言、action、配置字段、非字符串参数数组及错误的来源组合在执行前报错。代码、路径、flags、args 不接受 NUL。数组配置不拆分竖线，也不作为 Shell 语句拼接执行。宿主实际注入的六个包运行字段仍允许传入，未知的 __operit_ 字段继续报错。
 
-## 兼容与提示词
+## 旧接口迁移
 
-旧 16 个运行名称仍留在 METADATA 和 exports 中，并继续注册。工具参数解析、运行时包可用性检查和权限设置使用完整 tools；模型激活说明、结构化包提示词和 CLI 发现目录使用 promptTools，从中排除 hidden_from_prompt 为 true 的兼容入口。隐藏不等同授权，也不把新 run 自动视为任何旧工具的授权。
+METADATA 和 exports 仅保留 run、install_node_packages、install_python_packages。旧的 16 个运行工具以及 main 自检入口已移除。工作流需要把逐语言调用改为 run，并通过 lang 指定语言、code 或 file_path 指定来源；不提供旧名适配。
 
-宿主标记位于现有 core/tools/ToolPackage.kt，相关过滤位于现有 packTool/runtime/PackageManager.kt 和 climode/CliToolModeSupport.kt。没有新增生产 Kotlin 类。旧宿主可以读取插件并调用新入口，但会忽略隐藏标记，仍列出兼容工具；完整的描述精简需要包含本次宿主支持的应用版本。已经写入旧会话上下文的工具说明不在本次改动中重写。
+旧 script 改为 code；node_flags、python_flags、ruby_flags、build_flags、cargo_flags、compile_flags 改为 config.flags 数组；Python script_args 改为 config.args 数组。数组的每一项是一个完整参数，空字符串与竖线本身不会再被丢弃或拆分。
 
-源码继续位于 plugins/examples/code_runner.ts，两份发布脚本仍位于 plugins/examples/code_runner.js、app/src/main/assets/packages/code_runner.js。Node 回归扩展既有 ci/test/code_runner.test.cjs；包模型的回归放在 core/tools/packTool/runtime，权限回归扩展既有权限目录测试。
+本次描述精简直接由插件工具清单实现。首版 PR 引入的 hidden_from_prompt、promptTools、宿主目录过滤与专用 Kotlin 回归已撤回，最终 PR 不修改宿主 Kotlin 源码或测试。
 
-实现与回归代码已完成 [DONE]；静态检查和远端工作流启动记录单独登记，测试通过状态与安装效果待验证。
+源码继续位于 plugins/examples/code_runner.ts，两份发布脚本仍位于 plugins/examples/code_runner.js、app/src/main/assets/packages/code_runner.js。Node 回归维护既有 ci/test/code_runner.test.cjs。
+
+实现、接口清理与回归迁移已完成 [DONE]；静态检查、测试运行结果和设备安装效果分别记录。

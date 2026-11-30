@@ -10,7 +10,6 @@ package com.ai.assistance.operit.core.tools
  import kotlinx.coroutines.flow.Flow
  import kotlinx.serialization.builtins.MapSerializer
  import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
@@ -338,10 +337,7 @@ data class ToolPackage(
     @Serializable(with = StringOrStringListSerializer::class)
     val author: List<String> = emptyList(),
     val version: String = ""
-) {
-    /** 兼容入口只从模型目录隐藏，仍使用完整 tools 注册、校验和授权。 */
-    val promptTools: List<PackageTool> get() = tools.filterNot { it.hiddenFromPrompt }
-}
+)
  
  @Serializable
  data class ToolPackageState(
@@ -361,9 +357,7 @@ data class ToolPackage(
      val description: LocalizedText,
      val parameters: List<PackageToolParameter>,
      val script: String, // JavaScript or compatible script that defines this tool's behavior (formerly operScript)
-     val advice: Boolean = false,
-     @SerialName("hidden_from_prompt")
-     val hiddenFromPrompt: Boolean = false
+     val advice: Boolean = false
  )
  
  /**
