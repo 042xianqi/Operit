@@ -330,7 +330,8 @@ jobs:
             *) echo "Unsupported workflow event: $EVENT_NAME" >&2; exit 2 ;;
           esac
           chmod +x ./gradlew
-          ./gradlew "$gradle_task" --stacktrace --no-daemon
+          ./gradlew "$gradle_task" --stacktrace --no-daemon \
+            -Poperit.bundleProjectResources=true
 
       # 正式发布前先通过同份源码的回归与仪器测试编译，避免紧急包绕过验证。
       - name: Verify release regressions
