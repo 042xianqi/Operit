@@ -31,4 +31,25 @@ class ToolExecutionManagerTest {
             }
         )
     }
+
+    @Test
+    fun extractToolInvocations_shouldIgnoreExamplesAndRetainOriginalOffsets() = runBlocking {
+        val call = "<tool_A1 name=\"read_file\"><param name=\"path\">a.txt</param></tool_A1>"
+        val examples = "行内示例：`$call`\n\n~~~xml\n$call\n~~~\n"
+        val response = examples + call
+
+        val invocations = ToolExecutionManager.extractToolInvocations(response)
+
+        assertEquals(1, invocations.size)
+        assertEquals("read_file", invocations.single().tool.name)
+        assertEquals(examples.length until response.length, invocations.single().responseLocation)
+        assertEquals(call, invocations.single().rawText)
+    }
+
+    @Test
+    fun extractToolInvocations_shouldKeepLegacyInvalidNameAsText() = runBlocking {
+        val response = "<tool name=\"...\"><param name=\"path\">a.txt</param></tool>"
+
+        assertEquals(0, ToolExecutionManager.extractToolInvocations(response).size)
+    }
 }

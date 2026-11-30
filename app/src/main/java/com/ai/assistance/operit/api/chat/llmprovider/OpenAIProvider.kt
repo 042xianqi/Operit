@@ -24,6 +24,7 @@ import com.ai.assistance.operit.core.tools.prompt.ToolPrompt
 import com.ai.assistance.operit.api.chat.transport.EndpointCompleter
 import com.ai.assistance.operit.util.logging.AppLogger
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
+import com.ai.assistance.operit.core.chat.protocol.ToolCallMarkup
 import com.ai.assistance.operit.core.chat.protocol.ThinkingMarkup
 import com.ai.assistance.operit.core.chat.context.ChatUtils
 import com.ai.assistance.operit.util.logging.HttpLogSanitizer
@@ -1793,14 +1794,14 @@ open class OpenAIProvider(
      * @return Pair<文本内容, tool_calls数组>
      */
     open fun parseXmlToolCalls(content: String): Pair<String, JSONArray?> {
-        val matches = ChatMarkupRegex.toolCallPattern.findAll(content)
+        val matches = ToolCallMarkup.findCalls(content)
 
         if (!matches.any()) {
             return Pair(content, null)
         }
 
         val toolCalls = JSONArray()
-        var textContent = content
+        val textContent = ToolCallMarkup.removeCalls(content, matches)
         var callIndex = 0
 
         matches.forEach { match ->
@@ -1831,9 +1832,6 @@ open class OpenAIProvider(
             })
 
             callIndex++
-
-            // 从文本内容中移除tool标签
-            textContent = textContent.replace(match.value, "")
         }
 
         return Pair(textContent.trim(), toolCalls)

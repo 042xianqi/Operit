@@ -59,6 +59,40 @@ class MessageSectionInlineCodeBoundaryTest {
     }
 
     @Test
+    fun quotedFencesKeepExamplesAsTextAndDoNotHideLaterTools() {
+        val tool = "<tool_R1 name=\"read_file\"></tool_R1>"
+        val result = "<tool_result_R1 name=\"read_file\"><content>正文</content></tool_result_R1>"
+        for (marker in listOf("```", "~~~")) for (quote in listOf(">", " >  >")) {
+            for (ending in listOf("\n", "\r\n", "\r")) {
+                val example = listOf("$quote ${marker}xml", "$quote $tool", "$quote $result", "$quote $marker")
+                    .joinToString(ending, postfix = ending)
+                val raw = example + tool + result + protocol()
+                val sections = MessageSectionCodec.parse(raw)
+                assertEquals(example, (sections.first() as MessageSection.Text).content)
+                assertEquals(tool, sections.filterIsInstance<MessageSection.ToolCall>().single().raw)
+                assertEquals(result, sections.filterIsInstance<MessageSection.ToolResult>().single().raw)
+                assertEquals(protocol(), sections.filterIsInstance<MessageSection.Protocol>().single().raw)
+                assertEquals(raw, MessageSectionCodec.render(sections))
+            }
+        }
+    }
+
+    @Test
+    fun leavingAnUnclosedQuotedFenceResumesNormalScanning() {
+        val tool = "<tool_R1 name=\"read_file\"></tool_R1>"
+        val result = "<tool_result_R1 name=\"read_file\"><content>正文</content></tool_result_R1>"
+        for (marker in listOf("```", "~~~")) {
+            val example = "> ${marker}xml\n> $tool\n> $result\n"
+            val raw = example + tool + result
+            val sections = MessageSectionCodec.parse(raw)
+            assertEquals(example, (sections.first() as MessageSection.Text).content)
+            assertEquals(tool, sections.filterIsInstance<MessageSection.ToolCall>().single().raw)
+            assertEquals(result, sections.filterIsInstance<MessageSection.ToolResult>().single().raw)
+            assertEquals(raw, MessageSectionCodec.render(sections))
+        }
+    }
+
+    @Test
     fun codeMarkersInsideAnActualToolResultDoNotAffectLaterSections() {
         val result = "<tool_result_R1 name=\"read_file\"><content>``\n```xml\n源码</content></tool_result_R1>"
         val raw = result + protocol() + "正常正文"

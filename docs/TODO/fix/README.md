@@ -10,6 +10,8 @@
 
 ## 计划索引
 
+- [工具标签示例导致旧会话持续返回 400](tool-history-invalid-names/index.md)
+
 - [只记录当前对话绑定的工作区](workspace-write-monitor-lock/index.md)
 - [Waifu 头像对齐回复正文](waifu-avatar-body-alignment/index.md)
 

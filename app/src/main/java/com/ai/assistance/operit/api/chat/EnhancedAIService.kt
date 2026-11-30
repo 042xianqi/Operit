@@ -17,6 +17,7 @@ import android.content.Intent
 import android.os.Build
 import com.ai.assistance.operit.util.logging.AppLogger
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
+import com.ai.assistance.operit.core.chat.protocol.ToolCallMarkup
 import com.ai.assistance.operit.core.chat.protocol.ConversationMarkupManager
 import com.ai.assistance.operit.core.chat.protocol.MessageSectionCodec
 import com.ai.assistance.operit.data.model.MessageSection
@@ -1565,7 +1566,7 @@ class EnhancedAIService private constructor(context: Context) {
     }
 
     /**
-     * 使用流处理技术增强工具调用检测能力 这个方法通过流式XML解析来辅助识别工具调用，比单纯依赖正则表达式更可靠
+     * 按完整正文的结构识别工具块，保留代码示例，只标准化实际工具片段
      * @param content 需要检测工具调用的内容
      * @return 经过增强检测的内容，可能会修复格式问题
      */
@@ -1578,65 +1579,13 @@ class EnhancedAIService private constructor(context: Context) {
                 return content
             }
 
-            // 创建字符流以应用流处理，使用 stream() 替代 asCharStream()
-            val charStream = content.stream()
-
-            // 使用XML插件来拆分流
-            val plugins = listOf(StreamXmlPlugin())
-
-            // 保存增强后的内容
-            val enhancedContent = StringBuilder()
-
-            // 追踪是否发现了工具标签
-            var foundToolTag = false
-
-            // 处理拆分的结果
-            charStream.splitBy(plugins).collect { group ->
-                when (val tag = group.tag) {
-                    // 匹配到XML标签
-                    is StreamXmlPlugin -> {
-                        val xmlContent = StringBuilder()
-                        group.stream.collect { char -> xmlContent.append(char) }
-
-                        val xml = xmlContent.toString()
-                        // 检查是否是工具标签
-                        val tagName = ChatMarkupRegex.extractOpeningTagName(xml)
-                        if (ChatMarkupRegex.isToolTagName(tagName) && tagName != null && isToolXmlBlock(xml, tagName)) {
-                            foundToolTag = true
-                            // 格式标准化，使其符合工具调用的正则表达式预期格式
-                            val normalizedXml = normalizeToolXml(xml)
-                            enhancedContent.append(normalizedXml)
-                            AppLogger.d(TAG, "工具调用XML被增强流处理检测到并标准化")
-                        } else {
-                            // 保留其他XML标签
-                            enhancedContent.append(xml)
-                        }
-                    }
-                    // 纯文本内容
-                    null -> {
-                        val textContent = StringBuilder()
-                        group.stream.collect { char -> textContent.append(char) }
-                        enhancedContent.append(textContent.toString())
-                    }
-                    // 添加必要的else分支
-                    else -> {
-                        val textContent = StringBuilder()
-                        group.stream.collect { char -> textContent.append(char) }
-                        enhancedContent.append(textContent.toString())
-                        AppLogger.w(TAG, "未知标签类型: ${tag::class.java.simpleName}")
-                    }
-                }
-            }
-
-            // 如果找到了工具标签，返回增强的内容；否则返回原始内容
-            return if (foundToolTag) {
-                AppLogger.d(TAG, "增强的XML工具检测完成")
-                enhancedContent.toString()
-            } else {
-                content
+            // 先在完整正文中辨认示例与真实结构，标准化不能改写代码围栏里的源码。
+            return MessageSectionCodec.parse(content).joinToString("") { section ->
+                val raw = MessageSectionCodec.render(listOf(section))
+                if (section is MessageSection.ToolCall) normalizeToolXml(raw) else raw
             }
         } catch (e: Exception) {
-            // 如果流处理失败，返回原始内容并记录错误
+            // 标准化异常沿用原有错误记录，保留消息原文
             AppLogger.e(TAG, "增强工具检测失败: ${e.message}", e)
             return content
         }
@@ -1665,14 +1614,6 @@ class EnhancedAIService private constructor(context: Context) {
         return result
     }
 
-    private fun isToolXmlBlock(xml: String, tagName: String): Boolean {
-        val trimmed = xml.trim()
-        if (trimmed.endsWith("/>")) {
-            return true
-        }
-        return trimmed.contains("</$tagName>")
-    }
-
     private data class TruncatedToolRoundRecovery(
         val repairedContent: String,
         val appendedSuffix: String,
@@ -1684,32 +1625,13 @@ class EnhancedAIService private constructor(context: Context) {
             return null
         }
 
-        val completeToolBlocks = ChatMarkupRegex.toolCallPattern.findAll(content).toList()
-        val openToolPattern =
-            Regex(
-                "<(${ChatMarkupRegex.TOOL_TAG_NAME_REGEX_SOURCE})\\b[^>]*",
-                setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
-            )
-
-        val candidate = openToolPattern.findAll(content).lastOrNull { match ->
-            completeToolBlocks.none { block ->
-                match.range.first >= block.range.first && match.range.last <= block.range.last
-            }
-        } ?: return null
-
-        val fragment = content.substring(candidate.range.first)
-        if (!Regex("\\bname\\s*=\\s*\"", RegexOption.IGNORE_CASE).containsMatchIn(fragment)) {
-            return null
-        }
-
+        // 与执行和历史回放共用正文边界，不能给代码中的示例补出真实工具块。
+        val candidateStart = ToolCallMarkup.findIncompleteCallStart(content) ?: return null
+        val fragment = content.substring(candidateStart)
         val tagName =
-            (ChatMarkupRegex.extractOpeningTagName(fragment) ?: candidate.groupValues.getOrNull(1))
+            ChatMarkupRegex.extractOpeningTagName(fragment)
                 ?.takeIf { ChatMarkupRegex.isToolTagName(it) }
                 ?: ChatMarkupRegex.generateRandomToolTagName()
-
-        if (Regex("</${Regex.escape(tagName)}\\s*>", RegexOption.IGNORE_CASE).containsMatchIn(fragment)) {
-            return null
-        }
 
         val appendedSuffix = buildTruncatedToolRepairSuffix(fragment, tagName)
         if (appendedSuffix.isEmpty()) {
@@ -1718,7 +1640,7 @@ class EnhancedAIService private constructor(context: Context) {
         val repairedContent = content + appendedSuffix
         val invalidatedToolNames =
             buildList {
-                ChatMarkupRegex.toolCallPattern.findAll(content)
+                ToolCallMarkup.findCalls(content)
                     .mapNotNull { match ->
                         match.groupValues.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() }
                     }
