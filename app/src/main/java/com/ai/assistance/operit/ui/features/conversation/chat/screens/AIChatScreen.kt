@@ -527,10 +527,22 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
         }
     val shouldUseGlobalImePadding = !shouldUseChatLocalImeHandling
 
+    // 只在「本页可见 + 目标值真的变了」时写一次。
+    // 原先无 key，聊天页每重组一次就写一次 currentScreenSoftInputMode /
+    // currentScreenUsesImePadding；这两个值住在 AppContent 里，写入即触发
+    // 外层重组，外层又去调 setSoftInputMode —— IME 动画期间形成循环。
+    var appliedSoftInputMode by remember { mutableStateOf<Int?>() }
+    var appliedUseImePadding by remember { mutableStateOf<Boolean?>() }
     SideEffect {
         if (isCurrentScreen && !embedded) {
-            setScreenSoftInputMode(requestedSoftInputMode)
-            setUseScreenImePadding(shouldUseGlobalImePadding)
+            if (appliedSoftInputMode != requestedSoftInputMode) {
+                appliedSoftInputMode = requestedSoftInputMode
+                setScreenSoftInputMode(requestedSoftInputMode)
+            }
+            if (appliedUseImePadding != shouldUseGlobalImePadding) {
+                appliedUseImePadding = shouldUseGlobalImePadding
+                setUseScreenImePadding(shouldUseGlobalImePadding)
+            }
         }
     }
 

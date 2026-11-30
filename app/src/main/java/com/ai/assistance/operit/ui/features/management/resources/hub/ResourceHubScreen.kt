@@ -49,6 +49,16 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import com.ai.assistance.operit.terminal.data.TerminalProfile
 import com.ai.assistance.operit.terminal.data.TerminalProfileSettings
 import com.ai.assistance.operit.terminal.utils.TerminalProfileStore
+import com.ai.assistance.operit.terminal.data.TerminalDistribution
+import com.ai.assistance.operit.terminal.utils.TerminalDistributions
+import com.ai.assistance.operit.terminal.utils.TerminalRootfsInstaller
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.util.concurrent.TimeUnit
 
 internal fun categoryTitle(category: String): Int = when (category) {
     "stt" -> R.string.resource_catalog_speech
@@ -98,7 +108,64 @@ internal fun ResourceHubScreen(model: ResourceHubViewModel, requested: String?, 
             terminalStore.load() ?: terminalStore.defaultSettings(context.filesDir)
         )
     }
-    var terminelExpanded by rememberSaveable { mutableStateOf(true) }
+    var terminalExpanded by rememberSaveable { mutableStateOf(true) }
+    // 正在下载/安装的发行版 id；同一时间只允许一个，避免并发解包。
+    var terminalBusyId by remember { mutableStateOf<String?>() }
+    var terminalBusyPhase by remember { mutableStateOf("") }
+    var terminalError by remember { mutableStateOf<String?>() }
+    val terminalScope = rememberCoroutineScope()
+    val terminalClient = remember {
+        OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .build()
+    }
+    val instancesRoot = remember { File(context.filesDir, "usr/var/lib/proot-distro/installed-rootfs") }
+    // 下载并安装某个发行版，成功后立刻并入注册表，界面即可切换。
+    fun installDistribution(distribution: TerminalDistribution) {
+        if (terminalBusyId != null) return
+        terminalBusyId = distribution.id
+        terminalBusyPhase = "下载中"
+        terminalError = null
+        terminalScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val cache = File(context.cacheDir, "rootfs-${distribution.id}.tar.xz")
+                    val request = Request.Builder().url(distribution.url).build()
+                    terminalClient.newCall(request).execute().use { response ->
+                        check(response.isSuccessful) { "下载失败：HTTP ${response.code}" }
+                        val body = response.body ?: error("下载失败：响应为空")
+                        cache.outputStream().use { out -> body.byteStream().copyTo(out) }
+                    }
+                    try {
+                        TerminalRootfsInstaller.installFromArchive(
+                            archiveOpener = { cache.inputStream() },
+                            instancesRoot = instancesRoot,
+                            distributionId = distribution.id,
+                            rootfsDirectoryName = distribution.rootfsDirectoryName,
+                            displayName = distribution.name,
+                            expectedSha256 = distribution.sha256,
+                            onProgress = { progress ->
+                                terminalBusyPhase = if (progress.state == "extracting") "解包中" else "下载中"
+                            },
+                        ).getOrThrow()
+                    } finally {
+                        cache.delete()
+                    }
+                }
+            }
+            result.onSuccess { installed ->
+                terminalSettings.withProfile(installed.profile)?.let { updated ->
+                    terminalSettings = updated
+                    runCatching { terminalStore.save(updated) }
+                }
+            }.onFailure { error ->
+                terminalError = error.message ?: "安装失败"
+            }
+            terminalBusyId = null
+            terminalBusyPhase = ""
+        }
+    }
     val busy = state.active != null || state.checking || maintenance
     val input = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -156,14 +223,18 @@ internal fun ResourceHubScreen(model: ResourceHubViewModel, requested: String?, 
             item {
                 TerminalInstancesCard(
                     settings = terminalSettings,
-                    expanded = terminelExpanded,
-                    onToggle = { terminelExpanded = !terminelExpanded },
+                    expanded = terminalExpanded,
+                    busyId = terminalBusyId,
+                    busyPhase = terminalBusyPhase,
+                    error = terminalError,
+                    onToggle = { terminalExpanded = !terminalExpanded },
                     onSelect = { id ->
                         terminalSettings.withDefault(id)?.let { updated ->
                             terminalSettings = updated
                             runCatching { terminalStore.save(updated) }
                         }
                     },
+                    onInstall = { distribution -> installDistribution(distribution) },
                 )
             }
             item {
@@ -283,10 +354,21 @@ internal fun ResourceHubScreen(model: ResourceHubViewModel, requested: String?, 
 private fun TerminalInstancesCard(
     settings: TerminalProfileSettings,
     expanded: Boolean,
+    busyId: String?,
+    busyPhase: String,
+    error: String?,
     onToggle: () -> Unit,
     onSelect: (String) -> Unit,
+    onInstall: (TerminalDistribution) -> Unit,
 ) {
-    OutlinedCard(shape = RoundedCornerShape(20.dp), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+    // 只在本机架构可用时才给出下载入口（aarch64 之外直接为空）。
+    val downloadable = remember { TerminalDistributions.availableOnCurrentDevice() }
+    val installedIds = settings.profiles.map { it.id }.toSet()
+    val pending = downloadable.filter { it.rootfsDirectoryName !in installedIds }
+    OutlinedCard(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth().clickable { onToggle() },
@@ -297,7 +379,7 @@ private fun TerminalInstancesCard(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("终端实例", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "点击切换默认环境；共 ${settings.profiles.size} 个实例",
+                        "已安装 ${settings.profiles.size} 个 · 可再下载 ${pending.size} 个；点击切换默认",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -305,20 +387,74 @@ private fun TerminalInstancesCard(
                 Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
             }
             if (!expanded) return@Column
-            if (settings.profiles.isEmpty()) {
-                Text(
-                    "暂无终端实例。安装环境后会自动出现在这里。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                return@Column
+            if (error != null) {
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer) {
+                    Text(error, Modifier.fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodySmall)
+                }
             }
+            // 已安装：可点切换
             settings.profiles.forEach { profile ->
                 TerminalInstanceRow(
                     profile = profile,
                     isDefault = profile.id == settings.defaultProfileId,
                     onClick = { onSelect(profile.id) },
                 )
+            }
+            // 未安装：给下载入口，仍留在同一张卡片内，不再分两处。
+            pending.forEach { distribution ->
+                TerminalDownloadRow(
+                    distribution = distribution,
+                    busy = busyId == distribution.id,
+                    busyPhase = busyPhase,
+                    disabled = busyId != null,
+                    onInstall = { onInstall(distribution) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TerminalDownloadRow(
+    distribution: TerminalDistribution,
+    busy: Boolean,
+    busyPhase: String,
+    disabled: Boolean,
+    onInstall: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Default.RadioButtonUnchecked,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(distribution.name, style = MaterialTheme.typography.bodyMedium)
+            val size = resourceSize(distribution.downloadBytes)
+            val detail = buildString {
+                append(distribution.id)
+                append(" · ")
+                append(if (busy) busyPhase else "未安装 · $size")
+            }
+            Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (distribution.notice.isNotBlank()) {
+                Text(
+                    distribution.notice,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+        if (busy) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        } else {
+            FilledTonalButton(onClick = onInstall, enabled = !disabled) {
+                Text("下载")
             }
         }
     }
