@@ -18,5 +18,8 @@ internal fun rememberWorkspaceLinuxInstalled(): Boolean {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    return remember(context, revision) { OfflineResources.ubuntuInstalled(context) }
+    // Alpine 是内置环境，浏览器同样可以直接用。
+    return remember(context, revision) {
+        OfflineResources.alpineInstalled(context) || OfflineResources.ubuntuInstalled(context)
+    }
 }

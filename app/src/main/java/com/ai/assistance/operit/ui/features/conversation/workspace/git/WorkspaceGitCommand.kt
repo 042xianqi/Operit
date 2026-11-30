@@ -149,7 +149,9 @@ internal class WorkspaceGitCommand(
             val id = backend.removePrefix("linux:ssh:")
             SSHFileConnectionManager.getInstance(context).executeCommand(script, 30_000L, id).getOrThrow()
         } else {
-            check(OfflineResources.ubuntuInstalled(context)) { context.getString(R.string.workspace_changes_git_runtime) }
+            check(
+            OfflineResources.alpineInstalled(context) || OfflineResources.ubuntuInstalled(context)
+        ) { context.getString(R.string.workspace_changes_git_runtime) }
             val provider = local ?: LocalTerminalProvider(context.applicationContext).also { local = it }
             provider.executeHiddenCommand(script, "workspace-review", 30_000L)
         }

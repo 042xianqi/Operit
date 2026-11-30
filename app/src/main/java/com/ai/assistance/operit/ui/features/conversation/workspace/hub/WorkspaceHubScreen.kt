@@ -152,14 +152,23 @@ private fun WorkspaceHubContent(
         scope.launch {
             try {
                 // 先检查实际安装环境；归档可用时由终端完成安装，缺失时直接引导下载。
-                val installed = withContext(Dispatchers.IO) { OfflineResources.ubuntuInstalled(context) }
-                val resourcesReady = installed || OfflineResources.isReady(context, OfflineResources.UBUNTU)
+                // 内置 Alpine 随 APK 打包、首启自动解包，必须优先认它，
+                // 否则用户明明能直接用终端，却被拦去下 64MB 的 Ubuntu。
+                val readyGroup = withContext(Dispatchers.IO) {
+                    when {
+                        OfflineResources.alpineInstalled(context) -> OfflineResources.ALPINE
+                        OfflineResources.ubuntuInstalled(context) -> OfflineResources.UBUNTU
+                        OfflineResources.isReady(context, OfflineResources.ALPINE) -> OfflineResources.ALPINE
+                        OfflineResources.isReady(context, OfflineResources.UBUNTU) -> OfflineResources.UBUNTU
+                        else -> null
+                    }
+                }
                 // 资源校验期间已返回聊天时，不再打开资源页或终端。
                 if (actualViewModel.workspaceHubPage.value == WorkspaceHubPage.CHAT) return@launch
-                if (!resourcesReady) {
+                if (readyGroup == null) {
                     context.startActivity(
                         Intent(context, OfflineResourcesActivity::class.java)
-                            .putExtra(OfflineResourcesActivity.EXTRA_GROUP, OfflineResources.UBUNTU)
+                            .putExtra(OfflineResourcesActivity.EXTRA_GROUP, OfflineResources.ALPINE)
                     )
                     return@launch
                 }
