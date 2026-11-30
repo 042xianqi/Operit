@@ -588,8 +588,204 @@ internal fun buildToolPkgRegistrationBridgeScript(): String {
             }
 
             var toolPkgApi = requireToolPkgApiRuntime();
+            // ===== Operit2 兼容层 =====
+            // Operit2 的内置插件（daily_life / goal_mode / plan_mode 等）用的是
+            // ToolPkg.ipc / registerHostEventHook / callDependency 这套接口，
+            // 而 Kong 侧只实现了 register*（见下面 api 对象的 22 个方法）。
+            // 这里补齐缺的三个，让 .toolpkg 能原样跑起来。
+            //
+            // ipc 用进程内 bus：Kong 的所有插件跑在同一个 QuickJS 上下文，
+            // 不需要真实的跨进程消息，共享一个 Map 足够。
+            function ensureIpcBus() {
+                var bus = root.__operitToolPkgIpcBus;
+                if (!bus) {
+                    bus = { channels: {} };
+                    root.__operitToolPkgIpcBus = bus;
+                }
+                if (!bus.channels || typeof bus.channels !== 'object') {
+                    bus.channels = {};
+                }
+                return bus;
+            }
+
+            function normalizeIpcChannel(channel) {
+                var name = String(channel || '').trim();
+                if (!name) {
+                    throw new Error('ToolPkg.ipc channel is required');
+                }
+                return name;
+            }
+
+            var ipc = {
+                on: function (channel, handler) {
+                    var name = normalizeIpcChannel(channel);
+                    if (typeof handler !== 'function') {
+                        throw new Error('ToolPkg.ipc.on expects a function handler');
+                    }
+                    var bus = ensureIpcBus();
+                    var list = bus.channels[name];
+                    if (!list) {
+                        list = [];
+                        bus.channels[name] = list;
+                    }
+                    list.push(handler);
+                    return function () {
+                        var current = bus.channels[name];
+                        if (!current) {
+                            return;
+                        }
+                        var index = current.indexOf(handler);
+                        if (index >= 0) {
+                            current.splice(index, 1);
+                        }
+                    };
+                },
+                off: function (channel, handler) {
+                    var name = normalizeIpcChannel(channel);
+                    var bus = ensureIpcBus();
+                    var list = bus.channels[name];
+                    if (!list) {
+                        return false;
+                    }
+                    if (typeof handler !== 'function') {
+                        delete bus.channels[name];
+                        return true;
+                    }
+                    var index = list.indexOf(handler);
+                    if (index < 0) {
+                        return false;
+                    }
+                    list.splice(index, 1);
+                    return true;
+                },
+                call: function (channel, payload) {
+                    var name = normalizeIpcChannel(channel);
+                    var bus = ensureIpcBus();
+                    var list = bus.channels[name];
+                    if (!list || list.length === 0) {
+                        // Operit2 在无人监听时 resolve(undefined)，不 reject，
+                        // 否则插件初始化会因缺依赖包而整包失败。
+                        return Promise.resolve(undefined);
+                    }
+                    var meta = {
+                        channel: name,
+                        callId: (root.__operitToolPkgApi && root.__operitToolPkgApi.currentCallId) || '',
+                        packageName: ''
+                    };
+                    var results = [];
+                    for (var i = 0; i < list.length; i += 1) {
+                        try {
+                            results.push(list[i](payload, meta));
+                        } catch (error) {
+                            return Promise.reject(error);
+                        }
+                    }
+                    return Promise.resolve(results.length === 1 ? results[0] : results);
+                }
+            };
+
+            // registerHostEventHook 有 3 个重载（timer / interval / broadcast）。
+            // Kong 没有对应的宿主事件源，这里：
+            //   - interval/timer：用 setInterval/setTimeout 在 JS 侧驱动
+            //   - broadcast：挂到 ipc bus，等宿主用同名 channel 推
+            // 这样 daily_life 的 60 秒提醒轮询能真的跑起来。
+            var hostEventTimers = {};
+
+            function registerHostEventHook(definition) {
+                if (!definition || typeof definition !== 'object') {
+                    throw new Error('ToolPkg.registerHostEventHook expects an object');
+                }
+                var hookId = String(definition.id || '').trim();
+                if (!hookId) {
+                    throw new Error('ToolPkg.registerHostEventHook requires an id');
+                }
+                var fn = definition.function;
+                if (typeof fn !== 'function') {
+                    throw new Error('ToolPkg.registerHostEventHook requires a function');
+                }
+                var trigger = definition.trigger || {};
+                var kind = String(trigger.kind || definition.source || '').trim();
+
+                if (kind === 'interval') {
+                    var intervalMs = Math.max(1000, Number(trigger.intervalMs) || 60000);
+                    if (typeof root.setInterval !== 'function') {
+                        return function () {};
+                    }
+                    var timer = root.setInterval(function () {
+                        try {
+                            fn();
+                        } catch (error) {
+                            if (root.console && root.console.warn) {
+                                root.console.warn('ToolPkg host interval hook failed: ' + hookId);
+                            }
+                        }
+                    }, intervalMs);
+                    hostEventTimers[hookId] = timer;
+                    return function () {
+                        if (root.clearInterval && hostEventTimers[hookId]) {
+                            root.clearInterval(hostEventTimers[hookId]);
+                            delete hostEventTimers[hookId];
+                        }
+                    };
+                }
+
+                if (kind === 'broadcast') {
+                    var topic = String(trigger.topic || '').trim();
+                    if (!topic) {
+                        return function () {};
+                    }
+                    return ipc.on(topic, function (payload) {
+                        return fn(payload);
+                    });
+                }
+
+                // 未知类型：不阻断加载
+                return function () {};
+            }
+
+            function callDependency(packageName, methodName, payload) {
+                var bus = ensureIpcBus();
+                var list = bus.channels['dep:' + String(packageName) + ':' + String(methodName)];
+                if (!list || list.length === 0) {
+                    return Promise.reject(
+                        new Error('ToolPkg dependency not available: ' + packageName + '.' + methodName)
+                    );
+                }
+                try {
+                    return Promise.resolve(list[0](payload));
+                } catch (error) {
+                    return Promise.reject(error);
+                }
+            }
+
+            function resolvePluginDir(kind) {
+                try {
+                    var base = requireNative('getPluginConfigDir')();
+                    var text = String(base || '');
+                    if (!text) {
+                        return '';
+                    }
+                    return text.replace(/[\\/]+$/, '') + '/' + kind;
+                } catch (error) {
+                    return '';
+                }
+            }
+
             var api = toolPkgApi.namespace('ToolPkg', {
                 _m: captureMarketOrigin,
+                // Operit2 兼容：包间消息
+                ipc: ipc,
+                // Operit2 兼容：宿主事件钩子（interval/broadcast 两种）
+                registerHostEventHook: registerHostEventHook,
+                // Operit2 兼容：跨包方法调用
+                callDependency: callDependency,
+                // Operit2 兼容：目录
+                getLocalDataDir: function () {
+                    return resolvePluginDir('local');
+                },
+                getSpaceDataDir: function () {
+                    return resolvePluginDir('space');
+                },
                 // 旧插件的配置模块接入插件详情，废弃工具箱导航不再创建。
                 registerToolboxUiModule: function(definition) {
                     registerWithNative(
