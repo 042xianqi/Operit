@@ -413,7 +413,7 @@ class SubagentCoordinator private constructor(private val context: Context) {
                                 } }
                             }
                             inputs.zip(inputMessages).forEach { (input, message) -> input.saved(message.timestamp) }
-                            transcript.add(boundary.displayContent, nextAssistant, initial.assistantTimestamp)
+                            transcript.addSnapshotBoundary(boundary.displayContent, nextAssistant, initial.assistantTimestamp)
                             nextAssistant.toString()
                         }
                     },
@@ -471,7 +471,7 @@ class SubagentCoordinator private constructor(private val context: Context) {
                                     SubagentEvent(context.getString(R.string.subagent_report_recovery, attempt, SUBAGENT_REPORT_ATTEMPTS))),
                                     segment + instruction, usage(), executionService.requestWindowEstimateFlow.value)
                             }
-                            transcript.add(retained, nextAssistant, initial.assistantTimestamp)
+                            transcript.addSnapshotBoundary(retained, nextAssistant, initial.assistantTimestamp)
                             retainedPrefix = retained
                             output.clear()
                             revisionEvents = null

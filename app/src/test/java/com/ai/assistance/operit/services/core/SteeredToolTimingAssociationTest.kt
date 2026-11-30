@@ -148,7 +148,7 @@ class SteeredToolTimingAssociationTest {
     fun suffixWithRepeatedToolUsesLocalIndexAndItsOwnCompletedDuration() {
         val original = source(completedCall + completedCall, listOf(first, second))
         val transcript = SteeredTranscript()
-        transcript.add(completedCall, 3L, original.timestamp, completedCall.length, 0)
+        transcript.addSnapshotBoundary(completedCall, 3L, original.timestamp)
         val suffix = transcript.project(original).single()
         val stored = suffix.sections.filterIsInstance<MessageSection.ToolCall>().single()
 
@@ -165,7 +165,7 @@ class SteeredToolTimingAssociationTest {
     fun multipleSuffixToolsDoNotSwapOwnersOrIncludeModelWaits() {
         val original = source(completedCall.repeat(3), listOf(first, second, third))
         val transcript = SteeredTranscript()
-        transcript.add(completedCall, 3L, original.timestamp, completedCall.length, 0)
+        transcript.addSnapshotBoundary(completedCall, 3L, original.timestamp)
         val suffix = transcript.project(original).single()
         val records = suffix.sections.filterIsInstance<MessageSection.ToolCall>().map { it.execution }
 
@@ -180,9 +180,9 @@ class SteeredToolTimingAssociationTest {
     @Test
     fun anotherSteeringBoundaryStartsTheNewSegmentAtZeroAgain() {
         val transcript = SteeredTranscript()
-        transcript.add(completedCall, 3L, 1L, completedCall.length, 0)
+        transcript.addSnapshotBoundary(completedCall, 3L, 1L)
         val secondSegment = transcript.project(source(completedCall.repeat(2), listOf(first, second))).single()
-        transcript.add(completedCall.repeat(2), 5L, 1L, completedCall.length * 2, 0)
+        transcript.addSnapshotBoundary(completedCall.repeat(2), 5L, 1L)
         val thirdSegment = transcript.project(source(completedCall.repeat(3), listOf(first, second, third))).single()
 
         assertEquals(3L, secondSegment.timestamp)
@@ -196,7 +196,7 @@ class SteeredToolTimingAssociationTest {
     fun projectedTimingRemainsVisibleAfterDatabaseAndVariantRoundTrips() {
         val original = source(completedCall.repeat(2), listOf(first, second))
         val transcript = SteeredTranscript()
-        transcript.add(completedCall, 3L, original.timestamp, completedCall.length, 0)
+        transcript.addSnapshotBoundary(completedCall, 3L, original.timestamp)
         val suffix = transcript.project(original).single()
         val loaded = MessageEntity.fromChatMessage("timing-test", suffix, 0).toChatMessage()
         val variant = MessageVariantEntity.fromChatMessage("timing-test", suffix.timestamp, 1, suffix)

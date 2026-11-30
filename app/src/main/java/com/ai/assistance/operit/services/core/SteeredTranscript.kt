@@ -21,14 +21,15 @@ import kotlinx.coroutines.launch
 
 /** 显示前缀用于静态投影，分段流只使用生产者提供的原始坐标。 */
 internal class SteeredTranscript {
+    private data class ReplayPosition(val chars: Int, val events: Int)
+    private data class LiveSegment(val position: ReplayPosition, val stream: SteeredSegmentStream)
+
     private data class Boundary(
         val displayPrefix: String,
         val nextTimestamp: Long,
         val assistantTimestamp: Long,
         val toolCallCount: Int,
-        val replayCharCount: Int,
-        val revisionEventCount: Int,
-        val segment: SteeredSegmentStream?,
+        val live: LiveSegment?,
     )
 
     private class SourceCursor {
@@ -47,12 +48,13 @@ internal class SteeredTranscript {
     private var cursor: SourceCursor? = null
     // 只保留最新的整轮显示前缀，不为每个封存段重复持有。
     private var boundary: Boundary? = null
+    private var released = false
 
     fun attachSource(source: SharedStream<String>, scope: CoroutineScope) {
         val events = (source as? TextStreamEventCarrier)?.eventChannel
         val state = SourceCursor()
         val job = synchronized(lock) {
-            check(cursor == null && boundary == null)
+            check(cursor == null && boundary == null && !released)
             cursor = state
             scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
                 coroutineScope {
@@ -77,7 +79,7 @@ internal class SteeredTranscript {
                                     val offset = state.rawChars
                                     state.rawChars += value.length
                                     state.chunks++
-                                    boundary?.segment?.append(value, offset)
+                                    boundary?.live?.stream?.append(value, offset)
                                     waterline(state, eof = false)
                                 }
                                 progress?.let { StreamLogger.d("SteeredTranscript", it) }
@@ -121,20 +123,21 @@ internal class SteeredTranscript {
             }
         }
         // 封存前的事件只维护源保存点，不重放到下一段，即使它们现在才被消费。
-        val current = boundary ?: return
-        if (index >= current.revisionEventCount) current.segment?.apply(event)
+        val current = boundary?.live ?: return
+        if (index >= current.position.events) current.stream.apply(event)
     }
 
     private fun waterline(state: SourceCursor, eof: Boolean): String? {
         val current = boundary ?: return null
-        val segment = current.segment ?: return null
+        val live = current.live ?: return null
+        val segment = live.stream
         val now = System.nanoTime()
         if (!eof && now - state.lastLogNanos < 5_000_000_000L) return null
         state.lastLogNanos = now
         return "stream.segment.${if (eof) "eof" else "consume"} " +
             "rootTimestamp=${current.assistantTimestamp} boundaryTimestamp=${current.nextTimestamp} " +
             "elapsedMs=${(now - state.startedNanos) / 1_000_000L} chunks=${state.chunks} " +
-            "rawStart=${current.replayCharCount} rawChars=${state.rawChars} segmentChars=${segment.emittedChars} " +
+            "rawStart=${live.position.chars} rawChars=${state.rawChars} segmentChars=${segment.emittedChars} " +
             "sourceEvents=${state.eventCount} segmentEvents=${segment.emittedEvents}"
     }
 
@@ -143,7 +146,7 @@ internal class SteeredTranscript {
         state.job = null
         state.ended = true
         state.savepoints.clear()
-        boundary?.segment?.close()
+        boundary?.live?.stream?.close()
         return job
     }
 
@@ -154,7 +157,7 @@ internal class SteeredTranscript {
     fun closeStream() {
         val job = synchronized(lock) {
             cursor?.let(::finishSource) ?: run {
-                boundary?.segment?.close()
+                boundary?.live?.stream?.close()
                 null
             }
         }
@@ -169,10 +172,11 @@ internal class SteeredTranscript {
     private fun reset(keepTimestamp: Boolean) {
         val job = synchronized(lock) {
             val previous = boundary
-            boundary = if (keepTimestamp) previous?.copy(displayPrefix = "", segment = null) else null
+            boundary = if (keepTimestamp) previous?.copy(displayPrefix = "", live = null) else null
+            released = keepTimestamp && previous != null
             val job = cursor?.job
             cursor = null
-            previous?.segment?.close()
+            previous?.live?.stream?.close()
             job
         }
         job?.cancel()
@@ -184,28 +188,51 @@ internal class SteeredTranscript {
         assistantTimestamp: Long,
         replayCharCount: Int,
         revisionEventCount: Int,
+    ) = addBoundary(
+        displayPrefix, nextTimestamp, assistantTimestamp,
+        ReplayPosition(replayCharCount, revisionEventCount),
+    )
+
+    /** 静态执行记录没有共享源坐标，分段只保存显示前缀与行时间。 */
+    fun addSnapshotBoundary(displayPrefix: String, nextTimestamp: Long, assistantTimestamp: Long) =
+        addBoundary(displayPrefix, nextTimestamp, assistantTimestamp, position = null)
+
+    private fun addBoundary(
+        displayPrefix: String,
+        nextTimestamp: Long,
+        assistantTimestamp: Long,
+        position: ReplayPosition?,
     ) {
-        val previous = synchronized(lock) { boundary }
-        require(previous == null || (previous.segment != null && previous.assistantTimestamp == assistantTimestamp &&
+        val (previous, stopped) = synchronized(lock) { boundary to released }
+        require(!stopped)
+        require(previous == null || (previous.assistantTimestamp == assistantTimestamp &&
             displayPrefix.startsWith(previous.displayPrefix)))
-        require(replayCharCount >= (previous?.replayCharCount ?: 0))
-        require(revisionEventCount >= (previous?.revisionEventCount ?: 0))
+        require(previous == null || (previous.live != null) == (position != null))
+        if (position != null) {
+            require(position.chars >= (previous?.live?.position?.chars ?: 0))
+            require(position.events >= (previous?.live?.position?.events ?: 0))
+        }
         val toolCallCount = MessageSectionCodec.parse(displayPrefix).count { it is MessageSection.ToolCall }
         synchronized(lock) {
-            check(boundary === previous)
-            // 生产者等待切段完成才继续推送；观察器可能落后，但不会已经越过生产者边界。
-            val state = cursor
-            check(state == null || (state.rawChars <= replayCharCount && state.eventCount <= revisionEventCount))
-            val segment = SteeredSegmentStream(replayCharCount)
-            boundary = Boundary(displayPrefix, nextTimestamp, assistantTimestamp, toolCallCount,
-                replayCharCount, revisionEventCount, segment)
-            previous?.segment?.close()
-            if (state?.ended == true) segment.close()
+            check(boundary === previous && !released)
+            val live = if (position == null) {
+                check(cursor == null) { "静态快照分段不能绑定实时源" }
+                null
+            } else {
+                // 生产者等待切段完成才继续推送；观察器可能落后，不会越过新边界。
+                val state = cursor
+                check(state == null || (state.rawChars <= position.chars && state.eventCount <= position.events))
+                LiveSegment(position, SteeredSegmentStream(position.chars)).also {
+                    if (state?.ended == true) it.stream.close()
+                }
+            }
+            boundary = Boundary(displayPrefix, nextTimestamp, assistantTimestamp, toolCallCount, live)
+            previous?.live?.stream?.close()
         }
     }
 
     fun project(input: ChatMessage): List<ChatMessage> {
-        val lastBoundary = synchronized(lock) { boundary }
+        val (lastBoundary, wasReleased) = synchronized(lock) { boundary to released }
         val intermediate = input.displayMode == ChatMessageDisplayMode.ASSISTANT_INTERMEDIATE
         if (lastBoundary == null || input.timestamp != lastBoundary.assistantTimestamp) {
             val message = if (intermediate) input.copy(
@@ -217,12 +244,15 @@ internal class SteeredTranscript {
                 message.freezeToolTimings()
             } else message)
         }
-        val segment = lastBoundary.segment ?: return emptyList()
+        if (wasReleased) return emptyList()
         // 已封存的分段不再投影；转向之前捕获的旧快照也不能覆盖当前分段。
         if (!input.content.startsWith(lastBoundary.displayPrefix)) return emptyList()
 
         val suffix = input.content.substring(lastBoundary.displayPrefix.length)
         val streaming = input.contentStream != null
+        val liveStream = if (streaming) checkNotNull(lastBoundary.live) {
+            "静态快照分段不能投影实时消息"
+        }.stream.stream else null
         // 只投影源消息已有的快照；实时记录仍存放在整轮共享状态中。
         val savedCalls = input.sections.filterIsInstance<MessageSection.ToolCall>()
         var localCallIndex = 0
@@ -243,7 +273,7 @@ internal class SteeredTranscript {
             outputDurationMs = if (intermediate) 0 else input.outputDurationMs,
             completedAt = if (intermediate) 0 else input.completedAt,
             toolTimingStartIndex = input.toolTimingStartIndex + lastBoundary.toolCallCount,
-            contentStream = if (streaming) segment.stream else null,
+            contentStream = liveStream,
         )
         return listOf(if (streaming) projected else projected.freezeToolTimings())
     }
