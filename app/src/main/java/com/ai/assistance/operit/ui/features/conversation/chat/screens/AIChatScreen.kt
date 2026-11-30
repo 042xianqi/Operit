@@ -531,8 +531,8 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
     // 原先无 key，聊天页每重组一次就写一次 currentScreenSoftInputMode /
     // currentScreenUsesImePadding；这两个值住在 AppContent 里，写入即触发
     // 外层重组，外层又去调 setSoftInputMode —— IME 动画期间形成循环。
-    var appliedSoftInputMode by remember { mutableStateOf<Int?>() }
-    var appliedUseImePadding by remember { mutableStateOf<Boolean?>() }
+    var appliedSoftInputMode by remember { mutableStateOf<Int?>(null) }
+    var appliedUseImePadding by remember { mutableStateOf<Boolean?>(null) }
     SideEffect {
         if (isCurrentScreen && !embedded) {
             if (appliedSoftInputMode != requestedSoftInputMode) {

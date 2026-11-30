@@ -250,7 +250,7 @@ fun AppContent(
     // IME 弹出 → ime insets 变 → 聊天页重组 → 写 currentScreenSoftInputMode
     // → 这里重组 → 再 setSoftInputMode → 窗口重排 → insets 再变 …… 循环抖动。
     // 去重后只在目标值真的变化（或切换页面）时下发一次。
-    var appliedSoftInputMode by remember(currentScreenKey) { mutableStateOf<Int?>() }
+    var appliedSoftInputMode by remember(currentScreenKey) { mutableStateOf<Int?>(null) }
     SideEffect {
         if (appliedSoftInputMode != effectiveSoftInputMode) {
             appliedSoftInputMode = effectiveSoftInputMode

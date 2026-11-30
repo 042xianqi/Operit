@@ -110,9 +110,9 @@ internal fun ResourceHubScreen(model: ResourceHubViewModel, requested: String?, 
     }
     var terminalExpanded by rememberSaveable { mutableStateOf(true) }
     // 正在下载/安装的发行版 id；同一时间只允许一个，避免并发解包。
-    var terminalBusyId by remember { mutableStateOf<String?>() }
+    var terminalBusyId by remember { mutableStateOf<String?>(null) }
     var terminalBusyPhase by remember { mutableStateOf("") }
-    var terminalError by remember { mutableStateOf<String?>() }
+    var terminalError by remember { mutableStateOf<String?>(null) }
     val terminalScope = rememberCoroutineScope()
     val terminalClient = remember {
         OkHttpClient.Builder()
