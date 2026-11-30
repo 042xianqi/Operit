@@ -363,8 +363,12 @@ private fun TerminalInstancesCard(
 ) {
     // 只在本机架构可用时才给出下载入口（aarch64 之外直接为空）。
     val downloadable = remember { TerminalDistributions.availableOnCurrentDevice() }
-    val installedIds = settings.profiles.map { it.id }.toSet()
-    val pending = downloadable.filter { it.rootfsDirectoryName !in installedIds }
+    // 「在注册表里」≠「已安装」：reconcile() 会把磁盘上已知的候选 rootfs
+    // 全部补进 profiles（含未解包的），所以必须看 profile.installed 字段。
+    val installedCount = settings.profiles.count { it.installed }
+    val pending = downloadable.filter { distribution ->
+        settings.profiles.none { it.id == distribution.rootfsDirectoryName && it.installed }
+    }
     OutlinedCard(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -379,7 +383,7 @@ private fun TerminalInstancesCard(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("终端实例", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "已安装 ${settings.profiles.size} 个 · 可再下载 ${pending.size} 个；点击切换默认",
+                        "已安装 $installedCount 个 · 可再下载 ${pending.size} 个；点击切换默认",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -392,8 +396,10 @@ private fun TerminalInstancesCard(
                     Text(error, Modifier.fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodySmall)
                 }
             }
-            // 已安装：可点切换
-            settings.profiles.forEach { profile ->
+            // 已安装：可点切换。
+            // 只看 installed=true —— profiles 里同时含「候选但未解包」的条目，
+            // 那些要到下面的下载区，不能在这里重复出现。
+            settings.profiles.filter { it.installed }.forEach { profile ->
                 TerminalInstanceRow(
                     profile = profile,
                     isDefault = profile.id == settings.defaultProfileId,
