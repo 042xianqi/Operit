@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming
 
+import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
 import com.ai.assistance.operit.core.chat.tools.timing.ToolExecutionTiming
 import com.ai.assistance.operit.core.chat.tools.timing.ToolCallExecution
@@ -16,14 +17,16 @@ internal data class ToolCallTiming(
     val batchEndedMs: Long? = null,
     val batchStopped: Boolean = false,
 ) {
-    val complete: Boolean get() = resultSeen && !batchStopped &&
-        (clockId == null || durationMs != null || batchEndedMs != null)
+    // 真实终态先于按调用顺序输出的结果文本到达。
+    val complete: Boolean get() = !batchStopped &&
+        (durationMs != null || batchEndedMs != null || (clockId == null && resultSeen))
+    val completedWithoutExecution: Boolean get() =
+        !batchStopped && startedMs == null && durationMs == 0L
     fun ticking(live: Boolean): Boolean = live && clockId == ToolExecutionTiming.clockId &&
         startedMs != null && durationMs == null && batchEndedMs == null && !batchStopped
 
     fun interval(now: Long, live: Boolean): LongRange? {
-        val start = startedMs
-        if (start == null) return if (durationMs == 0L) 0L..0L else null
+        val start = startedMs ?: return null
         val duration = durationMs
         val end = when {
             duration != null -> start + duration
@@ -42,13 +45,20 @@ internal data class ToolTimingSummary(
     val complete: Boolean get() = calls.isNotEmpty() && calls.all { it.complete }
     val stopped: Boolean get() = !complete && calls.any { it.batchStopped }
     fun ticking(): Boolean = calls.any { it.ticking(live) }
+    val statusRes: Int get() = toolStatusRes(complete, ticking(), stopped, live && calls.isNotEmpty())
 
     fun elapsedMillis(now: Long): Long? {
         // 活动组只统计已开始的真实区间；追加尚未执行的调用不能遮蔽已有时间。
-        // 旧历史仍要求每项都有记录，避免把不完整快照当成整组耗时。
-        if (calls.isEmpty() || (!live && calls.any { it.clockId == null })) return null
+        if (!live && calls.any { it.clockId == null }) return null
         val clockGroups = calls.filter { it.clockId != null }.groupBy { it.clockId }
-        val known = clockGroups.values.map { group -> group.mapNotNull { it.interval(now, live) } }
+        val known = clockGroups.values.map { group ->
+            group.mapNotNull { call ->
+                val interval = call.interval(now, live)
+                // 历史必须有完整区间，或已确认在执行前就结束；排队快照不算完整。
+                if (!live && interval == null && !call.completedWithoutExecution) return null
+                interval
+            }
+        }
         if (known.all { it.isEmpty() }) return null
         // 不同进程或重启后的单调时钟不能直接互相合并。
         return known.sumOf(::elapsedUnion)
@@ -73,12 +83,21 @@ internal fun elapsedUnion(intervals: List<LongRange>): Long {
     return total + end - start
 }
 
+private fun toolStatusRes(complete: Boolean, running: Boolean, stopped: Boolean, editing: Boolean): Int = when {
+    complete -> R.string.tool_timing_completed
+    running -> R.string.tool_timing_running
+    stopped -> R.string.tool_timing_stopped
+    editing -> R.string.tool_timing_editing
+    else -> R.string.tool_call_block
+}
 /** 按批次和原始位置关联，支持同名工具、串行、并行及多轮工具调用。 */
 internal class ToolTimingIndex private constructor(
     private val calls: Map<Int, ToolCallTiming>,
     private val live: Boolean = false,
 ) {
-    fun tool(index: Int): ToolTimingSummary? = calls[index]?.let { ToolTimingSummary(listOf(it), live) }
+    fun toolStatus(index: Int): Int = calls[index]?.let {
+        toolStatusRes(it.complete, it.ticking(live), it.batchStopped, live)
+    } ?: R.string.tool_call_block
     fun group(start: Int, end: Int): ToolTimingSummary =
         ToolTimingSummary(calls.values.filter { it.nodeIndex in start..end }, live)
 

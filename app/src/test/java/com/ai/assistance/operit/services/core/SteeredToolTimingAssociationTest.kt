@@ -64,11 +64,11 @@ class SteeredToolTimingAssociationTest {
             assertSame(holder, suffix.toolTimingState)
             assertEquals(1, suffix.toolTimingStartIndex)
             assertTrue(suffix.localToolTimings(holder.records.value).isEmpty())
-            assertNull(index(suffix, live = true).tool(0)?.elapsedMillis(now))
+            assertNull(index(suffix, live = true).group(0, 0).elapsedMillis(now))
 
             // 不投影新消息、不追加正文，已有行仍能看到开始与完成事件。
             execution.start(0)
-            val started = requireNotNull(index(suffix, live = true).tool(0))
+            val started = index(suffix, live = true).group(0, 0)
             assertTrue(started.ticking())
             assertEquals(300L, started.elapsedMillis(now + 300L))
             assertEquals(800L, started.elapsedMillis(now + 800L))
@@ -76,7 +76,8 @@ class SteeredToolTimingAssociationTest {
 
             now = 2_000L
             execution.completed(0)
-            val completed = requireNotNull(index(suffix, live = true).tool(0))
+            val completed = index(suffix, live = true).group(0, 0)
+            assertTrue(completed.complete)
             assertFalse(completed.ticking())
             assertEquals(1_000L, completed.elapsedMillis(now + 5_000L))
             assertEquals(1_000L, suffix.resolvedSections().filterIsInstance<MessageSection.ToolCall>().single().execution?.durationMs)
@@ -139,7 +140,7 @@ class SteeredToolTimingAssociationTest {
 
         assertEquals(second.copy(callIndex = 0), stored.execution)
         assertNull(suffix.toolTimingState)
-        val summary = requireNotNull(index(suffix).tool(0))
+        val summary = index(suffix).group(0, 0)
         assertTrue(summary.complete)
         assertEquals(2_000L, summary.elapsedMillis(100_000L))
         assertFalse(summary.ticking())
@@ -156,8 +157,8 @@ class SteeredToolTimingAssociationTest {
 
         assertEquals(listOf(second.copy(callIndex = 0), third.copy(callIndex = 1)), records)
         val timing = index(suffix)
-        assertEquals(2_000L, timing.tool(0)?.elapsedMillis(100_000L))
-        assertEquals(3_000L, timing.tool(2)?.elapsedMillis(100_000L))
+        assertEquals(2_000L, timing.group(0, 0).elapsedMillis(100_000L))
+        assertEquals(3_000L, timing.group(2, 2).elapsedMillis(100_000L))
         assertEquals(5_000L, timing.group(0, 3).elapsedMillis(100_000L))
         assertTrue(timing.group(0, 3).complete)
     }
@@ -173,8 +174,8 @@ class SteeredToolTimingAssociationTest {
         assertEquals(3L, secondSegment.timestamp)
         assertEquals(5L, thirdSegment.timestamp)
         assertEquals(third.copy(callIndex = 0), thirdSegment.sections.filterIsInstance<MessageSection.ToolCall>().single().execution)
-        assertEquals(2_000L, index(secondSegment).tool(0)?.elapsedMillis(100_000L))
-        assertEquals(3_000L, index(thirdSegment).tool(0)?.elapsedMillis(100_000L))
+        assertEquals(2_000L, index(secondSegment).group(0, 0).elapsedMillis(100_000L))
+        assertEquals(3_000L, index(thirdSegment).group(0, 0).elapsedMillis(100_000L))
     }
 
     @Test
@@ -190,7 +191,7 @@ class SteeredToolTimingAssociationTest {
         listOf(loaded, switched).forEach { message ->
             assertEquals(completedCall, message.content)
             assertEquals(second.copy(callIndex = 0), message.resolvedSections().filterIsInstance<MessageSection.ToolCall>().single().execution)
-            assertEquals(2_000L, index(message).tool(0)?.elapsedMillis(100_000L))
+            assertEquals(2_000L, index(message).group(0, 0).elapsedMillis(100_000L))
             assertFalse(message.displayContent().contains("durationMs"))
         }
     }
@@ -207,7 +208,7 @@ class SteeredToolTimingAssociationTest {
         assertEquals(7, decoded.filterIsInstance<MessageSection.ToolCall>().single().execution?.callIndex)
         assertEquals(second.copy(callIndex = 0), loaded.resolvedSections().filterIsInstance<MessageSection.ToolCall>().single().execution)
         assertEquals(completedCall, loaded.content)
-        assertEquals(2_000L, index(loaded).tool(0)?.elapsedMillis(100_000L))
+        assertEquals(2_000L, index(loaded).group(0, 0).elapsedMillis(100_000L))
         assertEquals(7, decoded.filterIsInstance<MessageSection.ToolCall>().single().execution?.callIndex)
     }
 
@@ -225,9 +226,9 @@ class SteeredToolTimingAssociationTest {
         assertNull(resolved[0].execution)
         assertEquals(second, resolved[1].execution)
         val timing = index(loaded)
-        assertTrue(requireNotNull(timing.tool(0)).complete)
-        assertNull(timing.tool(0)?.elapsedMillis(100_000L))
-        assertEquals(2_000L, timing.tool(2)?.elapsedMillis(100_000L))
+        assertTrue(timing.group(0, 0).complete)
+        assertNull(timing.group(0, 0).elapsedMillis(100_000L))
+        assertEquals(2_000L, timing.group(2, 2).elapsedMillis(100_000L))
         assertTrue(timing.group(0, 3).complete)
         assertNull(timing.group(0, 3).elapsedMillis(100_000L))
     }

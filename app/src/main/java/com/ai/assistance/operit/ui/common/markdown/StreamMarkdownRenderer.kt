@@ -33,6 +33,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import com.ai.assistance.operit.ui.common.a2ui.LocalA2uiOwner
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -1040,6 +1042,7 @@ fun StreamMarkdownRenderer(
     renderContent: Boolean = true,
     collapseCompletedProcess: Boolean = false,
     responseDurationMs: Long = 0L,
+    showThinkingProcess: Boolean = true,
 ) {
     // 必须先复用时间线的块节点，避免滚动时重新拼接整条消息及构造缓存键。
     if (renderContent) {
@@ -1068,6 +1071,7 @@ fun StreamMarkdownRenderer(
         messageSections = sections,
         collapseCompletedProcess = collapseCompletedProcess,
         responseDurationMs = responseDurationMs,
+        showThinkingProcess = showThinkingProcess,
     )
 }
 
@@ -1089,6 +1093,7 @@ fun StreamMarkdownRenderer(
         messageSections: List<MessageSection>? = null,
         collapseCompletedProcess: Boolean = false,
         responseDurationMs: Long = 0L,
+        showThinkingProcess: Boolean = true,
 ) {
     if (renderContent) {
         val fragment = LocalMarkdownRenderFragment.current
@@ -1186,6 +1191,7 @@ fun StreamMarkdownRenderer(
                 UnifiedMarkdownCanvas(
                     collapseCompletedProcess = collapseCompletedProcess,
                     responseDurationMs = responseDurationMs,
+                    showThinkingProcess = showThinkingProcess,
                     nodes = renderNodes,
                     rendererId = rendererId,
                     nodeAnimationStates = nodeAnimationStates,
@@ -1283,6 +1289,7 @@ internal fun UnifiedMarkdownCanvas(
     fillMaxWidth: Boolean = true,
     collapseCompletedProcess: Boolean = false,
     responseDurationMs: Long = 0L,
+    showThinkingProcess: Boolean = true,
 ) {
     val outline = LocalMarkdownOutline.current
     val headings = remember(nodes.toList()) { markdownHeadings(nodes) }
@@ -1320,32 +1327,40 @@ internal fun UnifiedMarkdownCanvas(
         }
     val processId = LocalResponseProcessId.current
     val processChatId = LocalResponseProcessChatId.current
-    val processEnd = completedProcessEnd(nodes, collapseCompletedProcess && processId != null)
-    val processExpanded = processId != null && ResponseProcessExpansionState.isExpanded(processChatId, processId)
-    val displayedItems = groupedItems.filter { item ->
-        val end = when (item) {
-            is MarkdownGroupedItem.Single -> item.index
-            is MarkdownGroupedItem.Group -> item.endIndexInclusive
+    val responseProcess = if (collapseCompletedProcess && processId != null) {
+        val hasCardOwner = LocalA2uiOwner.current != null
+        remember(nodes.toList(), showThinkingProcess, hasCardOwner) {
+            completedResponseProcess(nodes, showThinkingProcess = showThinkingProcess, hasCardOwner = hasCardOwner)
         }
-        responseProcessItemVisible(end, processEnd, processExpanded)
+    } else null
+    val processEnd = responseProcess?.foldEnd
+    val processExpanded = processId != null && processEnd != null &&
+        ResponseProcessExpansionState.isExpanded(processChatId, processId)
+    // 整体收起会移除节点的组合，保留前缀中原有局部卡片的可保存状态。
+    val prefixState = if (processEnd != null) rememberSaveableStateHolder() else null
+    fun itemEnd(item: MarkdownGroupedItem): Int = when (item) {
+        is MarkdownGroupedItem.Single -> item.index
+        is MarkdownGroupedItem.Group -> item.endIndexInclusive
     }
     // 只观察当前文档的顶层节点，嵌套渲染器不会覆盖目录。
     CompositionLocalProvider(LocalMarkdownOutline provides null, LocalMarkdownAnchorRegistry provides anchors) {
     nodeGrouper.RenderScope(nodes) {
     Column(modifier = modifier) {
-        if (processEnd >= 0 && processId != null) {
+        if (responseProcess?.showsHeader(responseDurationMs) == true) {
             ResponseActivityHeader(
                 durationMs = responseDurationMs,
                 expanded = processExpanded,
                 textColor = textColor,
-                onClick = { ResponseProcessExpansionState.toggle(processChatId, processId) },
+                onClick = if (processEnd != null && processId != null) {
+                    { ResponseProcessExpansionState.toggle(processChatId, processId) }
+                } else null,
             )
         }
-        displayedItems.forEach { item ->
+        val renderItem: @Composable (MarkdownGroupedItem) -> Unit = render@{ item ->
             when (item) {
                 is MarkdownGroupedItem.Single -> {
                     val index = item.index
-                    val node = nodes.getOrNull(index) ?: return@forEach
+                    val node = nodes.getOrNull(index) ?: return@render
                     val nodeKey = nodeKeyForIndex(index)
                     key(nodeKey) {
                         AnimatedNode(
@@ -1389,6 +1404,19 @@ internal fun UnifiedMarkdownCanvas(
                         )
                     }
                 }
+            }
+        }
+        groupedItems.forEach { item ->
+            val end = itemEnd(item)
+            if (!responseProcessItemVisible(end, processEnd, processExpanded)) return@forEach
+            if (prefixState != null && processEnd != null && end <= processEnd) {
+                val stateKey = when (item) {
+                    is MarkdownGroupedItem.Single -> nodeKeyForIndex(item.index)
+                    is MarkdownGroupedItem.Group -> "group-$rendererId-${item.stableKey}"
+                }
+                prefixState.SaveableStateProvider(stateKey) { renderItem(item) }
+            } else {
+                renderItem(item)
             }
         }
     }

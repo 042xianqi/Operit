@@ -175,4 +175,5 @@
 
 - [解除文件监控对工具与目录浏览的阻塞](monitor-tool-blocking/index.md)
 
+- [过程块的执行阶段与回复用时](tool-block-execution/index.md)
 - [工具执行中的实时耗时](live-tool-execution-timing/index.md)

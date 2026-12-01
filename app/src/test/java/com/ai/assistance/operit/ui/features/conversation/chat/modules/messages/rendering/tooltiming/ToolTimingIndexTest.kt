@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.tooltiming
 
+import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.chat.tools.timing.ToolExecutionTiming
 import com.ai.assistance.operit.core.chat.tools.timing.ToolCallExecution
 import com.ai.assistance.operit.util.markdown.MarkdownNodeStable
@@ -23,7 +24,7 @@ class ToolTimingIndexTest {
         val records = listOf(record(1, 1_000L, 2_000L), record(0, 1_000L, 5_000L))
         val saved = ToolTimingIndex.parse(nodes, records)
         assertEquals(5_000L, saved.group(0, nodes.lastIndex).elapsedMillis(100_000L))
-        assertEquals(2_000L, saved.tool(1)?.elapsedMillis(100_000L))
+        assertEquals(2_000L, saved.group(1, 1).elapsedMillis(100_000L))
         assertTrue(saved.group(0, nodes.lastIndex).complete)
     }
 
@@ -37,21 +38,21 @@ class ToolTimingIndexTest {
     @Test
     fun liveTimerAdvancesWithoutNewMarkdownAndStopsAfterCompletion() {
         val nodes = listOf(tool())
-        val running = checkNotNull(ToolTimingIndex.parse(nodes, listOf(record(0, 1_000L)), live = true).tool(0))
+        val running = ToolTimingIndex.parse(nodes, listOf(record(0, 1_000L)), live = true).group(0, 0)
         assertEquals(3_000L, running.elapsedMillis(4_000L))
         assertEquals(8_000L, running.elapsedMillis(9_000L))
         assertTrue(running.ticking())
-        val static = checkNotNull(ToolTimingIndex.parse(nodes, listOf(record(0, 1_000L))).tool(0))
+        val static = ToolTimingIndex.parse(nodes, listOf(record(0, 1_000L))).group(0, 0)
         assertNull(static.elapsedMillis(4_000L))
         assertFalse(static.ticking())
-        val fixed = checkNotNull(ToolTimingIndex.parse(nodes + result(), listOf(record(0, 1_000L, 5_000L))).tool(0))
+        val fixed = ToolTimingIndex.parse(nodes + result(), listOf(record(0, 1_000L, 5_000L))).group(0, 0)
         assertEquals(5_000L, fixed.elapsedMillis(500_000L))
         assertFalse(fixed.ticking())
     }
 
     @Test
     fun cancellationFreezesPartialDurationWithoutClaimingCompletion() {
-        val summary = checkNotNull(ToolTimingIndex.parse(listOf(tool()), listOf(record(0, 1_000L, end = 4_000L, stopped = true))).tool(0))
+        val summary = ToolTimingIndex.parse(listOf(tool()), listOf(record(0, 1_000L, end = 4_000L, stopped = true))).group(0, 0)
         assertTrue(summary.stopped)
         assertFalse(summary.complete)
         assertEquals(3_000L, summary.elapsedMillis(100_000L))
@@ -59,7 +60,7 @@ class ToolTimingIndexTest {
 
     @Test
     fun legacyResultKeepsCompletionButDoesNotInventDuration() {
-        val summary = checkNotNull(ToolTimingIndex.parse(listOf(tool(), result())).tool(0))
+        val summary = ToolTimingIndex.parse(listOf(tool(), result())).group(0, 0)
         assertTrue(summary.complete)
         assertNull(summary.elapsedMillis(100_000L))
     }
@@ -76,14 +77,14 @@ class ToolTimingIndexTest {
     @Test
     fun truncatedResultCannotMarkTheBlockComplete() {
         val nodes = listOf(tool(), result(false))
-        assertFalse(checkNotNull(ToolTimingIndex.parse(nodes, listOf(record(0, 1_000L, 2_000L))).tool(0)).complete)
+        assertFalse(ToolTimingIndex.parse(nodes, live = true).group(0, 0).complete)
     }
     @Test
     fun parallelSubsecondGroupRetainsMillisecondsInsteadOfSummingOverlaps() {
         val nodes = listOf(tool(), tool(), result(), result())
         val saved = ToolTimingIndex.parse(nodes, listOf(record(0, 10_000L, 175L), record(1, 10_050L, 125L)))
         assertEquals(175L, saved.group(0, nodes.lastIndex).elapsedMillis(100_000L))
-        assertEquals(125L, saved.tool(1)?.elapsedMillis(100_000L))
+        assertEquals(125L, saved.group(1, 1).elapsedMillis(100_000L))
         assertTrue(saved.group(0, nodes.lastIndex).complete)
     }
 
@@ -95,7 +96,8 @@ class ToolTimingIndexTest {
         assertEquals(0L, summary.elapsedMillis(1_000L))
         assertEquals(3_000L, summary.elapsedMillis(4_000L))
         assertTrue(summary.ticking())
-        assertNull(index.tool(1)?.elapsedMillis(4_000L))
+        assertEquals(R.string.tool_timing_editing, index.toolStatus(1))
+        assertNull(index.group(1, 1).elapsedMillis(4_000L))
     }
 
     @Test
@@ -107,15 +109,17 @@ class ToolTimingIndexTest {
         assertFalse(queued.ticking())
         val running = ToolTimingIndex.parse(nodes, listOf(first, record(1, 20_000L)), live = true)
         assertEquals(5_000L, running.group(0, nodes.lastIndex).elapsedMillis(23_000L))
-        assertEquals(3_000L, running.tool(2)?.elapsedMillis(23_000L))
+        assertEquals(3_000L, running.group(2, 2).elapsedMillis(23_000L))
     }
 
     @Test
-    fun laterCallCanShowItsFixedTimeBeforeAnEarlierResultIsPublished() {
+    fun laterCallIsCompletedBeforeAnEarlierResultIsPublished() {
         val nodes = listOf(tool(), tool())
         val index = ToolTimingIndex.parse(nodes, listOf(record(0, 1_000L), record(1, 1_500L, 500L)), live = true)
-        val later = checkNotNull(index.tool(1))
-        assertFalse(later.complete)
+        val later = index.group(1, 1)
+        assertTrue(later.complete)
+        assertEquals(R.string.tool_timing_completed, index.toolStatus(1))
+        assertEquals(R.string.tool_timing_running, index.group(0, 1).statusRes)
         assertFalse(later.ticking())
         assertEquals(500L, later.elapsedMillis(9_000L))
         assertEquals(8_000L, index.group(0, 1).elapsedMillis(9_000L))
@@ -133,11 +137,11 @@ class ToolTimingIndexTest {
 
     @Test
     fun anUnfinishedRecordFromAnotherClockNeverStartsTicking() {
-        val summary = checkNotNull(ToolTimingIndex.parse(
+        val summary = ToolTimingIndex.parse(
             listOf(tool()),
             listOf(ToolCallExecution(0, "previous-process", startedMs = 1_000L)),
             live = true,
-        ).tool(0))
+        ).group(0, 0)
         assertFalse(summary.ticking())
         assertNull(summary.elapsedMillis(50_000L))
     }
@@ -159,10 +163,10 @@ class ToolTimingIndexTest {
     fun invalidatedEarlierCallDoesNotTakeTheNextCallsRunningTime() {
         val nodes = listOf(tool(), tool())
         val index = ToolTimingIndex.parse(nodes, listOf(record(1, 5_000L)), live = true)
-        assertNull(index.tool(0)?.elapsedMillis(8_000L))
-        assertEquals(3_000L, index.tool(1)?.elapsedMillis(8_000L))
+        assertNull(index.group(0, 0).elapsedMillis(8_000L))
+        assertEquals(3_000L, index.group(1, 1).elapsedMillis(8_000L))
         assertEquals(3_000L, index.group(0, 1).elapsedMillis(8_000L))
-        assertTrue(checkNotNull(index.tool(1)).ticking())
+        assertTrue(index.group(1, 1).ticking())
     }
 
     @Test
@@ -172,5 +176,30 @@ class ToolTimingIndexTest {
         ).group(0, 1)
         assertEquals(0L, summary.elapsedMillis(100_000L))
         assertFalse(summary.ticking())
+    }
+    @Test
+    fun aPreExecutionRejectionCompletesWithoutInventingAnInterval() {
+        val record = ToolCallExecution(0, ToolExecutionTiming.clockId, durationMs = 0L, endedMs = 2_000L)
+        val index = ToolTimingIndex.parse(listOf(tool()), listOf(record), live = true)
+        assertEquals(R.string.tool_timing_completed, index.toolStatus(0))
+        assertEquals(R.string.tool_timing_completed, index.group(0, 0).statusRes)
+        assertNull(index.group(0, 0).elapsedMillis(100_000L))
+    }
+    @Test
+    fun historyDoesNotPresentPartialRecordedIntervalsAsTheTotal() {
+        val nodes = listOf(tool(), result(), tool())
+        val completed = record(0, 1_000L, 2_000L)
+        val partial = listOf(
+            ToolCallExecution(1, ToolExecutionTiming.clockId),
+            ToolCallExecution(1, ToolExecutionTiming.clockId, endedMs = 4_000L, stopped = true),
+            record(1, 4_000L),
+        )
+        for (record in partial) {
+            val records = listOf(completed, record)
+            assertNull(ToolTimingIndex.parse(nodes, records).group(0, 2).elapsedMillis(4_000L))
+            assertEquals(2_000L, ToolTimingIndex.parse(nodes, records, live = true).group(0, 2).elapsedMillis(4_000L))
+        }
+        val rejected = ToolCallExecution(1, ToolExecutionTiming.clockId, durationMs = 0L, endedMs = 4_000L)
+        assertEquals(2_000L, ToolTimingIndex.parse(nodes, listOf(completed, rejected)).group(0, 2).elapsedMillis(4_000L))
     }
 }
