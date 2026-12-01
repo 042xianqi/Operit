@@ -32,3 +32,9 @@ Build 工作流在白名单扩展构建后调用 `prepare_signing.py`，签名�
 插件与脚本的 40 项元数据位于 app/config/builtin-extensions.json，由市场内置来源展示；offline-packs.json 保留模板、引擎和模型。运行时沿用既有已验证安装目录。两份目录共享发行标签和源码快照，资源附件继续按文件大小与 SHA-256 校验。
 
 资源准备生成 resources-v3 标签，作为双目录布局的独立发行；既有 resources-v2 公开附件不改写。签名构建的资源准备、产物校验与发布复用都必须包括 builtin-extensions.json。应用显式检查更新时选择维护者资源仓库最新正式资源发行，v2 读取 offline-packs.json 中的扩展，v3 读取 builtin-extensions.json。选择的发行必须带对应目录，目录缺失、标签不符或身份校验失败时报告错误。
+
+## 独立更新一个沙箱脚本
+
+仅更新代码执行器等单个沙箱脚本时，先把源码修复同步到 `main`。手动运行 Build，选择 `publishOfflineResources`，填写 `resource_extension=code_runner.js` 和已公开的 `resource_base_tag`。`publish_release` 保持 false，`resource_artifact_id` 留空。此路径不运行 Gradle，不改应用版本或创建应用 Release。
+
+准备器下载并核对基线资源，只重新打包指定脚本，要求其余扩展的源码指纹不变。生成目录、源码快照和总校验清单后执行严格校验，再调用既有不可变资源发布器。代码执行器通过公开入口回归后才进入准备与发布；发布器核对全部附件的大小和 SHA-256。原有固定资源产物入口继续保留。
