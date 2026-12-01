@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ThemeSourceDiagnosticsAndroidTest {
     private val manifest = ThemeScriptManifest(1, "assets/主题 main.js")
-    private val input = ThemeScriptContext(mode = "dark", colors = emptyMap(), settings = ThemeScriptSettings(emptyMap(), emptyMap(), emptyMap(), emptyMap()))
+    private val input = ThemeScriptContext(mode = "dark", viewport = com.ai.assistance.operit.data.theme.script.ThemeScriptViewport.fromPixels(1080, 1920, 3f, 1f), colors = emptyMap(), settings = ThemeScriptSettings(emptyMap(), emptyMap(), emptyMap(), emptyMap()))
     private fun bundle(source: String) = ThemeScriptBundle(manifest, source, emptyMap())
     private fun failure(action: () -> Unit): ThemeScriptFailure {
         try { action() } catch (failure: ThemeScriptFailure) { return failure }

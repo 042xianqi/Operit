@@ -17,7 +17,7 @@ object ThemeSourceCapabilities {
                     val child = descriptor.getElementDescriptor(index)
                     val next = path + name
                     val rule = ThemeSourceSchema.rule(descriptor, name, next)
-                    add(ThemeSourceCapability(next.joinToString("."), listOf(child.kind.toString(), if (child.isNullable) "null" else "", rule.description()).filter(String::isNotBlank).joinToString(" · ")))
+                    add(ThemeSourceCapability(next.joinToString("."), listOf(child.kind.toString(), if (next.firstOrNull() == "context") "readonly" else "", if (child.isNullable) "null" else "", rule.description()).filter(String::isNotBlank).joinToString(" · ")))
                     visit(child, next)
                 }
                 StructureKind.MAP -> visit(descriptor.getElementDescriptor(1), path + "*")

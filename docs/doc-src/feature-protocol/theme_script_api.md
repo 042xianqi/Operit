@@ -128,10 +128,11 @@ tsc --strict --target ES2020 --module commonjs --outDir dist plugins/examples/th
 - `appearance`：制作工程或导入包按当前模式展开的基础外观，传入时不再保留 `modes`
 - `colors`：将基础外观的当前模式色板应用到原生主题后生成的完整 36 个颜色 token
 - `settings`：当前角色/草稿的 strings、booleans、ints、floats；排除 `_uri`、`_path` 资源位置和 `custom_chat_title`
+- `viewport`：只读的 `widthDp`、`heightDp`、`widthSizeClass`、`density`、`fontScale`；分类界线为 600/840 dp，详见[窗口环境](theme_viewport.md)
 
 聊天内容、角色资料和工具配置不进入上下文。不提供 `require`、DOM、网络、定时器、文件读写、工具调用或 Java 桥；加载源码前移除 `NativeInterface`。每次求值创建独立实例。
 
-Promise、循环引用、未知字段、非法数值和不支持的机器版本产生诊断。脚本、参数和模式变化触发求值；草稿预览使用短暂防抖。错误记录日志并显示提示，不改写已保存参数。
+Promise、循环引用、未知字段、非法数值和不支持的机器版本产生诊断。脚本、参数、模式和宿主窗口环境变化触发求值；草稿预览使用短暂防抖。错误记录日志并显示提示，不改写已保存参数。
 
 容量与执行预算：
 

@@ -9610,4 +9610,5 @@
     <string name="studio_source_checking">等待源码检查</string>
     <string name="studio_source_close">关闭</string>
     <string name="studio_source_error_open">查看诊断</string>
+    <string name="studio_capability_viewport">预览画布：%1$.1f × %2$.1f dp · %3$s · density %4$.2f · fontScale %5$.2f。context.viewport 为只读环境。</string>
 </resources>

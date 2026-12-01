@@ -10,10 +10,11 @@ const protocol = "docs/doc-src/feature-protocol/";
 const files = new Map([
     [examples + "README.md", "README.md"],
     ...["theme_authoring_guide.md", "theme_script_api.md", "theme_settings_reference.md",
-        "theme_foundation_extensions.md", "theme_capabilities.md", "theme_source_acceptance.md", "theme_source_assistance.md"].map(name => [protocol + name, name]),
+        "theme_foundation_extensions.md", "theme_capabilities.md", "theme_source_acceptance.md", "theme_source_assistance.md", "theme_viewport.md"].map(name => [protocol + name, name]),
     [protocol + "theme_acceptance_checklist.md", "acceptance-current.md"],
     ["docs/TODO/feat/theme-script-api/03-verification.md", "verification-current.md"],
-    ...["oktheme.d.ts", "minimal.ts", "interaction.ts", "foundation.js", "capabilities.js",
+    ["docs/TODO/feat/theme-viewport/02-verification.md", "viewport-verification.md"],
+    ...["oktheme.d.ts", "minimal.ts", "interaction.ts", "foundation.js", "capabilities.js", "viewport.js",
         "starter/README.md", "starter/manifest.json", "starter/theme.json", "starter/assets/main.js"]
         .map(name => [examples + name, name]),
 ]);
@@ -91,7 +92,19 @@ async function inventory() {
     limits.MAX_PACKAGE_JSON_BYTES = constant(schema, "MAX_PACKAGE_JSON_BYTES");
     limits.MAX_ARCHIVE_BYTES = constant(archive, "MAX_ARCHIVE_BYTES");
     limits.MAX_ARCHIVE_ENTRIES = constant(archive, "MAX_ENTRIES");
-    return {apiVersion: 1, commonSurfaces, actions, pages, icons, colorTokens, textRoles, semanticText, settings, limits,
+    const viewportModel = await read("app/src/main/java/com/ai/assistance/operit/data/theme/script/ThemeScriptViewport.kt");
+    const viewportDeclaration = /export interface ThemeViewport \{([\s\S]*?)\}/.exec(declaration);
+    if (!viewportDeclaration) throw new Error("缺少 ThemeViewport 类型声明");
+    const viewportFields = [...viewportDeclaration[1].matchAll(/readonly\s+(\w+)\s*:/g)].map(match => match[1]);
+    const modelFields = [...viewportModel.slice(0, viewportModel.indexOf(") {"))
+        .matchAll(/val\s+(\w+)\s*:/g)].map(match => match[1]);
+    sameSet("ThemeViewport", viewportFields, modelFields);
+    const viewport = {documentation: "theme_viewport.md", example: "viewport.js", readonly: true, fields: viewportFields,
+        widthSizeClasses: {compact: {belowDp: constant(viewportModel, "MEDIUM_MIN_WIDTH_DP")},
+            medium: {fromDp: constant(viewportModel, "MEDIUM_MIN_WIDTH_DP"), belowDp: constant(viewportModel, "EXPANDED_MIN_WIDTH_DP")},
+            expanded: {fromDp: constant(viewportModel, "EXPANDED_MIN_WIDTH_DP")}},
+        fontScaleSource: "Android system font scale", densityUnit: "px/dp"};
+    return {apiVersion: 1, commonSurfaces, actions, pages, icons, colorTokens, textRoles, semanticText, settings, limits, viewport,
         sourceAssistance: {documentation: "theme_source_assistance.md", json: ["diagnostics", "fields", "targets", "enums", "imported-assets"], commonJs: "QuickJS compile-only diagnostics", capabilityPanel: "installed application models and Android SDK", minimumBlurSdk: 31}};
 }
 

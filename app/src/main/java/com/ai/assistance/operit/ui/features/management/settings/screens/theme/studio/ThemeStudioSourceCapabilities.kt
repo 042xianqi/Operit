@@ -20,7 +20,7 @@ import com.ai.assistance.operit.ui.theme.script.text.ThemeOutlinedTextField as O
 
 /** 查询直接读取当前安装包的目标与模型；系统限制与字段合法性分别说明。 */
 @Composable
-internal fun StudioSourceCapabilities(onDismiss: () -> Unit) {
+internal fun StudioSourceCapabilities(viewport: ThemeScriptViewport, onDismiss: () -> Unit) {
     var query by remember { mutableStateOf("") }
     val surfaceLabel = stringResource(R.string.studio_capability_surface)
     val iconLabel = stringResource(R.string.studio_capability_icon)
@@ -60,6 +60,7 @@ internal fun StudioSourceCapabilities(onDismiss: () -> Unit) {
                 Text(stringResource(R.string.studio_capability_version, BuildConfig.VERSION_NAME, ThemeScriptContract.API_VERSION, Build.VERSION.SDK_INT), style = MaterialTheme.typography.labelSmall)
                 Text(stringResource(if (Build.VERSION.SDK_INT >= 31) R.string.studio_capability_blur_available else R.string.studio_capability_blur_unavailable), style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.studio_capability_limits, ThemeScriptContract.MAX_ASSETS, ThemeScriptContract.MAX_SOURCE_BYTES / 1024, ThemeScriptContract.MAX_RESULT_BYTES / 1024, ThemeScriptContract.MAX_JSON_DEPTH), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.studio_capability_viewport, viewport.widthDp, viewport.heightDp, viewport.widthSizeClass, viewport.density, viewport.fontScale), style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.studio_capability_scope), style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(query, { query = it }, placeholder = { Text(stringResource(R.string.studio_capability_search)) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("theme-capability-search"))
                 LazyColumn(Modifier.weight(1f, fill = false).testTag("theme-capability-results")) {

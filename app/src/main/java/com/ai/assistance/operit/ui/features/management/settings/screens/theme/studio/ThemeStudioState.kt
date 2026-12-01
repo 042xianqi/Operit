@@ -51,6 +51,7 @@ import com.ai.assistance.operit.data.theme.script.ThemeScriptContract
 import com.ai.assistance.operit.data.theme.script.ThemeScriptDefaults
 import com.ai.assistance.operit.data.theme.script.ThemeScriptLayer
 import com.ai.assistance.operit.data.theme.script.ThemeScriptManifest
+import com.ai.assistance.operit.data.theme.script.ThemeScriptViewport
 import com.ai.assistance.operit.data.theme.script.ThemeScriptSurface
 import com.ai.assistance.operit.data.theme.script.ThemeStudioMetadata
 import com.ai.assistance.operit.data.theme.script.forMode
@@ -511,7 +512,7 @@ internal class ThemeStudioState(
             baseline = bundle
         }
     }
-    private suspend fun validateProject(snapshot: ThemePreferenceSnapshot) {
+    private suspend fun validateProject(snapshot: ThemePreferenceSnapshot, viewport: ThemeScriptViewport) {
         val current = bundle
         val prepared = withContext(Dispatchers.IO) {
             ThemeScriptBundleStore.validate(current)
@@ -520,7 +521,7 @@ internal class ThemeStudioState(
         for (previewMode in listOf("light", "dark")) {
             val values = session.currentValues.withBoolean("use_system_theme", false).withString("theme_mode", previewMode)
             val colors = resolveThemeColorScheme(context, snapshot.copy(values = values))
-            val result = ThemeScriptResolver.resolve(current, themeScriptContext(values, colors, previewMode == "dark", current.manifest.appearance))
+            val result = ThemeScriptResolver.resolve(current, themeScriptContext(values, colors, previewMode == "dark", viewport, current.manifest.appearance))
             try { ThemeScriptAssets.validateAppearance(result, prepared) }
             catch (failure: ThemeContractException) {
                 throw ThemeScriptFailure(ThemeSourceDiagnostic("${current.manifest.entry} → render(context)", failure.reason, failure.path))
@@ -543,10 +544,10 @@ internal class ThemeStudioState(
         val prepared = withContext(Dispatchers.IO) { ThemeScriptAssets.prepare(next, fontDirectory, bundle, images) }
         if (edit(decoded = prepared) { next }) { currentFolder = "assets"; refreshSource() }
     }
-    suspend fun exportProject(uri: Uri, snapshot: ThemePreferenceSnapshot): Boolean {
+    suspend fun exportProject(uri: Uri, snapshot: ThemePreferenceSnapshot, viewport: ThemeScriptViewport): Boolean {
         if (sourceDirty && !synchronizeSource()) return false
         return task {
-            validateProject(snapshot)
+            validateProject(snapshot, viewport)
             val avatar = DisplayPreferencesManager.getInstance(context).globalUserAvatarUri.first()
             withContext(Dispatchers.IO) {
                 val info = bundle.manifest.studio
@@ -558,12 +559,12 @@ internal class ThemeStudioState(
             }
         }
     }
-    suspend fun applyToRole(snapshot: ThemePreferenceSnapshot): Boolean {
+    suspend fun applyToRole(snapshot: ThemePreferenceSnapshot, viewport: ThemeScriptViewport): Boolean {
         if (sourceDirty && !synchronizeSource()) return false
         var staged: File? = null
         return task {
             try {
-                validateProject(snapshot)
+                validateProject(snapshot, viewport)
                 val file = withContext(Dispatchers.IO) { ThemeScriptBundleStore.create(context.filesDir, bundle).also { staged = it } }
                 val reference = Uri.fromFile(file).toString()
                 session.registerStagedAsset(reference)

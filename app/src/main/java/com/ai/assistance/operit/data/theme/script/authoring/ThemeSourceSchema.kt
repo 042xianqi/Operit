@@ -20,6 +20,7 @@ object ThemeSourceSchema {
         fun description(): String = when {
             choices.isNotEmpty() -> choices.joinToString(" | ")
             color -> "#RRGGBB | #AARRGGBB"
+            minimum != null && maximum == null -> "${if (exclusiveMinimum) ">" else "≥"} ${minimum.format()} $unit".trim()
             minimum != null -> "${if (exclusiveMinimum) "> " else ""}${minimum.format()}..${maximum?.format()} $unit".trim()
             maxLength != null -> "≤ $maxLength characters"
             else -> ""
@@ -44,6 +45,12 @@ object ThemeSourceSchema {
         if (name == "opacity") return range(0, 1)
         if (name == "strokeWidth") return range(0, 16, "dp")
         return when (model) {
+            "ThemeScriptViewport" -> when (name) {
+                "widthSizeClass" -> Rule(choices = ThemeScriptViewport.widthSizeClasses)
+                "widthDp", "heightDp" -> Rule(minimum = 0.0, unit = "dp")
+                "density", "fontScale" -> Rule(minimum = 0.0, exclusiveMinimum = true)
+                else -> Rule()
+            }
             "ThemeScriptSurface" -> when (name) {
                 "backgroundBlur" -> range(0, ThemeScriptContract.MAX_BACKGROUND_BLUR_DP, "dp; Android 12+")
                 "elevation" -> range(0, 24, "dp")
@@ -189,7 +196,7 @@ object ThemeSourceSchema {
         val primitive = value as? JsonPrimitive
         if (rule.minimum != null) {
             val number = primitive?.doubleOrNull
-            ensure(number != null && number.isFinite() && (if (rule.exclusiveMinimum) number > rule.minimum else number >= rule.minimum) && number <= requireNotNull(rule.maximum), "Allowed range: ${rule.description()}")
+            ensure(number != null && number.isFinite() && (if (rule.exclusiveMinimum) number > rule.minimum else number >= rule.minimum) && (rule.maximum == null || number <= rule.maximum), "Allowed range: ${rule.description()}")
         }
         if (rule.color) ensure(primitive?.content?.matches(Regex("#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?")) == true, "Expected ${rule.description()}")
         if (rule.maxLength != null) ensure(primitive != null && primitive.content.length <= rule.maxLength, rule.description())

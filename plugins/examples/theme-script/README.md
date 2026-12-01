@@ -6,6 +6,8 @@
 
 工作室源码页提供停笔检查、错误位置跳转、JSON 字段/目标/枚举/真实素材补全，以及当前安装包与 Android 系统的能力查询。JS 语法检查只编译，不执行脚本。操作与错误示例见[源码辅助](../../../docs/doc-src/feature-protocol/theme_source_assistance.md)。
 
+新增[只读窗口环境](../../../docs/doc-src/feature-protocol/theme_viewport.md)供响应式外观使用；`context.viewport` 及其字段由运行时冻结，不能赋值、删除或替换。
+
 ## 可以直接使用的文件
 
 | 文件 | 用途 |
@@ -14,6 +16,7 @@
 | [minimal.ts](minimal.ts) | 保留基础外观并根据模式计算样式 |
 | [foundation.js](foundation.js) | 页面渐变与独立文字样式，可作为 JS 入口导入 |
 | [interaction.ts](interaction.ts) | 原生状态过渡与涟漪，外部编译为 CommonJS JS |
+| [viewport.js](viewport.js) | 读取实际可用宽高 dp、宽度分类、density 和系统 fontScale，空输入框显示实测值 |
 | [capabilities.js](capabilities.js) | 页面渐变、独立发送按钮、输入提示和语义文字的组合示例 |
 | [oktheme.d.ts](oktheme.d.ts) | 与运行时目标集合对齐的完整类型声明 |
 

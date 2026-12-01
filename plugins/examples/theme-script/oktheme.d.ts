@@ -132,7 +132,18 @@ export interface Appearance {
     textStyles?: Partial<Record<TextTarget, Typography>>;
     modes?: Partial<Record<"light" | "dark", AppearanceMode>>;
 }
+/** 宿主实测的只读布局环境；赋值、删除、重定义和替换均被运行时冻结阻止。 */
+export interface ThemeViewport {
+    readonly widthDp: number;
+    readonly heightDp: number;
+    /** 按宽度 dp 分类：小于 600、600 至小于 840、至少 840。 */
+    readonly widthSizeClass: "compact" | "medium" | "expanded";
+    readonly density: number;
+    /** Android 系统字号缩放，不是主题自己的 font_scale 设置。 */
+    readonly fontScale: number;
+}
 export interface ThemeContext {
+    readonly viewport: ThemeViewport;
     readonly apiVersion: 1;
     readonly mode: "light" | "dark";
     readonly colors: Readonly<Record<ColorToken, Color>>;

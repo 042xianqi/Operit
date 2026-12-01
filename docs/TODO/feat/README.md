@@ -116,3 +116,5 @@
 - [工作区文件管理第一版](workspace-file-management/index.md) · `workspace-file-management`
 
 - [主题源码诊断、补全与能力查询](theme-source-assistance/index.md)
+
+- [只读窗口与显示环境](theme-viewport/index.md)

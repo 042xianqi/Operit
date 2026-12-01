@@ -4,6 +4,9 @@ import com.ai.assistance.operit.ui.features.conversation.chat.modules.voice.Voic
 import com.ai.assistance.operit.ui.theme.script.themeScriptDecoration
 
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptHost
+import com.ai.assistance.operit.ui.theme.script.ThemeScriptViewportBox
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import com.ai.assistance.operit.ui.theme.script.ThemeSystemStatusBarLayout
 
 import android.annotation.SuppressLint
@@ -246,7 +249,8 @@ fun OperitTheme(content: @Composable () -> Unit) {
 
     // 应用主题和自定义背景
     MaterialTheme(colorScheme = colorScheme, typography = customTypography) {
-    ThemeScriptHost(snapshot = themeSnapshot) {
+    ThemeScriptViewportBox(Modifier.fillMaxSize(), insets = WindowInsets.safeDrawing) { viewport ->
+    ThemeScriptHost(snapshot = themeSnapshot, viewport = viewport) {
     val renderedColors = MaterialTheme.colorScheme
     val renderedTypography = MaterialTheme.typography
     ThemeRevealHost(darkTheme = darkTheme) {
@@ -396,6 +400,7 @@ fun OperitTheme(content: @Composable () -> Unit) {
                 }
             }
         }
+    }
     }
     }
     }

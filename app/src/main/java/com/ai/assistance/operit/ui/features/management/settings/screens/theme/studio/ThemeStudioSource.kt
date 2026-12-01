@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.theme.script.authoring.*
+import com.ai.assistance.operit.data.theme.script.ThemeScriptViewport
 import com.ai.assistance.operit.ui.features.management.settings.screens.theme.studio.source.rememberThemeSourceHighlighting
 import com.ai.assistance.operit.ui.features.management.settings.screens.theme.studio.source.themeSourceColors
 import com.ai.assistance.operit.ui.components.ActionSheetItem
@@ -44,7 +45,7 @@ import kotlinx.coroutines.launch
 
 /** 三个文件共享一份工程；解析失败保留原稿，诊断和补全不会提交设计属性。 */
 @Composable
-internal fun StudioSource(state: ThemeStudioState, onImport: () -> Unit) {
+internal fun StudioSource(state: ThemeStudioState, viewport: ThemeScriptViewport, onImport: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var editor by remember(state.sourceFile) { mutableStateOf(TextFieldValue(state.sourceText)) }
@@ -183,5 +184,5 @@ internal fun StudioSource(state: ThemeStudioState, onImport: () -> Unit) {
             }
         }, confirmButton = { TextButton(onClick = { candidates = null }) { Text(stringResource(R.string.studio_source_close)) } })
     }
-    if (capabilities) StudioSourceCapabilities { capabilities = false }
+    if (capabilities) StudioSourceCapabilities(viewport) { capabilities = false }
 }

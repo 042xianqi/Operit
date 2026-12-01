@@ -28,7 +28,7 @@ class ThemeStudioSourceInteractionTest {
             runBlocking { state.load() }
             state.enterWorkspace(StudioWorkspace.Source)
             check(state.project != null)
-            compose.setContent { MaterialTheme { StudioSource(state, {}) } }
+            compose.setContent { MaterialTheme { StudioSource(state, com.ai.assistance.operit.data.theme.script.ThemeScriptViewport.fromPixels(1080, 1920, 3f, 1f), {}) } }
         }
     }
 

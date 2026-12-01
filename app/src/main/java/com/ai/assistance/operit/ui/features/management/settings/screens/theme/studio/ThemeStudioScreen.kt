@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntSize
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.data.theme.script.ThemeScriptViewport
 import com.ai.assistance.operit.ui.components.ActionSheetItem
 import com.ai.assistance.operit.ui.components.menu.WorkbenchDropdownMenu
 import com.ai.assistance.operit.data.preferences.ThemePreferenceValues
@@ -79,11 +80,14 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
     val window = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
-    val systemBars = WindowInsets.systemBars
+    val canvasInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     val viewport = IntSize(
-        (window.width - systemBars.getLeft(density, direction) - systemBars.getRight(density, direction)).coerceAtLeast(1),
-        (window.height - systemBars.getTop(density) - systemBars.getBottom(density)).coerceAtLeast(1),
+        (window.width - canvasInsets.getLeft(density, direction) - canvasInsets.getRight(density, direction)).coerceAtLeast(1),
+        (window.height - canvasInsets.getTop(density) - canvasInsets.getBottom(density)).coerceAtLeast(1),
     )
+    val scriptViewport = remember(viewport, density.density, density.fontScale) {
+        ThemeScriptViewport.fromPixels(viewport.width, viewport.height, density.density, density.fontScale)
+    }
     val state = remember(session, projectKey) { ThemeStudioState(context, session, projectKey, targetName) }
     val snapshot = LocalThemePreferenceSnapshot.current
     val scope = rememberCoroutineScope()
@@ -126,7 +130,7 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
         if (uri != null) scope.launch { state.importProject(uri) }
     }
     val exportProject = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri != null) scope.launch { if (state.exportProject(uri, snapshot)) notice = R.string.studio_exported }
+        if (uri != null) scope.launch { if (state.exportProject(uri, snapshot, scriptViewport)) notice = R.string.studio_exported }
     }
     Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         StudioTheme(edgeToEdgeDialog = true) {
@@ -184,7 +188,7 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             when (state.workspace) {
                                 StudioWorkspace.Design -> StudioDesign(state, viewport, previewCovered = expandedPreview || state.pagePreview.selectingPage != null, onPickTarget = { finishEditing(); picker = true }, onFullPreview = { finishEditing(); expandedPreview = true })
-                                StudioWorkspace.Source -> StudioSource(state, onImport = { importSource.launch(arrayOf("*/*")) })
+                                StudioWorkspace.Source -> StudioSource(state, scriptViewport, onImport = { importSource.launch(arrayOf("*/*")) })
                                 StudioWorkspace.Resources -> StudioResources(state, onImport = { importAsset.launch(arrayOf("*/*")) })
                             }
                         }
@@ -195,7 +199,7 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
                                 Text(stringResource(R.string.studio_role_draft_hint), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             IconButton(onClick = { finishEditing(); scope.launch { if (state.saveProjectDraft()) notice = R.string.studio_draft_saved } }, enabled = !state.busy) { Icon(Icons.Default.Save, stringResource(R.string.studio_save_draft)) }
-                            Button(onClick = { finishEditing(); scope.launch { if (state.applyToRole(snapshot)) onClose() } }, enabled = !state.busy) { Text(stringResource(R.string.studio_apply_to_role)) }
+                            Button(onClick = { finishEditing(); scope.launch { if (state.applyToRole(snapshot, scriptViewport)) onClose() } }, enabled = !state.busy) { Text(stringResource(R.string.studio_apply_to_role)) }
                         }
                     } else if (!state.busy) {
                         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -567,6 +567,7 @@ SVG 仅允许以下元素：`svg/g/path/rect/circle/ellipse/line/polyline/polygo
 | `mode` | `"light"` 或 `"dark"` | 实际生效模式；跟随系统时应读这里 |
 | `colors` | 全部 36 个 token 到颜色字符串的只读对象 | 原生色板应用基础外观当前模式 palette 后的颜色 |
 | `appearance` | 只读 `Appearance` | 基础外观按当前模式展开，`modes` 已清空 |
+| `viewport` | 只读 `ThemeViewport` | 实际可用宽高 dp、宽度分类、像素密度与系统字号缩放，见[窗口环境](theme_viewport.md) |
 | `settings.strings` | 字符串到字符串的只读映射 | 当前角色/草稿主题设置，已过滤资源位置与标题 |
 | `settings.booleans` | 字符串到布尔的只读映射 | 既有主题开关 |
 | `settings.ints` | 字符串到整数的只读映射 | 既有颜色等整数配置，可能缺键 |
@@ -576,7 +577,9 @@ SVG 仅允许以下元素：`svg/g/path/rect/circle/ellipse/line/polyline/polygo
 
 `colors` 在调用前生成。本次 JS 再修改返回值的 palette，不会让同一调用中的 `context.colors` 重新计算；需要同步使用计算后的色值时，先保存在局部变量，再同时写入返回色板和相应部件。
 
-主题设置目录见 [完整只读参数](theme_settings_reference.md)。所有 `_uri`、`_path` 后缀的字符串和 `custom_chat_title` 被排除；没有设备资源路径、聊天内容、角色资料、工具配置或布局快照。原有整数 ARGB 颜色可能是负数，与 Appearance 的十六进制字符串不同；缺键与数值 0 也不同。
+主题设置目录见 [完整只读参数](theme_settings_reference.md)。所有 `_uri`、`_path` 后缀的字符串和 `custom_chat_title` 被排除；没有设备资源路径、聊天内容、角色资料、工具配置或逐组件布局快照。原有整数 ARGB 颜色可能是负数，与 Appearance 的十六进制字符串不同；缺键与数值 0 也不同。
+
+窗口环境由宿主测量，先于主题内容确定；普通重组复用结果，尺寸或系统缩放变化后重新求值。工作室小预览与全屏使用同一逻辑画布，显示缩放不改变脚本收到的 dp；主题页内嵌样例使用独立预览窗口。字段、冻结规则、尺寸边界与手机步骤见[只读窗口与显示环境](theme_viewport.md)，可复制入口见 [viewport.js](../../../plugins/examples/theme-script/viewport.js)。
 
 ### 保留可视化编辑的结果
 
