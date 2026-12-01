@@ -18,6 +18,8 @@
 - [工具标签示例导致旧会话持续返回 400](tool-history-invalid-names/index.md)
 
 - [插入消息后的气泡显示积压](steered-stream-display-backlog/index.md)
+
+- [角色卡模型索引偏好类型修复](character-card-numeric-preferences/index.md)
 - [只记录当前对话绑定的工作区](workspace-write-monitor-lock/index.md)
 - [Waifu 头像对齐回复正文](waifu-avatar-body-alignment/index.md)
 
