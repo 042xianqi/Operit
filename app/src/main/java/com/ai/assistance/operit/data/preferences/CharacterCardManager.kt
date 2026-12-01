@@ -121,7 +121,8 @@ class CharacterCardManager private constructor(private val context: Context) {
                 require(value in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) {
                     "角色卡模型索引超出 Int 范围: ${key.name}"
                 }
-                intPreferencesKey(key.name) to value.toInt()
+                // 偏好键的 to 返回 DataStore 的 Preferences.Pair，这里需要可解构的 Kotlin Pair。
+                kotlin.Pair(intPreferencesKey(key.name), value.toInt())
             }
             // 所有索引校验完成后才写入，保留原索引值且不产生溢出截断或部分迁移。
             normalizedIndices.forEach { (key, value) -> preferences[key] = value }

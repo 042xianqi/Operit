@@ -20,6 +20,8 @@ status: reviewing
 
 ## 验证与交付
 
+首版 `36c8648fa` 的 CI 在 `:app:compileDebugKotlin` 报错。DataStore 偏好键的 `to` 会构造 `Preferences.Pair`。迁移收集阶段改为显式构造 `kotlin.Pair`，供写回阶段解构。
+
 4 个修改文件通过 UTF-8 严格解码、git diff --check 与本地文档链接检查，两个 Kotlin 文件通过 PSI 语法解析。本地没有运行 Kotlin 类型检查、6 个回归用例或应用构建；语法检查不能证明编译或测试通过。
 
 改动提交独立分支和目标 dev 的 PR，交付时发起 assembleDebug 与 Android Tests，确认启动后停止查询。远端编译、回归结果与新版本真机效果仍待验证。手机上的实际配置和应用安装未修改。
