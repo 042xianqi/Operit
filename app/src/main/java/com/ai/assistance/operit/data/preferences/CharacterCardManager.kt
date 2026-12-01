@@ -45,7 +45,7 @@ import java.util.Locale
 private val Context.characterCardDataStore by
     versionedPreferencesDataStore(
         name = "character_cards",
-        currentVersion = 1,
+        currentVersion = 2,
     ) { appContext ->
         CharacterCardSchemaMigration(appContext)
     }
@@ -64,6 +64,7 @@ private class CharacterCardSchemaMigration(
         when (version) {
             0 -> versionZeroResult =
                 CharacterCardManager.migratePreferencesFromVersionZero(context, preferences)
+            1 -> CharacterCardManager.migratePreferencesFromVersionOne(preferences)
             else -> missingPreferencesSchemaMigration(version)
         }
     }
@@ -107,6 +108,23 @@ class CharacterCardManager private constructor(private val context: Context) {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: CharacterCardManager(context.applicationContext).also { INSTANCE = it }
             }
+        }
+
+        internal fun migratePreferencesFromVersionOne(preferences: MutablePreferences) {
+            // 同名偏好可能保存为 Long；先读取原始值，避免按 Int 取值时在迁移前触发类型转换异常。
+            val normalizedIndices = preferences.asMap().mapNotNull { (key, value) ->
+                if (!key.name.startsWith("character_card_") ||
+                    !key.name.endsWith("_chat_model_index") || value !is Long
+                ) {
+                    return@mapNotNull null
+                }
+                require(value in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) {
+                    "角色卡模型索引超出 Int 范围: ${key.name}"
+                }
+                intPreferencesKey(key.name) to value.toInt()
+            }
+            // 所有索引校验完成后才写入，保留原索引值且不产生溢出截断或部分迁移。
+            normalizedIndices.forEach { (key, value) -> preferences[key] = value }
         }
 
         internal suspend fun migratePreferencesFromVersionZero(
