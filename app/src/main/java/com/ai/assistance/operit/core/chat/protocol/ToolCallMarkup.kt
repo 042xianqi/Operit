@@ -56,8 +56,10 @@ internal object ToolCallMarkup {
                 val tail = attrs.substring((nameAttr?.range?.last?.plus(1)) ?: 0)
                 val partial = partialName.matchEntire(tail)
                 val prefix = partial?.groupValues?.get(1).orEmpty().trimEnd()
+                // 流末尾可能刚写完后缀标签名，尚未来得及输出名字属性。
+                val cutAfterSuffixedTag = '_' in tag && attrs.isBlank()
                 return start.takeIf {
-                    isCallableName(name) || (nameAttr == null && partial != null &&
+                    cutAfterSuffixedTag || isCallableName(name) || (nameAttr == null && partial != null &&
                         (prefix.isEmpty() || isCallableName(prefix)))
                 }
             }

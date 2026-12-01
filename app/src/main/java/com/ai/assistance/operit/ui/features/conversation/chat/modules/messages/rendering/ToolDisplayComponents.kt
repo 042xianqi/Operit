@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.core.chat.protocol.XmlEscaper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -314,28 +315,6 @@ internal fun FormattedXmlText(text: String, textColor: Color, modifier: Modifier
     )
 }
 
-private fun unescapeXmlForDisplay(input: String): String {
-    var result = input
-
-    if (result.startsWith("<![CDATA[") && result.endsWith("]]>") ) {
-        result = result.substring(9, result.length - 3)
-    }
-
-    if (result.endsWith("]]>") ) {
-        result = result.substring(0, result.length - 3)
-    }
-
-    if (result.startsWith("<![CDATA[") ) {
-        result = result.substring(9)
-    }
-
-    return result.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-}
-
 private fun normalizeIndentForDisplay(line: String): String {
     if (line.isEmpty()) return line
 
@@ -394,7 +373,7 @@ private fun normalizeToolDisplayForStrictProxy(toolName: String, params: String)
 }
 
 private fun normalizeEscapedTextForDisplay(input: String): String {
-    val unescaped = unescapeXmlForDisplay(input).replace("\\\"", "\"")
+    val unescaped = XmlEscaper.unescape(input, stripCdata = true)
     val trimmed = unescaped.trim()
 
     return if (
@@ -422,7 +401,7 @@ private fun parseProxyJsonParamsToXml(input: String): String? {
                 while (keys.hasNext()) {
                     val key = keys.next()
                     val valueText = jsonValueToParamText(obj.opt(key))
-                    lines.add("<param name=\"${escapeXmlAttribute(key)}\">${escapeXmlText(valueText)}</param>")
+                    lines.add("<param name=\"${XmlEscaper.escapeAttribute(key)}\">${XmlEscaper.escapeText(valueText)}</param>")
                 }
                 lines.joinToString("\n")
             }
@@ -431,7 +410,7 @@ private fun parseProxyJsonParamsToXml(input: String): String? {
                 val lines = mutableListOf<String>()
                 for (index in 0 until array.length()) {
                     val valueText = jsonValueToParamText(array.opt(index))
-                    lines.add("<param name=\"$index\">${escapeXmlText(valueText)}</param>")
+                    lines.add("<param name=\"$index\">${XmlEscaper.escapeText(valueText)}</param>")
                 }
                 lines.joinToString("\n")
             }
@@ -448,22 +427,6 @@ private fun jsonValueToParamText(value: Any?): String {
         is String -> value
         else -> value.toString()
     }
-}
-
-private fun escapeXmlAttribute(input: String): String {
-    return input
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\"", "&quot;")
-        .replace("'", "&apos;")
-}
-
-private fun escapeXmlText(input: String): String {
-    return input
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
 }
 
 private fun buildToolSemanticDescription(

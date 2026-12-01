@@ -185,14 +185,14 @@ object MessageSectionCodec {
         val body = if (complete) extractBody(raw) else raw.substringAfter('>', "")
         val params = linkedMapOf<String, String>()
         ChatMarkupRegex.toolParamPattern.findAll(body).forEach { match ->
-            params[match.groupValues[1]] = unescapeXml(if (forDisplay) match.groupValues[2] else match.groupValues[2].trim())
+            params[match.groupValues[1]] = XmlEscaper.unescape(if (forDisplay) match.groupValues[2] else match.groupValues[2].trim())
         }
         if (!complete) {
             // 参数正文正在生成时也可展示；不补闭合标签，不将展示投影写回原文。
             val opening = Regex("""<param\s+name="([^"]+)">""").findAll(body).lastOrNull()
             if (opening != null) {
                 val value = body.substring(opening.range.last + 1)
-                if (!value.contains("</param>")) params[opening.groupValues[1]] = unescapeXml(value)
+                if (!value.contains("</param>")) params[opening.groupValues[1]] = XmlEscaper.unescape(value)
             }
         }
         return MessageSection.ToolCall(name = name, params = params, raw = raw)
@@ -241,7 +241,7 @@ object MessageSectionCodec {
 
     private fun renderToolCall(section: MessageSection.ToolCall): String {
         val params = section.params.entries.joinToString(separator = "") { (name, value) ->
-            "<param name=\"$name\">${escapeXml(value)}</param>"
+            "<param name=\"$name\">${XmlEscaper.escape(value)}</param>"
         }
         return "<tool name=\"${section.name}\">$params</tool>"
     }
@@ -285,20 +285,6 @@ object MessageSectionCodec {
         if (value.isNotEmpty()) {
             sections.add(MessageSection.Text(value))
         }
-    }
-
-    private fun escapeXml(text: String): String {
-        return text.replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace("\"", "&quot;")
-    }
-
-    private fun unescapeXml(text: String): String {
-        return text.replace("&quot;", "\"")
-            .replace("&gt;", ">")
-            .replace("&lt;", "<")
-            .replace("&amp;", "&")
     }
 
     private fun mergeText(sections: List<MessageSection>): List<MessageSection> {

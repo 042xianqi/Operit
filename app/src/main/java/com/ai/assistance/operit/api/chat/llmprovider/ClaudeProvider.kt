@@ -8,7 +8,6 @@ import com.ai.assistance.operit.api.chat.error.ResponseJson
 import com.ai.assistance.operit.api.chat.error.ProviderResponseErrors
 import com.ai.assistance.operit.api.chat.error.FirstTokenTimeoutException
 import com.ai.assistance.operit.api.chat.keypool.*
-import com.ai.assistance.operit.util.toolmarkup.ToolResultMarkup
 import android.content.Context
 import com.ai.assistance.operit.util.logging.AppLogger
 import com.ai.assistance.operit.R
@@ -343,24 +342,6 @@ open class ClaudeProvider(
     /**
      * XML转义/反转义工具
      */
-    private object XmlEscaper {
-        fun escape(text: String): String {
-            return text.replace("&", "&amp;")
-                    .replace("<", "&lt;")
-                    .replace(">", "&gt;")
-                    .replace("\"", "&quot;")
-                    .replace("'", "&apos;")
-        }
-
-        fun unescape(text: String): String {
-            return text.replace("&lt;", "<")
-                    .replace("&gt;", ">")
-                    .replace("&quot;", "\"")
-                    .replace("&apos;", "'")
-                    .replace("&amp;", "&")
-        }
-    }
-
     private fun sanitizeToolCallId(raw: String): String {
         val sb = StringBuilder(raw.length)
         for (ch in raw) {
@@ -403,15 +384,7 @@ open class ClaudeProvider(
         matches.forEach { match ->
             val toolName = match.groupValues[2]
             val toolBody = match.groupValues[3]
-
-            // 解析参数
-            val input = JSONObject()
-
-            ChatMarkupRegex.toolParamPattern.findAll(toolBody).forEach { paramMatch ->
-                val paramName = paramMatch.groupValues[1]
-                val paramValue = XmlEscaper.unescape(paramMatch.groupValues[2].trim())
-                input.put(paramName, paramValue)
-            }
+            val input = StructuredToolCallBridge.parseXmlToolParameters(toolName, toolBody)
 
             // 构建tool_use对象（Claude格式）
             val toolNamePart = sanitizeToolCallId(toolName)
@@ -437,29 +410,11 @@ open class ClaudeProvider(
      */
     private fun parseXmlToolResults(content: String): Pair<String, List<Pair<String, String>>?> {
         if (!enableToolCall) return Pair(content, null)
-        
-        val matches = ChatMarkupRegex.toolResultAnyPattern.findAll(content)
-        
-        if (!matches.any()) {
-            return Pair(content, null)
-        }
-        
-        val results = mutableListOf<Pair<String, String>>()
-        var textContent = content
-        matches.forEach { match ->
-            val fullContent = match.groupValues[2].trim()
-            val resultContent = ToolResultMarkup.contentFromBody(fullContent).trim()
-            
-            val openingTag = match.value.substringBefore('>')
-            val resultName =
-                ChatMarkupRegex.nameAttr.find(openingTag)?.groupValues?.getOrNull(1).orEmpty()
-            results.add(Pair(resultName, resultContent))
-            textContent = textContent.replace(match.value, "").trim()
-            
+        val (textContent, results) = StructuredToolCallBridge.parseXmlToolResultsPairs(content)
+        results?.forEach { (resultName, resultContent) ->
             AppLogger.d("AIService", "解析Claude tool_result $resultName, content length=${resultContent.length}")
         }
-        
-        return Pair(textContent.trim(), results)
+        return Pair(textContent, results)
     }
     
     /**

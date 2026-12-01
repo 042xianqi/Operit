@@ -2,6 +2,7 @@ package com.ai.assistance.operit.core.chat.media
 
 import android.content.Context
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.core.chat.protocol.XmlEscaper
 
 object MediaLinkBuilder {
     fun image(context: Context, id: String): String {
@@ -20,16 +21,7 @@ object MediaLinkBuilder {
         return context.getString(
             R.string.conversation_media_file_link,
             id,
-            escapeXmlAttribute(fileName),
+            XmlEscaper.escapeAttribute(fileName),
         )
-    }
-
-    private fun escapeXmlAttribute(value: String): String {
-        return value
-            .replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace("\"", "&quot;")
-            .replace("'", "&apos;")
     }
 }
