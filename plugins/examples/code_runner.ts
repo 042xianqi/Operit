@@ -109,11 +109,11 @@ const codeRunner = (function () {
   type RunnerLanguage = "javascript" | "python" | "ruby" | "go" | "rust" | "c" | "cpp";
   type RunnerConfig = { runtime?: "node" | "sandbox"; flags?: string[]; args?: string[] };
   type RunParams = {
-    action?: "run" | "help";
-    lang?: RunnerLanguage;
+    action?: "run" | "help" | "";
+    lang?: RunnerLanguage | "";
     code?: string;
     file_path?: string;
-    config?: RunnerConfig;
+    config?: RunnerConfig | null;
   };
   type CodeSource = { kind: "code"; code: string } | { kind: "file"; path: string };
   const RUNNER_LANGUAGES: RunnerLanguage[] = ["javascript", "python", "ruby", "go", "rust", "c", "cpp"];
@@ -178,23 +178,24 @@ const codeRunner = (function () {
   async function run(params: RunParams) {
     checkObject(params, "参数");
     checkFields(params, ["action", "lang", "code", "file_path", "config", ...HOST_RUNTIME_FIELDS], "run");
-    const action = params.action === undefined ? "run" : params.action;
+    // 详情页提交所有输入框：空文本为 ""，空对象输入框为 null。非空文本保留原文。
+    const action = params.action === undefined || params.action === "" ? "run" : params.action;
+    const lang = params.lang === "" ? undefined : params.lang;
+    const code = params.code === "" ? undefined : params.code;
+    const filePath = params.file_path === "" ? undefined : params.file_path;
     if (action !== "run" && action !== "help") throw new Error("action 只支持 run 或 help");
-    if (params.lang !== undefined && !RUNNER_LANGUAGES.includes(params.lang)) {
+    if (lang !== undefined && !RUNNER_LANGUAGES.includes(lang)) {
       throw new Error(`lang 只支持: ${RUNNER_LANGUAGES.join(", ")}`);
     }
     if (action === "help") {
-      if (params.code !== undefined || params.file_path !== undefined || params.config !== undefined) {
+      if (code !== undefined || filePath !== undefined || params.config != null) {
         throw new Error("help 只接受 action 和可选 lang，不执行代码或处理 config");
       }
-      return runnerHelp(params.lang);
+      return runnerHelp(lang);
     }
-    const lang = params.lang;
     if (lang === undefined) throw new Error("运行时必须提供 lang；action=help 查询支持的语言");
-    const hasCode = params.code !== undefined;
-    const hasFile = params.file_path !== undefined;
-    if (hasCode === hasFile) throw new Error("code 和 file_path 必须且只能提供一个");
-    const config: RunnerConfig = params.config === undefined ? {} : params.config;
+    const source = sourceFromParams(code, filePath);
+    const config: RunnerConfig = params.config ?? {};
     checkObject(config, "config");
     checkFields(config, ["runtime", "flags", "args"], "config");
     const args = checkStringArray(config.args, "config.args");
@@ -205,7 +206,6 @@ const codeRunner = (function () {
     if (lang === "rust" && config.flags?.some(flag => /^(?:--target|--profile|--target-dir|--artifact-dir|--out-dir)(?:=|$)/.test(flag))) {
       throw new Error("Rust 暂不支持自定义 target、profile 或输出目录");
     }
-    const source = sourceFromParams(params);
     if (lang === "javascript" && config.runtime === "sandbox") {
       if (args.length > 0 || (config.flags !== undefined && config.flags.length > 0)) {
         throw new Error("sandbox 不支持 config.flags 或 config.args；需要这些选项时使用 node");
@@ -239,17 +239,20 @@ const codeRunner = (function () {
     }
   }
 
-  function sourceFromParams(params: RunParams): CodeSource {
-    if (params.code !== undefined) {
-      if (typeof params.code !== "string" || params.code.trim().length === 0 || params.code.includes("\0")) {
+  function sourceFromParams(code?: string, filePath?: string): CodeSource {
+    const hasCode = code !== undefined;
+    const hasFile = filePath !== undefined;
+    if (hasCode === hasFile) throw new Error("code 和 file_path 必须且只能提供一个");
+    if (code !== undefined) {
+      if (typeof code !== "string" || code.trim().length === 0 || code.includes("\0")) {
         throw new Error("code 必须是非空且无 NUL 字符的字符串");
       }
-      return { kind: "code", code: params.code };
+      return { kind: "code", code };
     }
-    if (typeof params.file_path !== "string" || params.file_path.trim().length === 0 || params.file_path.includes("\0")) {
+    if (typeof filePath !== "string" || filePath.trim().length === 0 || filePath.includes("\0")) {
       throw new Error("file_path 必须是非空且无 NUL 字符的字符串");
     }
-    return { kind: "file", path: params.file_path };
+    return { kind: "file", path: filePath };
   }
 
 
