@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
+import android.os.SystemClock
 import android.system.Os
 import com.ai.assistance.operit.util.logging.AppLogger
 import androidx.appcompat.app.AppCompatDelegate
@@ -63,6 +64,7 @@ import com.ai.assistance.showerclient.ShowerEnvironment
 import com.ai.assistance.showerclient.ShowerLogSink
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -97,6 +99,8 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
 
     // 应用级协程作用域
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val firstChatMessageDrawn = AtomicBoolean(false)
+    private var processStartedAtElapsedMs = 0L
     private var memoryAutoSaveScheduler: MemoryAutoSaveScheduler? = null
     private val mainInitializationLock = Any()
     @Volatile
@@ -117,6 +121,7 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
 
     override fun onCreate() {
         super.onCreate()
+        processStartedAtElapsedMs = SystemClock.elapsedRealtime()
         com.ai.assistance.operit.ui.common.oktoast.OKToast.initialize(this)
         val startTime = System.currentTimeMillis()
         appStartupTimeMs = startTime
@@ -145,6 +150,18 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         }
 
         globalImageLoader = ImageLoader.Builder(this).build()
+    }
+
+    internal fun onFirstChatMessageDrawn() {
+        if (!firstChatMessageDrawn.compareAndSet(false, true)) return
+        val elapsedMs = SystemClock.elapsedRealtime() - processStartedAtElapsedMs
+        // 排到本帧绘制之后，避免构建词典与第一屏历史消息争用资源。
+        applicationScope.launch(Dispatchers.Main) {
+            AppLogger.d(TAG, "【启动计时】首条历史消息绘制=${elapsedMs}ms")
+            withContext(Dispatchers.Default) {
+                TextSegmenter.initialize(applicationContext)
+            }
+        }
     }
 
     fun initializeMainApplication() {
@@ -294,13 +311,6 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         LanguageFactory.init()
         AppLogger.d(TAG, "【启动计时】语言工厂初始化完成 - ${System.currentTimeMillis() - startTime}ms")
 
-        // 后台预热 TextSegmenter，避免首次搜索记忆时才触发 Jieba 初始化
-        applicationScope.launch {
-            val segmenterStartTime = System.currentTimeMillis()
-            TextSegmenter.initialize(applicationContext)
-            AppLogger.d(TAG, "【启动计时】TextSegmenter预热完成（异步） - ${System.currentTimeMillis() - segmenterStartTime}ms")
-        }
-        
         // Initialize WaifuMessageProcessor
         WaifuMessageProcessor.initialize(applicationContext)
         AppLogger.d(TAG, "【启动计时】WaifuMessageProcessor初始化完成 - ${System.currentTimeMillis() - startTime}ms")

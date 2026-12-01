@@ -67,6 +67,27 @@ data class TokenStatsInsightsTotals(
     val cost: TokenStatsCostSummary,
     val statusCounts: Map<String, Long>,
     val unknownStatusRequests: Long,
+    val cacheReadCoverage: TokenStatsCacheReadCoverage? = null,
+)
+
+/** 输入按已经记录的分量累计；完全没有已知分量时保留未知，不把缺失当作零。 */
+internal val TokenStatsInsightsTotals.knownInputTokens: Long?
+    get() {
+        val parts = listOf(uncachedInput, cachedInput, cacheWrite)
+        if (requests > 0L && parts.none { it.knownEventCount > 0L }) return null
+        return parts.fold(0L) { sum, part -> TokenCostCalculator.saturatedAdd(sum, part.knownSum) }
+    }
+
+internal val TokenStatsInsightsTotals.isInputFullyKnown: Boolean
+    get() = uncachedInput.isFullyKnown && cachedInput.isFullyKnown && cacheWrite.isFullyKnown
+
+/** 比率只用三类输入均已知且非负的成功用量事实；其他请求列为排除，历史批次按请求数计覆盖。 */
+data class TokenStatsCacheReadCoverage(
+    val completeRequests: Long,
+    /** 缺少有效用量或输入拆分的全部请求，包括无事实的失败、取消日志。 */
+    val missingRequests: Long,
+    val cachedInputTokens: Double,
+    val totalInputTokens: Double,
 )
 
 /** 无法根据已知总输入拆开的费用单列，避免伪造四类分摊。 */
@@ -109,6 +130,7 @@ data class TokenStatsInsightsOverview(
     val costComposition: TokenStatsInsightsCostComposition,
     val models: List<TokenStatsInsightsBreakdown>,
     val configurations: List<TokenStatsInsightsConfiguration>,
+    /** 空用途仅统计同时未记录执行模型的请求；已知子代理调用在 executionModels 中展示。 */
     val functions: List<TokenStatsInsightsBreakdown>,
     val peakPeriods: List<TokenStatsInsightsBreakdown>,
     val buckets: List<TokenStatsInsightsBucket>,

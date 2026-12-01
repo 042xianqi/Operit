@@ -59,19 +59,18 @@ internal fun WaifuProcessToolCard(
         name = if (request != null) requestContent.name else resultContent.name,
         parameters = requestContent.parameters,
     )
-    val timing = call.requestIndex?.let { LocalToolTimingIndex.current.tool(it) }
-    val elapsed = if (timing != null) waifuElapsedLabel(timing) else ""
+    val requestStatus = call.requestIndex?.let { LocalToolTimingIndex.current.toolStatus(it) }
     val normalizedStatus = content.status?.lowercase()
     val state = when {
         normalizedStatus == "success" -> stringResource(R.string.success)
         normalizedStatus == "error" -> stringResource(R.string.failed)
         content.status != null -> content.status
         result != null -> stringResource(R.string.tool_result_block)
-        else -> stringResource(R.string.tool_call_block)
+        else -> stringResource(requestStatus ?: R.string.tool_call_block)
     }
     WaifuProcessToolRow(
         name = content.name.ifBlank { stringResource(R.string.unknown_tool) },
-        status = listOf(state, elapsed).filter(String::isNotEmpty).joinToString(" · "),
+        status = state,
         details = "",
         textColor = textColor,
         isError = normalizedStatus == "error",

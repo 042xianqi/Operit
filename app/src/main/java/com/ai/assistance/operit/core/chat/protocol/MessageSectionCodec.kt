@@ -82,15 +82,45 @@ object MessageSectionCodec {
         }
     }
 
-    private val textBoundary = Regex("(`+|(?m)^[ \\t]{0,3}~{3,})|<([A-Za-z][A-Za-z0-9_.:-]*)\\b")
+    private const val quoteMarker = " {0,3}>[ \\t]?"
+    private val textBoundary = Regex(
+        "(^(?:$quoteMarker)+[ \\t]{0,3}(?:`{3,}|~{3,})|`+|^[ \\t]{0,3}~{3,})|" +
+            "<([A-Za-z][A-Za-z0-9_.:-]*)\\b",
+        RegexOption.MULTILINE,
+    )
+    private val lineBreak = Regex("\\r\\n|[\\r\\n]")
+
+    /** 引用围栏只在同一引用层内延续，退出引用后恢复正文扫描。 */
+    private fun skipQuotedFence(content: String, afterMarker: Int, depth: Int, delimiter: String): Int {
+        val quotePrefix = Regex("(?:$quoteMarker){$depth}")
+        val closer = Regex("[ \\t]{0,3}${delimiter.first()}{${delimiter.length},}[ \\t]*")
+        var lineStart = lineBreak.find(content, afterMarker)?.range?.last?.plus(1) ?: return content.length
+        while (lineStart < content.length) {
+            val prefix = quotePrefix.matchAt(content, lineStart) ?: return lineStart
+            val lineEnd = lineBreak.find(content, prefix.range.last + 1)
+            val bodyEnd = lineEnd?.range?.first ?: content.length
+            if (closer.matches(content.substring(prefix.range.last + 1, bodyEnd))) {
+                return lineEnd?.range?.last?.plus(1) ?: content.length
+            }
+            lineStart = lineEnd?.range?.last?.plus(1) ?: return content.length
+        }
+        return content.length
+    }
 
     /** 逐段扫描正文，避免反复寻找同一个远处标签；工具和思考正文按外层边界读取。 */
-    private fun findNextStructuralTag(content: String, start: Int): MatchResult? {
+    internal fun findNextStructuralTag(content: String, start: Int): MatchResult? {
         var scan = start
         while (scan < content.length) {
             val boundary = textBoundary.find(content, scan) ?: return null
-            val delimiter = boundary.groupValues[1].trimStart()
-            if (delimiter.isNotEmpty()) {
+            val matchedMarker = boundary.groupValues[1]
+            if (matchedMarker.isNotEmpty()) {
+                val quoteDepth = matchedMarker.count { it == '>' }
+                if (quoteDepth > 0) {
+                    val delimiter = matchedMarker.takeLastWhile { it == '`' || it == '~' }
+                    scan = skipQuotedFence(content, boundary.range.last + 1, quoteDepth, delimiter)
+                    continue
+                }
+                val delimiter = matchedMarker.trimStart()
                 val markerStart = boundary.range.first
                 var backslashStart = markerStart
                 while (backslashStart > 0 && content[backslashStart - 1] == '\\') backslashStart--
@@ -125,7 +155,7 @@ object MessageSectionCodec {
             val normalized = tagName.lowercase()
             if (ThinkingMarkup.isThinkingTag(normalized) || (normalized == "search" || normalized == "status" || normalized == "meta") ||
                 ChatMarkupRegex.isToolTagName(normalized) || ChatMarkupRegex.isToolResultTagName(normalized)) {
-                return structuralTag.find(content, boundary.range.first)
+                return structuralTag.matchAt(content, boundary.range.first)
             }
             val end = findBlockEnd(content, boundary.range.first, tagName)
             scan = if (end >= 0) end else boundary.range.last + 1
@@ -221,7 +251,7 @@ object MessageSectionCodec {
         return "<tool_result name=\"${section.name}\"$status><content>${section.content}</content></tool_result>"
     }
 
-    private fun findBlockEnd(
+    internal fun findBlockEnd(
         content: String,
         start: Int,
         tagName: String,

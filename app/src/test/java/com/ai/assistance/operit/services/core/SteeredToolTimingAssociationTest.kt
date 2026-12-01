@@ -13,8 +13,14 @@ import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.r
 import com.ai.assistance.operit.util.markdown.MarkdownNodeStable
 import com.ai.assistance.operit.util.markdown.MarkdownProcessorType
 import com.ai.assistance.operit.util.stream.MutableSharedStream
+import com.ai.assistance.operit.util.stream.MutableSharedStreamImpl
 import com.ai.assistance.operit.util.stream.SharedStream
+import com.ai.assistance.operit.util.stream.StreamLogger
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -50,25 +56,32 @@ class SteeredToolTimingAssociationTest {
 
     @Test
     fun liveSuffixSeesStartAndCompletionWithoutAnotherTextSnapshot() = runBlocking {
-        val original = source(completedCall + call, listOf(first)).copy(
-            contentStream = MutableSharedStream(replay = Int.MAX_VALUE),
-        )
-        val holder = requireNotNull(original.toolTimingState)
-        var now = 1_000L
-        val execution = ToolExecutionTiming(count = 1, publish = { holder.update(it) }, callOffset = 1, now = { now })
+        StreamLogger.setEnabled(false)
         val transcript = SteeredTranscript()
-        transcript.add(completedCall, 3L, original.timestamp)
         try {
+            val raw = MutableSharedStreamImpl<String>(replay = Int.MAX_VALUE)
+            val original = source(completedCall + call, listOf(first)).copy(contentStream = raw)
+            val holder = requireNotNull(original.toolTimingState)
+            var now = 1_000L
+            val execution = ToolExecutionTiming(count = 1, publish = { holder.update(it) }, callOffset = 1, now = { now })
+            transcript.attachSource(raw, this)
+            assertTrue(raw.tryEmit(completedCall))
+            transcript.add(completedCall, 3L, original.timestamp, completedCall.length, 0)
             val suffix = transcript.project(original).single()
             val stream = suffix.contentStream as SharedStream<String>
+            assertTrue(stream.replayCache.isEmpty())
+            val received = Channel<String>(Channel.UNLIMITED)
+            launch(start = CoroutineStart.UNDISPATCHED) { stream.collect { received.send(it) } }
+            assertTrue(raw.tryEmit(call))
+            assertEquals(call, withTimeout(2_000) { received.receive() })
             assertSame(holder, suffix.toolTimingState)
             assertEquals(1, suffix.toolTimingStartIndex)
             assertTrue(suffix.localToolTimings(holder.records.value).isEmpty())
-            assertNull(index(suffix, live = true).tool(0)?.elapsedMillis(now))
+            assertNull(index(suffix, live = true).group(0, 0).elapsedMillis(now))
 
             // 不投影新消息、不追加正文，已有行仍能看到开始与完成事件。
             execution.start(0)
-            val started = requireNotNull(index(suffix, live = true).tool(0))
+            val started = index(suffix, live = true).group(0, 0)
             assertTrue(started.ticking())
             assertEquals(300L, started.elapsedMillis(now + 300L))
             assertEquals(800L, started.elapsedMillis(now + 800L))
@@ -76,7 +89,8 @@ class SteeredToolTimingAssociationTest {
 
             now = 2_000L
             execution.completed(0)
-            val completed = requireNotNull(index(suffix, live = true).tool(0))
+            val completed = index(suffix, live = true).group(0, 0)
+            assertTrue(completed.complete)
             assertFalse(completed.ticking())
             assertEquals(1_000L, completed.elapsedMillis(now + 5_000L))
             assertEquals(1_000L, suffix.resolvedSections().filterIsInstance<MessageSection.ToolCall>().single().execution?.durationMs)
@@ -85,7 +99,8 @@ class SteeredToolTimingAssociationTest {
             assertNull(suffix.sections.filterIsInstance<MessageSection.ToolCall>().single().execution)
             assertEquals(listOf(0, 1), holder.records.value.map { it.callIndex })
         } finally {
-            transcript.closeStream()
+            transcript.clear()
+            StreamLogger.setEnabled(true)
         }
     }
 
@@ -103,7 +118,7 @@ class SteeredToolTimingAssociationTest {
             toolTimingState = state, toolTimingStartIndex = 5,
         )
         val transcript = SteeredTranscript()
-        transcript.add(completedCall, 3L, original.timestamp)
+        transcript.add(completedCall, 3L, original.timestamp, completedCall.length, 0)
         try {
             val secondSegment = transcript.project(original).single()
             assertSame(state, secondSegment.toolTimingState)
@@ -111,7 +126,8 @@ class SteeredToolTimingAssociationTest {
             assertEquals(listOf(visible.copy(callIndex = 0), later.copy(callIndex = 2)),
                 secondSegment.localToolTimings(state.records.value))
 
-            transcript.add(completedCall.repeat(2), 5L, original.timestamp)
+            val secondPrefix = completedCall.repeat(2)
+            transcript.add(secondPrefix, 5L, original.timestamp, secondPrefix.length, 0)
             val thirdSegment = transcript.project(original).single()
             assertSame(state, thirdSegment.toolTimingState)
             assertEquals(7, thirdSegment.toolTimingStartIndex)
@@ -133,13 +149,13 @@ class SteeredToolTimingAssociationTest {
     fun suffixWithRepeatedToolUsesLocalIndexAndItsOwnCompletedDuration() {
         val original = source(completedCall + completedCall, listOf(first, second))
         val transcript = SteeredTranscript()
-        transcript.add(completedCall, 3L, original.timestamp)
+        transcript.addSnapshotBoundary(completedCall, 3L, original.timestamp)
         val suffix = transcript.project(original).single()
         val stored = suffix.sections.filterIsInstance<MessageSection.ToolCall>().single()
 
         assertEquals(second.copy(callIndex = 0), stored.execution)
         assertNull(suffix.toolTimingState)
-        val summary = requireNotNull(index(suffix).tool(0))
+        val summary = index(suffix).group(0, 0)
         assertTrue(summary.complete)
         assertEquals(2_000L, summary.elapsedMillis(100_000L))
         assertFalse(summary.ticking())
@@ -150,14 +166,14 @@ class SteeredToolTimingAssociationTest {
     fun multipleSuffixToolsDoNotSwapOwnersOrIncludeModelWaits() {
         val original = source(completedCall.repeat(3), listOf(first, second, third))
         val transcript = SteeredTranscript()
-        transcript.add(completedCall, 3L, original.timestamp)
+        transcript.addSnapshotBoundary(completedCall, 3L, original.timestamp)
         val suffix = transcript.project(original).single()
         val records = suffix.sections.filterIsInstance<MessageSection.ToolCall>().map { it.execution }
 
         assertEquals(listOf(second.copy(callIndex = 0), third.copy(callIndex = 1)), records)
         val timing = index(suffix)
-        assertEquals(2_000L, timing.tool(0)?.elapsedMillis(100_000L))
-        assertEquals(3_000L, timing.tool(2)?.elapsedMillis(100_000L))
+        assertEquals(2_000L, timing.group(0, 0).elapsedMillis(100_000L))
+        assertEquals(3_000L, timing.group(2, 2).elapsedMillis(100_000L))
         assertEquals(5_000L, timing.group(0, 3).elapsedMillis(100_000L))
         assertTrue(timing.group(0, 3).complete)
     }
@@ -165,23 +181,23 @@ class SteeredToolTimingAssociationTest {
     @Test
     fun anotherSteeringBoundaryStartsTheNewSegmentAtZeroAgain() {
         val transcript = SteeredTranscript()
-        transcript.add(completedCall, 3L, 1L)
+        transcript.addSnapshotBoundary(completedCall, 3L, 1L)
         val secondSegment = transcript.project(source(completedCall.repeat(2), listOf(first, second))).single()
-        transcript.add(completedCall.repeat(2), 5L, 1L)
+        transcript.addSnapshotBoundary(completedCall.repeat(2), 5L, 1L)
         val thirdSegment = transcript.project(source(completedCall.repeat(3), listOf(first, second, third))).single()
 
         assertEquals(3L, secondSegment.timestamp)
         assertEquals(5L, thirdSegment.timestamp)
         assertEquals(third.copy(callIndex = 0), thirdSegment.sections.filterIsInstance<MessageSection.ToolCall>().single().execution)
-        assertEquals(2_000L, index(secondSegment).tool(0)?.elapsedMillis(100_000L))
-        assertEquals(3_000L, index(thirdSegment).tool(0)?.elapsedMillis(100_000L))
+        assertEquals(2_000L, index(secondSegment).group(0, 0).elapsedMillis(100_000L))
+        assertEquals(3_000L, index(thirdSegment).group(0, 0).elapsedMillis(100_000L))
     }
 
     @Test
     fun projectedTimingRemainsVisibleAfterDatabaseAndVariantRoundTrips() {
         val original = source(completedCall.repeat(2), listOf(first, second))
         val transcript = SteeredTranscript()
-        transcript.add(completedCall, 3L, original.timestamp)
+        transcript.addSnapshotBoundary(completedCall, 3L, original.timestamp)
         val suffix = transcript.project(original).single()
         val loaded = MessageEntity.fromChatMessage("timing-test", suffix, 0).toChatMessage()
         val variant = MessageVariantEntity.fromChatMessage("timing-test", suffix.timestamp, 1, suffix)
@@ -190,7 +206,7 @@ class SteeredToolTimingAssociationTest {
         listOf(loaded, switched).forEach { message ->
             assertEquals(completedCall, message.content)
             assertEquals(second.copy(callIndex = 0), message.resolvedSections().filterIsInstance<MessageSection.ToolCall>().single().execution)
-            assertEquals(2_000L, index(message).tool(0)?.elapsedMillis(100_000L))
+            assertEquals(2_000L, index(message).group(0, 0).elapsedMillis(100_000L))
             assertFalse(message.displayContent().contains("durationMs"))
         }
     }
@@ -207,7 +223,7 @@ class SteeredToolTimingAssociationTest {
         assertEquals(7, decoded.filterIsInstance<MessageSection.ToolCall>().single().execution?.callIndex)
         assertEquals(second.copy(callIndex = 0), loaded.resolvedSections().filterIsInstance<MessageSection.ToolCall>().single().execution)
         assertEquals(completedCall, loaded.content)
-        assertEquals(2_000L, index(loaded).tool(0)?.elapsedMillis(100_000L))
+        assertEquals(2_000L, index(loaded).group(0, 0).elapsedMillis(100_000L))
         assertEquals(7, decoded.filterIsInstance<MessageSection.ToolCall>().single().execution?.callIndex)
     }
 
@@ -225,9 +241,9 @@ class SteeredToolTimingAssociationTest {
         assertNull(resolved[0].execution)
         assertEquals(second, resolved[1].execution)
         val timing = index(loaded)
-        assertTrue(requireNotNull(timing.tool(0)).complete)
-        assertNull(timing.tool(0)?.elapsedMillis(100_000L))
-        assertEquals(2_000L, timing.tool(2)?.elapsedMillis(100_000L))
+        assertTrue(timing.group(0, 0).complete)
+        assertNull(timing.group(0, 0).elapsedMillis(100_000L))
+        assertEquals(2_000L, timing.group(2, 2).elapsedMillis(100_000L))
         assertTrue(timing.group(0, 3).complete)
         assertNull(timing.group(0, 3).elapsedMillis(100_000L))
     }

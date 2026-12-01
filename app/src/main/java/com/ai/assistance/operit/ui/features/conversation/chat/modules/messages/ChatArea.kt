@@ -94,6 +94,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -114,6 +115,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.core.application.OperitApplication
 import com.ai.assistance.operit.core.chat.reference.AiReference
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.preferences.WaifuPreferences
@@ -296,6 +298,13 @@ fun ChatArea(
     val context = LocalContext.current
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
+    val firstHistoryDrawModifier = remember(context) {
+        val application = context.applicationContext as? OperitApplication
+        if (application == null) Modifier else Modifier.drawWithContent {
+            drawContent()
+            if (size.width > 0f && size.height > 0f) application.onFirstChatMessageDrawn()
+        }
+    }
     val themeSnapshot = LocalThemePreferenceSnapshot.current
     val showMessageTokenStats = themeSnapshot.showMessageTokenStats
     val showMessageTimingStats = themeSnapshot.showMessageTimingStats
@@ -463,8 +472,13 @@ fun ChatArea(
                 val showGenerationMetadata = showWaifuGenerationMetadata(chatHistory, actualIndex, waifuEnabled)
                 val shouldHide = shouldHideLastAiMessage && actualIndex == messagesCount - 1 && message.sender == "ai"
 
+                val trackFirstDraw = !shouldHide && message.contentStream == null &&
+                    !isHiddenUserPlaceholder(message) && message.content.isNotBlank() &&
+                    (message.sender != "ai" || entry.slice != null)
+
                 CompositionLocalProvider(LocalThemePreferenceSnapshot provides themeSnapshot) {
                     MessageItem(
+                        modifier = if (trackFirstDraw) firstHistoryDrawModifier else Modifier,
                         index = actualIndex,
                         currentChatId = currentChatId,
                         message = message,
@@ -624,6 +638,7 @@ fun ChatArea(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageItem(
+    modifier: Modifier,
     messageSlice: ChatMessageSlice?,
     index: Int,
     currentChatId: String,
@@ -713,8 +728,7 @@ private fun MessageItem(
         )
 
     Box(
-        modifier =
-        Modifier
+        modifier = modifier
             .alpha(if (isHidden) 0f else 1f)
             .then(
                 if (isSelected) {

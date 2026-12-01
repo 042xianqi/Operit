@@ -7,4 +7,9 @@
     <string name="token_stats_design_quality_samples">%1$s samples</string>
     <string name="token_stats_design_quality_note">Each metric uses its own valid samples, with no minimum count. P95 is item ⌈0.95 × sample count⌉ after sorting. TPS averages output tokens ÷ (total duration − first-token latency) for successful requests. Missing historical fields are excluded from the relevant metric.</string>
     <string name="token_stats_design_formula_currency">Pricing currency: %1$s</string>
+    <string name="token_stats_design_cache_coverage">Based on %1$s valid requests · %2$s excluded</string>
+    <string name="token_stats_design_cache_no_samples">No valid cache samples · %1$s excluded</string>
+    <string name="token_stats_design_cache_no_input">Zero input across %1$s valid requests · %2$s excluded</string>
+    <string name="token_stats_design_success_coverage">%1$s valid samples · %2$s unknown statuses</string>
+    <string name="token_stats_design_partial_tokens">%1$s (known portion)</string>
 </resources>

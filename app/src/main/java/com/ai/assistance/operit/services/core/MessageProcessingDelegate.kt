@@ -43,6 +43,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,6 +60,7 @@ import kotlinx.coroutines.coroutineScope
 import com.ai.assistance.operit.core.tools.runtime.ToolProgressBus
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.coroutineContext
 import com.ai.assistance.operit.core.chat.attachment.AttachmentInfo
 import com.ai.assistance.operit.core.chat.message.ChatMessageTimestampAllocator
@@ -67,6 +71,17 @@ import com.ai.assistance.operit.data.model.FunctionType
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.model.ChatMessageDisplayMode
 import com.ai.assistance.operit.data.model.MessageSection
+
+private data class StreamingMessageSnapshot(val content: String, val rawChars: Int, val revisionCount: Int)
+
+/** 周期根快照不在构造时解析整轮，实际保存的分段仍由标准解析器生成。 */
+private fun ChatMessage.withStreamingContent(content: String, frozen: Boolean = false): ChatMessage =
+    copy(
+        content = "",
+        sections = emptyList(),
+        contentStream = if (frozen) null else contentStream,
+        displayMode = if (frozen) ChatMessageDisplayMode.ASSISTANT_INTERMEDIATE else displayMode,
+    ).also { it.content = content }
 
 private fun ChatMessage.waifuToolCallCount(): Int = sections.count { it is MessageSection.ToolCall }
 
@@ -256,6 +271,9 @@ class MessageProcessingDelegate(
         @Volatile var canSteer = false
         val transcriptMutex = Mutex()
         val steeredTranscript = SteeredTranscript()
+        var persistedRawChars = 0
+        var persistedRevisionCount = 0
+        var streamingWritesClosed = false
     }
 
     private data class ActiveStreamingTurn(
@@ -887,6 +905,11 @@ class MessageProcessingDelegate(
         val sendJob =
             coroutineScope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 val sendOwnerJob = coroutineContext[Job]
+                var reportedTurnFailure: EnhancedInputProcessingState.Error? = null
+                suspend fun reportTurnFailure(message: String, cause: Exception? = null): EnhancedInputProcessingState.Error {
+                    reportedTurnFailure?.let { return it }
+                    return reportRequestFailure(chatId, message, cause).also { reportedTurnFailure = it }
+                }
                 val toolHandler = AIToolHandler.getInstance(context)
                 var workspaceToolHookSession: WorkspaceBackupManager.WorkspaceToolHookSession? = null
                 runChatSendLifecycle(
@@ -900,7 +923,7 @@ class MessageProcessingDelegate(
                     },
                     onFailure = { error ->
                         if (chatRuntime.activeTurnId == turnId && chatRuntime.isLoading.value) {
-                            val finalState = reportRequestFailure(chatId, error.message.orEmpty(), error)
+                            val finalState = reportTurnFailure(error.message.orEmpty(), error)
                             chatRuntime.isLoading.value = false
                             chatRuntime.sendJob = null
                             setChatInputProcessingState(chatId, finalState)
@@ -1108,6 +1131,7 @@ class MessageProcessingDelegate(
                     var turnCachedInputTokens = 0L
                     var calculateNextWindowSize: (suspend () -> Long?)? = null
                     var sendCancelled = false
+                    val interruptedSnapshot = AtomicReference<TurnCancellationSnapshot?>()
                     updateSendPhase(activeChatId, chatRuntime, turnId, "prepare_request")
                     runChatSendLifecycle(
                         onCancelled = {
@@ -1119,7 +1143,7 @@ class MessageProcessingDelegate(
                         onFailure = { error ->
                             shouldFinalizeInterruptedMessage = true
                             shouldNotifyTurnComplete = false
-                            finalInputStateAfterSend = reportRequestFailure(chatId, error.message.orEmpty(), error)
+                            finalInputStateAfterSend = reportTurnFailure(error.message.orEmpty(), error)
                         },
                         onFinally = {
                             // 取消可能恰好发生在请求返回后，仍不能把该回合标记为正常完成。
@@ -1129,100 +1153,114 @@ class MessageProcessingDelegate(
                                 finalInputStateAfterSend = EnhancedInputProcessingState.Idle
                                 shouldNotifyTurnComplete = false
                             }
-                            toolBoundaryMessageReady.complete(null)
-                            steering.canSteer = false
-                            steering.prepareSteeringInput = null
-                            val unconsumedInputs = steering.inputInbox.close()
-                            unconsumedInputs.forEach {
-                                if (steering.inputInbox.sealedForSummary) (it.returnedForSummary ?: it.returned)()
-                                else it.returned()
-                            }
-                            updateSendPhase(activeChatId, chatRuntime, turnId, "persist_response")
-                            val finalizeMessageStartTime = messageTimingNow()
-                            val activeTurn = chatRuntime.activeStreamingTurn
-                            val interruptedTurn = activeTurn?.takeIf {
-                                shouldFinalizeInterruptedMessage ||
-                                    (sendCancelled && !chatRuntime.cancellationInProgress && it.segmentedMessages != null)
-                            }
-                            if (interruptedTurn?.segmentedMessages != null) {
-                                // 流收集是独立 Job，先等它处理完末次撤回，再冻结真实分段。
+                            try {
+                                // 在定稿前关闭活跃写入，后到的工具边界和插话不能复活流式行。
+                                steering.transcriptMutex.withLock { steering.streamingWritesClosed = true }
+                                if ((sendCancelled || shouldFinalizeInterruptedMessage) && chatRuntime.activeTurnId == turnId) {
+                                    interruptedSnapshot.compareAndSet(null, readCurrentTurnCancellationSnapshot(chatId))
+                                    serviceForTurnComplete?.cancelConversation()
+                                }
                                 chatRuntime.streamCollectionJob?.cancelAndJoin()
-                            }
-                            val deferTurnCompleteToAsyncJob =
-                                if (interruptedTurn != null && chatId != null) {
-                                    // Network errors can arrive after partial output; do not overwrite it as a completed reply.
-                                    detachStreamingAiMessage(
-                                        chatId = chatId,
-                                        activeTurn = interruptedTurn,
-                                        snapshot = readCurrentTurnCancellationSnapshot(chatId),
-                                    )
-                                    false
-                                } else if (!sendCancelled) {
-                                    finalizeMessageAndNotify(
-                                        chatId = chatId,
-                                        activeChatId = activeChatId,
-                                        aiMessageProvider = { aiMessage },
-                                        steering = steering,
-                                        isWaifuModeEnabled = isWaifuModeEnabled,
-                                        skipFinalAutoRead = didStreamAutoRead && !isWaifuModeEnabled,
-                                        syncWaifuMessageMetrics = { sourceMessage ->
-                                            syncWaifuMessageMetricsHandler?.invoke(sourceMessage)
-                                        },
-                                        calculateNextWindowSize = calculateNextWindowSize,
-                                        turnOptions = turnOptions
-                                    )
-                                } else {
-                                    AppLogger.d(TAG, "取消回合不执行消息收尾: chatId=$activeChatId")
-                                    false
+                                toolBoundaryMessageReady.complete(null)
+                                steering.canSteer = false
+                                steering.prepareSteeringInput = null
+                                val unconsumedInputs = steering.inputInbox.close()
+                                unconsumedInputs.forEach {
+                                    if (steering.inputInbox.sealedForSummary) (it.returnedForSummary ?: it.returned)()
+                                    else it.returned()
                                 }
-                            logMessageTiming(
-                                stage = "delegate.finalizeMessage",
-                                startTimeMs = finalizeMessageStartTime,
-                                details = "chatId=$activeChatId, notifyTurnComplete=$shouldNotifyTurnComplete"
-                            )
-
-                            val cleanupRuntimeStartTime = messageTimingNow()
-                            cleanupRuntimeAfterSend(chatId, chatRuntime, turnId)
-                            logMessageTiming(
-                                stage = "delegate.cleanupRuntime",
-                                startTimeMs = cleanupRuntimeStartTime,
-                                details = "chatId=$activeChatId"
-                            )
-
-                            if (!deferTurnCompleteToAsyncJob && chatRuntime.activeTurnId == turnId) {
-                                finalInputStateAfterSend?.let { terminalState ->
-                                    setChatInputProcessingState(
-                                        chatId,
-                                        if (sendOwnerJob?.isCancelled == true) EnhancedInputProcessingState.Idle else terminalState,
-                                    )
+                                updateSendPhase(activeChatId, chatRuntime, turnId, "persist_response")
+                                val finalizeMessageStartTime = messageTimingNow()
+                                val activeTurn = chatRuntime.activeStreamingTurn
+                                val interruptedTurn = activeTurn?.takeIf {
+                                    shouldFinalizeInterruptedMessage ||
+                                        (sendCancelled && !chatRuntime.cancellationInProgress)
                                 }
-                            }
+                                val deferTurnCompleteToAsyncJob =
+                                    if (interruptedTurn != null && chatId != null) {
+                                        // Network errors can arrive after partial output; do not overwrite it as a completed reply.
+                                        detachStreamingAiMessage(
+                                            chatId = chatId,
+                                            activeTurn = interruptedTurn,
+                                            snapshot = interruptedSnapshot.get(),
+                                        )
+                                        false
+                                    } else if (!sendCancelled) {
+                                        finalizeMessageAndNotify(
+                                            chatId = chatId,
+                                            activeChatId = activeChatId,
+                                            aiMessageProvider = { aiMessage },
+                                            steering = steering,
+                                            isWaifuModeEnabled = isWaifuModeEnabled,
+                                            skipFinalAutoRead = didStreamAutoRead && !isWaifuModeEnabled,
+                                            syncWaifuMessageMetrics = { sourceMessage ->
+                                                syncWaifuMessageMetricsHandler?.invoke(sourceMessage)
+                                            },
+                                            calculateNextWindowSize = calculateNextWindowSize,
+                                            turnOptions = turnOptions
+                                        )
+                                    } else {
+                                        AppLogger.d(TAG, "取消回合不执行消息收尾: chatId=$activeChatId")
+                                        false
+                                    }
+                                logMessageTiming(
+                                    stage = "delegate.finalizeMessage",
+                                    startTimeMs = finalizeMessageStartTime,
+                                    details = "chatId=$activeChatId, notifyTurnComplete=$shouldNotifyTurnComplete"
+                                )
 
-                            if (shouldNotifyTurnComplete && !deferTurnCompleteToAsyncJob &&
-                                sendOwnerJob?.isActive == true && chatRuntime.activeTurnId == turnId
-                            ) {
-                                val service = serviceForTurnComplete
-                                if (service != null) {
-                                    updateSendPhase(activeChatId, chatRuntime, turnId, "turn_statistics")
-                                    notifyTurnComplete(
-                                        chatId,
-                                        activeChatId,
-                                        service,
-                                        calculateNextWindowSize,
-                                        turnOptions
-                                    )
+                                val cleanupRuntimeStartTime = messageTimingNow()
+                                cleanupRuntimeAfterSend(chatId, chatRuntime, turnId)
+                                logMessageTiming(
+                                    stage = "delegate.cleanupRuntime",
+                                    startTimeMs = cleanupRuntimeStartTime,
+                                    details = "chatId=$activeChatId"
+                                )
+
+                                if (!deferTurnCompleteToAsyncJob && chatRuntime.activeTurnId == turnId) {
+                                    finalInputStateAfterSend?.let { terminalState ->
+                                        setChatInputProcessingState(
+                                            chatId,
+                                            if (sendOwnerJob?.isCancelled == true) EnhancedInputProcessingState.Idle else terminalState,
+                                        )
+                                    }
                                 }
-                            }
 
-                            logMessageTiming(
-                                stage = "delegate.sendUserMessage.total",
-                                startTimeMs = sendUserMessageStartTime,
-                                details = "chatId=$activeChatId, addedUserMessage=$userMessageAdded, enableSummary=$enableSummary, persistTurn=${turnOptions.persistTurn}"
-                            )
-                            updateSendPhase(activeChatId, chatRuntime, turnId, "finished")
-                            if (!chatRuntime.cancellationInProgress) steering.steeredTranscript.release()
-                            if (chatRuntime.sendJob === sendOwnerJob) {
-                                chatRuntime.sendJob = null
+                                if (shouldNotifyTurnComplete && !deferTurnCompleteToAsyncJob &&
+                                    sendOwnerJob?.isActive == true && chatRuntime.activeTurnId == turnId
+                                ) {
+                                    val service = serviceForTurnComplete
+                                    if (service != null) {
+                                        updateSendPhase(activeChatId, chatRuntime, turnId, "turn_statistics")
+                                        notifyTurnComplete(
+                                            chatId,
+                                            activeChatId,
+                                            service,
+                                            calculateNextWindowSize,
+                                            turnOptions
+                                        )
+                                    }
+                                }
+
+                                logMessageTiming(
+                                    stage = "delegate.sendUserMessage.total",
+                                    startTimeMs = sendUserMessageStartTime,
+                                    details = "chatId=$activeChatId, addedUserMessage=$userMessageAdded, enableSummary=$enableSummary, persistTurn=${turnOptions.persistTurn}"
+                                )
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                finalInputStateAfterSend = reportTurnFailure(error.message.orEmpty(), error)
+                                throw error
+                            } finally {
+                                // 终态保存失败也必须释放运行态；错误只由本轮的统一入口发布一次。
+                                cleanupRuntimeAfterSend(chatId, chatRuntime, turnId)
+                                if (chatRuntime.activeTurnId == turnId) {
+                                    finalInputStateAfterSend?.let { setChatInputProcessingState(chatId, it) }
+                                }
+                                updateSendPhase(activeChatId, chatRuntime, turnId, "finished")
+                                if (!chatRuntime.cancellationInProgress) steering.steeredTranscript.release()
+                                if (chatRuntime.sendJob === sendOwnerJob) chatRuntime.sendJob = null
                             }
                         },
                     ) request@{
@@ -1443,18 +1481,21 @@ class MessageProcessingDelegate(
                                 val snapshotMessage = toolBoundaryMessageReady.await() ?: return@boundary
                                 val targetChatId = chatId ?: return@boundary
                                 steering.transcriptMutex.withLock {
+                                    if (steering.streamingWritesClosed) throw CancellationException("回合已结束")
                                     steering.steeredTranscript.project(
-                                        snapshotMessage.copy(content = boundarySnapshot.displayContent),
+                                        snapshotMessage.withStreamingContent(boundarySnapshot.displayContent),
                                     ).forEach { addMessageToChat(targetChatId, it) }
+                                    steering.persistedRawChars = boundarySnapshot.replayCharCount
+                                    steering.persistedRevisionCount = boundarySnapshot.revisionEventCount
                                 }
                             },
                             turnInputInbox = steering.inputInbox,
                             onTurnInput = { texts, boundary ->
                                 val snapshotMessage = requireNotNull(toolBoundaryMessageReady.await())
                                 steering.transcriptMutex.withLock {
-                                    steering.steeredTranscript.project(snapshotMessage.copy(
-                                        content = boundary.displayContent, contentStream = null,
-                                        displayMode = ChatMessageDisplayMode.ASSISTANT_INTERMEDIATE,
+                                    if (steering.streamingWritesClosed) throw CancellationException("回合已结束")
+                                    steering.steeredTranscript.project(snapshotMessage.withStreamingContent(
+                                        boundary.displayContent, frozen = true,
                                     )).forEach { addMessageToChat(chatId, it) }
                                     texts.forEach { input ->
                                         val inputMessage = ChatMessage(
@@ -1472,7 +1513,15 @@ class MessageProcessingDelegate(
                                     steering.steeredTranscript.add(
                                         boundary.displayContent, nextAssistantTimestamp,
                                         snapshotMessage.timestamp,
+                                        replayCharCount = boundary.replayCharCount,
+                                        revisionEventCount = boundary.revisionEventCount,
                                     )
+                                    steering.persistedRawChars = boundary.replayCharCount
+                                    steering.persistedRevisionCount = boundary.revisionEventCount
+                                    // 先发布持有直连流的空末段，首字显示不再等待周期保存。
+                                    steering.steeredTranscript.project(
+                                        snapshotMessage.withStreamingContent(boundary.displayContent),
+                                    ).forEach { addMessageToChat(chatId, it) }
                                     nextAssistantTimestamp.toString()
                                 }
                             },
@@ -1491,6 +1540,9 @@ class MessageProcessingDelegate(
                         // AIMessageManager 已返回可重放的共享流，这里直接复用，避免在 viewModelScope 上再包一层。
                         val sharedCharStream = responseStream
                         chatRuntime.responseStream = sharedCharStream
+                        if (effectivePersistTurn && !isWaifuModeEnabled) {
+                            steering.steeredTranscript.attachSource(sharedCharStream, coroutineScope)
+                        }
 
                         aiMessage = ChatMessage(
                             sender = "ai",
@@ -1626,11 +1678,16 @@ class MessageProcessingDelegate(
                         // 启动一个独立的协程来收集流内容并持续更新数据库
                         val streamCollectionResult = CompletableDeferred<Throwable?>()
                         chatRuntime.streamCollectionJob =
-                            coroutineScope.launch(Dispatchers.IO) {
+                            // 收集与保存都属于本次发送，直接取消 send Job 也会停止其写入。
+                            CoroutineScope(currentCoroutineContext()).launch(Dispatchers.IO) {
                                 try {
                                     var hasLoggedFirstChunk = false
                                     var lastStreamingPersistAt = 0L
                                     val revisionTracker = TextStreamRevisionTracker()
+                                    var revisionCount = 0
+                                    var receivedChunks = 0L
+                                    var receivedChars = 0
+                                    var lastProgressLogAt = messageTimingNow()
                                     val revisionMutex = Mutex()
                                     val autoReadBuffer = StringBuilder()
                                     var isFirstAutoReadSegment = true
@@ -1690,19 +1747,46 @@ class MessageProcessingDelegate(
                                         return true
                                     }
 
-                                    suspend fun persistStreamingSnapshotLocked(contentSnapshot: String) {
+                                    suspend fun persistStreamingSnapshot(snapshot: StreamingMessageSnapshot) {
                                         val targetChatId = chatId ?: return
-                                        val current = contentSnapshot
-                                        aiMessage.content = current
-                                        steering.steeredTranscript.project(aiMessage.copy(content = current))
-                                            .forEach { addMessageToChat(targetChatId, it) }
-                                    }
-
-                                    suspend fun persistStreamingSnapshot(contentSnapshot: String) {
+                                        val startedAt = messageTimingNow()
                                         steering.transcriptMutex.withLock {
-                                            persistStreamingSnapshotLocked(contentSnapshot)
+                                            val lockedAt = messageTimingNow()
+                                            if (steering.streamingWritesClosed) return@withLock
+                                            // 工具边界或新插话可能先保存较新的版本，旧异步快照不能覆盖它。
+                                            if (snapshot.rawChars < steering.persistedRawChars ||
+                                                snapshot.revisionCount < steering.persistedRevisionCount
+                                            ) return@withLock
+                                            val projected = steering.steeredTranscript.project(
+                                                aiMessage.withStreamingContent(snapshot.content),
+                                            )
+                                            val projectedAt = messageTimingNow()
+                                            projected.forEach { addMessageToChat(targetChatId, it) }
+                                            steering.persistedRawChars = snapshot.rawChars
+                                            steering.persistedRevisionCount = snapshot.revisionCount
+                                            AppLogger.d(TAG,
+                                                "stream.snapshot chatId=$activeChatId turnId=$turnId rawChars=${snapshot.rawChars} rootChars=${snapshot.content.length} lockMs=${lockedAt - startedAt} projectMs=${projectedAt - lockedAt} persistMs=${messageTimingNow() - projectedAt}")
                                         }
                                     }
+
+                                    val snapshotFailure = AtomicReference<Throwable?>()
+                                    val collectionOwner = currentCoroutineContext().job
+                                    val snapshotWriter = StreamingSnapshotWriter<StreamingMessageSnapshot>(
+                                        scope = this,
+                                        onFailure = { error ->
+                                            // 保存自身的超时或取消是保存失败，不能误作用户取消请求。
+                                            val failure = if (error is CancellationException) {
+                                                IllegalStateException("流式快照保存失败", error)
+                                            } else error
+                                            snapshotFailure.compareAndSet(null, failure)
+                                            if (chatRuntime.activeTurnId == turnId) {
+                                                interruptedSnapshot.compareAndSet(null, readCurrentTurnCancellationSnapshot(activeChatId))
+                                                service.cancelConversation()
+                                            }
+                                            collectionOwner.cancel(CancellationException("流式快照保存失败", failure))
+                                        },
+                                        persist = { persistStreamingSnapshot(it) },
+                                    )
 
                                     val autoReadJob =
                                         autoReadStream?.let { stream ->
@@ -1737,23 +1821,23 @@ class MessageProcessingDelegate(
                                                     when (event.eventType) {
                                                         TextStreamEventType.SAVEPOINT -> {
                                                             revisionMutex.withLock {
+                                                                revisionCount++
                                                                 revisionTracker.savepoint(event.id, event.contentLength)
                                                             }
                                                         }
 
                                                         TextStreamEventType.ROLLBACK -> {
-                                                            val rollbackResult =
-                                                                revisionMutex.withLock {
-                                                                    revisionTracker.rollback(event.id, event.contentLength, event.discardedLength)?.let { content ->
-                                                                        content.toString() to claimStreamingSnapshot()
-                                                                    }
-                                                                } ?: return@collect
-                                                            val (snapshot, shouldPersist) = rollbackResult
-
-                                                            aiMessage.content = snapshot
-
-                                                            if (shouldPersist) {
-                                                                persistStreamingSnapshot(snapshot)
+                                                            revisionMutex.withLock {
+                                                                revisionCount++
+                                                                val content = revisionTracker.rollback(
+                                                                    event.id, event.contentLength, event.discardedLength,
+                                                                ) ?: return@withLock
+                                                                val snapshot = StreamingMessageSnapshot(
+                                                                    content.toString(), revisionTracker.rawContentLength, revisionCount,
+                                                                )
+                                                                aiMessage.content = snapshot.content
+                                                                // 投递与文本及修订持同一把锁，旧版本不能晚到并覆盖新 pending。
+                                                                if (claimStreamingSnapshot()) snapshotWriter.submit(snapshot)
                                                             }
                                                             if (!isWaifuModeEnabled) {
                                                                 tryEmitScrollToBottomThrottled(chatId)
@@ -1764,66 +1848,84 @@ class MessageProcessingDelegate(
                                             }
                                         }
 
-                                    updateSendPhase(activeChatId, chatRuntime, turnId, "response_text")
                                     try {
-                                        sharedCharStream.collect { chunk ->
-                                            if (!hasLoggedFirstChunk) {
-                                                hasLoggedFirstChunk = true
-                                                if (firstResponseElapsed == null) {
-                                                    firstResponseElapsed = messageTimingNow()
-                                                    chatRuntime.firstResponseElapsed = firstResponseElapsed
+                                        updateSendPhase(activeChatId, chatRuntime, turnId, "response_text")
+                                        try {
+                                            sharedCharStream.collect { chunk ->
+                                                if (!hasLoggedFirstChunk) {
+                                                    hasLoggedFirstChunk = true
+                                                    if (firstResponseElapsed == null) {
+                                                        firstResponseElapsed = messageTimingNow()
+                                                        chatRuntime.firstResponseElapsed = firstResponseElapsed
+                                                    }
+                                                    logMessageTiming(
+                                                        stage = "delegate.firstResponseChunk",
+                                                        startTimeMs = responseStartTime,
+                                                        details = "chatId=$activeChatId, firstChunkLength=${chunk.length}"
+                                                    )
                                                 }
-                                                logMessageTiming(
-                                                    stage = "delegate.firstResponseChunk",
-                                                    startTimeMs = responseStartTime,
-                                                    details = "chatId=$activeChatId, firstChunkLength=${chunk.length}"
-                                                )
-                                            }
-                                            val contentSnapshot =
+                                                receivedChunks++
+                                                receivedChars += chunk.length
+                                                val now = messageTimingNow()
+                                                if (now - lastProgressLogAt >= 5_000L) {
+                                                    AppLogger.d(TAG, "stream.consume chatId=$activeChatId turnId=$turnId chunks=$receivedChunks rawChars=$receivedChars")
+                                                    lastProgressLogAt = now
+                                                }
                                                 revisionMutex.withLock {
                                                     val liveContent = revisionTracker.append(chunk)
-                                                    // Claim the interval before materializing the mutable buffer;
-                                                    // checking afterward recreates the original quadratic copying.
-                                                    if (claimStreamingSnapshot()) liveContent.toString() else null
+                                                    // 先领取保存间隔再生成全文，文本收集不等待解析或数据库。
+                                                    if (claimStreamingSnapshot()) {
+                                                        val snapshot = StreamingMessageSnapshot(
+                                                            liveContent.toString(), revisionTracker.rawContentLength, revisionCount,
+                                                        )
+                                                        aiMessage.content = snapshot.content
+                                                        snapshotWriter.submit(snapshot)
+                                                    }
                                                 }
-                                            if (contentSnapshot != null) {
-                                                aiMessage.content = contentSnapshot
-                                                persistStreamingSnapshot(contentSnapshot)
+                                                if (!isWaifuModeEnabled) {
+                                                    tryEmitScrollToBottomThrottled(chatId)
+                                                }
                                             }
-                                            if (!isWaifuModeEnabled) {
-                                                tryEmitScrollToBottomThrottled(chatId)
+                                        } finally {
+                                            withContext(NonCancellable) {
+                                                updateSendPhase(activeChatId, chatRuntime, turnId, "revision_cleanup")
+                                                revisionJob?.cancelAndJoin()
+                                                // 取消时先应用最终修订，再允许统计和终态保存。
+                                                aiMessage.content =
+                                                    revisionMutex.withLock {
+                                                        revisionTracker.applyEventHistory(revisableStream?.eventChannel?.replayCache.orEmpty()).toString()
+                                                    }
                                             }
                                         }
+
+                                        AppLogger.d(TAG, "stream.collected chatId=$activeChatId turnId=$turnId chunks=$receivedChunks rawChars=$receivedChars")
+                                        updateSendPhase(activeChatId, chatRuntime, turnId, "snapshot_drain")
+                                        snapshotWriter.finish()
+                                        snapshotFailure.get()?.let { throw it }
+
+                                        if (autoReadJob != null) {
+                                            updateSendPhase(activeChatId, chatRuntime, turnId, "speech_drain")
+                                            autoReadJob.join()
+                                        }
+                                        if (waifuSegmentsJob != null) {
+                                            updateSendPhase(activeChatId, chatRuntime, turnId, "waifu_drain")
+                                            waifuSegmentsJob.join()
+                                        }
+                                        updateSendPhase(activeChatId, chatRuntime, turnId, "response_collected")
+
+                                        if (getIsAutoReadEnabled() && !isWaifuModeEnabled) {
+                                            val remaining = autoReadBuffer.toString()
+                                            autoReadBuffer.clear()
+                                            AppLogger.d(
+                                                TAG,
+                                                "autoRead[remaining] firstSegment=$isFirstAutoReadSegment rawLen=${remaining.length} trimmedLen=${remaining.trim().length} preview=\"${speechPreview(remaining)}\""
+                                            )
+                                            flushAutoReadSegment(remaining, interrupt = isFirstAutoReadSegment)
+                                        }
+                                    } catch (error: Throwable) {
+                                        throw snapshotFailure.get() ?: error
                                     } finally {
-                                        withContext(NonCancellable) {
-                                            updateSendPhase(activeChatId, chatRuntime, turnId, "revision_cleanup")
-                                            revisionJob?.cancelAndJoin()
-                                            // Cancellation must publish the final revision before statistics are persisted.
-                                            aiMessage.content =
-                                                revisionMutex.withLock {
-                                                    revisionTracker.applyEventHistory(revisableStream?.eventChannel?.replayCache.orEmpty()).toString()
-                                                }
-                                        }
-                                    }
-
-                                    if (autoReadJob != null) {
-                                        updateSendPhase(activeChatId, chatRuntime, turnId, "speech_drain")
-                                        autoReadJob.join()
-                                    }
-                                    if (waifuSegmentsJob != null) {
-                                        updateSendPhase(activeChatId, chatRuntime, turnId, "waifu_drain")
-                                        waifuSegmentsJob.join()
-                                    }
-                                    updateSendPhase(activeChatId, chatRuntime, turnId, "response_collected")
-
-                                    if (getIsAutoReadEnabled() && !isWaifuModeEnabled) {
-                                        val remaining = autoReadBuffer.toString()
-                                        autoReadBuffer.clear()
-                                        AppLogger.d(
-                                            TAG,
-                                            "autoRead[remaining] firstSegment=$isFirstAutoReadSegment rawLen=${remaining.length} trimmedLen=${remaining.trim().length} preview=\"${speechPreview(remaining)}\""
-                                        )
-                                        flushAutoReadSegment(remaining, interrupt = isFirstAutoReadSegment)
+                                        withContext(NonCancellable) { snapshotWriter.cancelAndJoin() }
                                     }
                                 } catch (t: Throwable) {
                                     if (!streamCollectionResult.isCompleted) {
@@ -1847,7 +1949,7 @@ class MessageProcessingDelegate(
                             // 共享流已完成异常传递；普通请求错误直接进入终态，不在大型发送协程中再次抛出。
                             shouldFinalizeInterruptedMessage = true
                             shouldNotifyTurnComplete = false
-                            finalInputStateAfterSend = reportRequestFailure(chatId, terminalFailure.message.orEmpty(), terminalFailure)
+                            finalInputStateAfterSend = reportTurnFailure(terminalFailure.message.orEmpty(), terminalFailure)
                             return@request
                         }
                         // 直接检查服务终态，避免状态监听尚未调度时把失败标成完成。
@@ -1855,7 +1957,7 @@ class MessageProcessingDelegate(
                         if (requestError != null) {
                             shouldFinalizeInterruptedMessage = true
                             shouldNotifyTurnComplete = false
-                            finalInputStateAfterSend = reportRequestFailure(chatId, requestError.message)
+                            finalInputStateAfterSend = reportTurnFailure(requestError.message)
                             return@request
                         }
                         logMessageTiming(
@@ -1936,6 +2038,13 @@ class MessageProcessingDelegate(
                 steering.prepareSteeringInput = null
                 steering.inputInbox.close().forEach { it.returned() }
                 cleanupRuntimeAfterSend(chatId, chatRuntime, turnId)
+                if (chatRuntime.activeTurnId == turnId && chatRuntime.sendJob === sendJob) {
+                    chatRuntime.sendJob = null
+                    if (failure is CancellationException && !chatRuntime.cancellationInProgress) {
+                        setChatInputProcessingState(chatId, EnhancedInputProcessingState.Idle)
+                    }
+                    steering.steeredTranscript.release()
+                }
             }
         }
         sendJob.start()
@@ -2270,23 +2379,8 @@ class MessageProcessingDelegate(
             AppLogger.d(TAG, "消息收尾阶段被取消，跳过waifu收尾处理")
             throw e
         } catch (e: Exception) {
-            AppLogger.e(TAG, "处理waifu模式时出错", e)
-            try {
-                val aiMessage = aiMessageProvider()
-                val finalContent = aiMessage.content
-                val finalMessage =
-                    aiMessage.freezeToolTimings(finalContent).copy(
-                        contentStream = null,
-                        completedAt = System.currentTimeMillis(),
-                    )
-                withContext(Dispatchers.Main) {
-                    if (turnOptions.persistTurn && chatId != null) {
-                        persistAssistantMessage(chatId, finalMessage, steering)
-                    }
-                }
-            } catch (ex: Exception) {
-                AppLogger.e(TAG, "回退到普通模式也失败", ex)
-            }
+            AppLogger.e(TAG, "消息定稿保存失败", e)
+            throw e
         }
         return false
     }

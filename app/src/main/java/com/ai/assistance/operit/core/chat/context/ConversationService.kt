@@ -54,7 +54,6 @@ import com.ai.assistance.operit.util.stream.TextStreamRevisionTracker
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import com.ai.assistance.operit.core.tools.runtime.ToolProgressBus
-import com.ai.assistance.operit.util.streamnative.NativeXmlSplitter
 import com.github.difflib.DiffUtils
 import com.github.difflib.UnifiedDiffUtils
 import kotlinx.coroutines.flow.Flow
@@ -732,7 +731,7 @@ class ConversationService(
      * @return 提取的XML标签列表，每项包含[标签名称, 标签内容]
      */
     fun splitXmlTag(content: String): List<List<String>> {
-        return NativeXmlSplitter.splitXmlTag(content)
+        return splitHistoryXmlTags(content)
     }
 
     fun normalizeConversationHistoryForModel(

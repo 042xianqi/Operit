@@ -4,6 +4,7 @@
     <string name="tool_timing_combined">%1$s%2$s • %3$d raciocínios • %4$d chamadas</string>
     <string name="tool_timing_elapsed"> (%1$s)</string>
     <string name="tool_timing_completed">Concluído</string>
+    <string name="tool_timing_editing">Editando ferramenta</string>
     <string name="tool_timing_running">Em execução</string>
     <string name="tool_timing_stopped">Interrompido</string>
     <string name="tool_timing_searches">%1$d pesquisas</string>

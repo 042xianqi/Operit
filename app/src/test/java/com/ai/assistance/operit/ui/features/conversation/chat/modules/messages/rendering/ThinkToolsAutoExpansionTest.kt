@@ -89,11 +89,35 @@ class ThinkToolsAutoExpansionTest {
             xml("<meta provider=\"openai:responses_reasoning\">协议</meta>"),
             xml("<tool"),
         )
-        val group = grouper.group(nodes, "test").filterIsInstance<MarkdownGroupedItem.Group>().single()
-
-        assertTrue(grouper.describeGroup(group, nodes, isMessageStreaming = true).autoExpand)
+        fun firstGroupIn(items: List<MarkdownNodeStable>) = grouper.group(items, "test")
+            .filterIsInstance<MarkdownGroupedItem.Group>().single { it.startIndex == 0 }
+        // 下一项还没有名字时可以有自己的块标题，断言的是前一段是否保持展开。
+        assertTrue(grouper.describeGroup(firstGroupIn(nodes), nodes, isMessageStreaming = true).autoExpand)
         val withWriteTool = nodes.dropLast(1) + xml("<tool name=\"write_file\">")
-        assertFalse(grouper.describeGroup(group, withWriteTool, isMessageStreaming = true).autoExpand)
+        assertFalse(grouper.describeGroup(firstGroupIn(withWriteTool), withWriteTool, isMessageStreaming = true).autoExpand)
+    }
+
+    @Test
+    fun singleToolHasABlockWhileItsDefaultVisibilityStillFollowsTheSelectedMode() {
+        val nodes = tools(1)
+        for (mode in ToolCollapseMode.values()) {
+            val grouper = ThinkToolsXmlNodeGrouper(true, toolCollapseMode = mode)
+            val shown = rows(grouper, nodes, streaming = false)
+            val block = shown.filterIsInstance<ThinkToolsRow.Header>().single()
+            assertEquals(mode != ToolCollapseMode.FULL, block.expanded)
+            val toggled = rows(grouper, nodes, streaming = false, overrides = mapOf(block.info.group.stableKey to !block.expanded))
+            assertEquals(if (block.expanded) 0 else 2, toggled.filterIsInstance<ThinkToolsRow.Content>().size)
+        }
+    }
+
+    @Test
+    fun readOnlyModeKeepsWriteBlocksOpenAndPureThinkingUsesItsOwnHeader() {
+        val grouper = ThinkToolsXmlNodeGrouper(true, toolCollapseMode = ToolCollapseMode.READ_ONLY)
+        val write = tools(2).map { it.copy(content = it.content.replace("read_file", "write_file")) }
+        val shown = rows(grouper, tools(2) + text("正文") + write, streaming = false)
+        assertEquals(listOf(false, true), shown.filterIsInstance<ThinkToolsRow.Header>().map { it.expanded })
+        val thought = xml("<think>先核对输入</think>")
+        assertTrue(rows(grouper, listOf(thought), streaming = false).single() is ThinkToolsRow.Content)
     }
 
     @Test

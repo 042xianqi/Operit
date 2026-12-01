@@ -13,6 +13,7 @@ import com.ai.assistance.operit.data.chat.folders.folderAncestors
 import com.ai.assistance.operit.ui.common.a2ui.A2uiStateStore
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import com.ai.assistance.operit.util.logging.AppLogger
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -21,6 +22,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.backup.OperitBackupDirs
 import com.ai.assistance.operit.data.db.AppDatabase
+import com.ai.assistance.operit.data.dao.MessageWindowBounds
 import com.ai.assistance.operit.data.dao.findPersistedAgentMessageMarkers
 import com.ai.assistance.operit.data.model.ChatEntity
 import com.ai.assistance.operit.data.model.ChatKind
@@ -3211,13 +3213,22 @@ class ChatHistoryManager private constructor(private val context: Context) {
     ): List<ChatMessage> {
         return withContext(Dispatchers.IO) {
             try {
-                val messageEntities =
-                    chatContentDao.getMessagesForChatWindowAsc(
-                        chatId = chatId,
-                        startTimestampInclusive = startTimestampInclusive,
-                        endTimestampInclusive = endTimestampInclusive,
-                    )
-                hydrateMessages(chatId, messageEntities)
+                val startedAt = SystemClock.elapsedRealtime()
+                // 共用事务快照，保留候选数量并仅读取选中候选正文。
+                val snapshot = chatContentDao.getRuntimeMessagesForChatWindow(
+                    chatId = chatId,
+                    startTimestampInclusive = startTimestampInclusive,
+                    endTimestampInclusive = endTimestampInclusive,
+                )
+                val readAt = SystemClock.elapsedRealtime()
+                val messages = snapshot.toChatMessages()
+                AppLogger.d(
+                    TAG,
+                    "【会话加载】显示窗口读取=${readAt - startedAt}ms，" +
+                        "解码=${SystemClock.elapsedRealtime() - readAt}ms，消息=${messages.size}，" +
+                        "选中候选=${snapshot.selectedVariants.size}",
+                )
+                messages
             } catch (e: Exception) {
                 AppLogger.e(TAG, "按时间窗口加载聊天消息失败", e)
                 emptyList()
@@ -3294,6 +3305,14 @@ class ChatHistoryManager private constructor(private val context: Context) {
                 false
             }
         }
+    }
+
+    suspend fun getMessageWindowBounds(
+        chatId: String,
+        startTimestampInclusive: Long,
+        endTimestampInclusive: Long,
+    ): MessageWindowBounds = withContext(Dispatchers.IO) {
+        messageDao.getMessageWindowBounds(chatId, startTimestampInclusive, endTimestampInclusive)
     }
 
     suspend fun loadChatMessagePageMetadataDesc(
