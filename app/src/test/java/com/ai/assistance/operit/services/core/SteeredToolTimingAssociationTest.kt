@@ -13,8 +13,14 @@ import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.r
 import com.ai.assistance.operit.util.markdown.MarkdownNodeStable
 import com.ai.assistance.operit.util.markdown.MarkdownProcessorType
 import com.ai.assistance.operit.util.stream.MutableSharedStream
+import com.ai.assistance.operit.util.stream.MutableSharedStreamImpl
 import com.ai.assistance.operit.util.stream.SharedStream
+import com.ai.assistance.operit.util.stream.StreamLogger
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -50,17 +56,24 @@ class SteeredToolTimingAssociationTest {
 
     @Test
     fun liveSuffixSeesStartAndCompletionWithoutAnotherTextSnapshot() = runBlocking {
-        val original = source(completedCall + call, listOf(first)).copy(
-            contentStream = MutableSharedStream(replay = Int.MAX_VALUE),
-        )
-        val holder = requireNotNull(original.toolTimingState)
-        var now = 1_000L
-        val execution = ToolExecutionTiming(count = 1, publish = { holder.update(it) }, callOffset = 1, now = { now })
+        StreamLogger.setEnabled(false)
         val transcript = SteeredTranscript()
-        transcript.add(completedCall, 3L, original.timestamp)
         try {
+            val raw = MutableSharedStreamImpl<String>(replay = Int.MAX_VALUE)
+            val original = source(completedCall + call, listOf(first)).copy(contentStream = raw)
+            val holder = requireNotNull(original.toolTimingState)
+            var now = 1_000L
+            val execution = ToolExecutionTiming(count = 1, publish = { holder.update(it) }, callOffset = 1, now = { now })
+            transcript.attachSource(raw, this)
+            assertTrue(raw.tryEmit(completedCall))
+            transcript.add(completedCall, 3L, original.timestamp, completedCall.length, 0)
             val suffix = transcript.project(original).single()
             val stream = suffix.contentStream as SharedStream<String>
+            assertTrue(stream.replayCache.isEmpty())
+            val received = Channel<String>(Channel.UNLIMITED)
+            launch(start = CoroutineStart.UNDISPATCHED) { stream.collect { received.send(it) } }
+            assertTrue(raw.tryEmit(call))
+            assertEquals(call, withTimeout(2_000) { received.receive() })
             assertSame(holder, suffix.toolTimingState)
             assertEquals(1, suffix.toolTimingStartIndex)
             assertTrue(suffix.localToolTimings(holder.records.value).isEmpty())
@@ -86,7 +99,8 @@ class SteeredToolTimingAssociationTest {
             assertNull(suffix.sections.filterIsInstance<MessageSection.ToolCall>().single().execution)
             assertEquals(listOf(0, 1), holder.records.value.map { it.callIndex })
         } finally {
-            transcript.closeStream()
+            transcript.clear()
+            StreamLogger.setEnabled(true)
         }
     }
 
@@ -104,7 +118,7 @@ class SteeredToolTimingAssociationTest {
             toolTimingState = state, toolTimingStartIndex = 5,
         )
         val transcript = SteeredTranscript()
-        transcript.add(completedCall, 3L, original.timestamp)
+        transcript.add(completedCall, 3L, original.timestamp, completedCall.length, 0)
         try {
             val secondSegment = transcript.project(original).single()
             assertSame(state, secondSegment.toolTimingState)
@@ -112,7 +126,8 @@ class SteeredToolTimingAssociationTest {
             assertEquals(listOf(visible.copy(callIndex = 0), later.copy(callIndex = 2)),
                 secondSegment.localToolTimings(state.records.value))
 
-            transcript.add(completedCall.repeat(2), 5L, original.timestamp)
+            val secondPrefix = completedCall.repeat(2)
+            transcript.add(secondPrefix, 5L, original.timestamp, secondPrefix.length, 0)
             val thirdSegment = transcript.project(original).single()
             assertSame(state, thirdSegment.toolTimingState)
             assertEquals(7, thirdSegment.toolTimingStartIndex)
@@ -134,7 +149,7 @@ class SteeredToolTimingAssociationTest {
     fun suffixWithRepeatedToolUsesLocalIndexAndItsOwnCompletedDuration() {
         val original = source(completedCall + completedCall, listOf(first, second))
         val transcript = SteeredTranscript()
-        transcript.add(completedCall, 3L, original.timestamp)
+        transcript.addSnapshotBoundary(completedCall, 3L, original.timestamp)
         val suffix = transcript.project(original).single()
         val stored = suffix.sections.filterIsInstance<MessageSection.ToolCall>().single()
 
@@ -151,7 +166,7 @@ class SteeredToolTimingAssociationTest {
     fun multipleSuffixToolsDoNotSwapOwnersOrIncludeModelWaits() {
         val original = source(completedCall.repeat(3), listOf(first, second, third))
         val transcript = SteeredTranscript()
-        transcript.add(completedCall, 3L, original.timestamp)
+        transcript.addSnapshotBoundary(completedCall, 3L, original.timestamp)
         val suffix = transcript.project(original).single()
         val records = suffix.sections.filterIsInstance<MessageSection.ToolCall>().map { it.execution }
 
@@ -166,9 +181,9 @@ class SteeredToolTimingAssociationTest {
     @Test
     fun anotherSteeringBoundaryStartsTheNewSegmentAtZeroAgain() {
         val transcript = SteeredTranscript()
-        transcript.add(completedCall, 3L, 1L)
+        transcript.addSnapshotBoundary(completedCall, 3L, 1L)
         val secondSegment = transcript.project(source(completedCall.repeat(2), listOf(first, second))).single()
-        transcript.add(completedCall.repeat(2), 5L, 1L)
+        transcript.addSnapshotBoundary(completedCall.repeat(2), 5L, 1L)
         val thirdSegment = transcript.project(source(completedCall.repeat(3), listOf(first, second, third))).single()
 
         assertEquals(3L, secondSegment.timestamp)
@@ -182,7 +197,7 @@ class SteeredToolTimingAssociationTest {
     fun projectedTimingRemainsVisibleAfterDatabaseAndVariantRoundTrips() {
         val original = source(completedCall.repeat(2), listOf(first, second))
         val transcript = SteeredTranscript()
-        transcript.add(completedCall, 3L, original.timestamp)
+        transcript.addSnapshotBoundary(completedCall, 3L, original.timestamp)
         val suffix = transcript.project(original).single()
         val loaded = MessageEntity.fromChatMessage("timing-test", suffix, 0).toChatMessage()
         val variant = MessageVariantEntity.fromChatMessage("timing-test", suffix.timestamp, 1, suffix)
