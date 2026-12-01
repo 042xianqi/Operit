@@ -7,6 +7,7 @@ import com.ai.assistance.operit.core.tools.prompt.ToolParameterSchema
 import com.ai.assistance.operit.core.tools.prompt.ToolPrompt
 import com.ai.assistance.operit.util.logging.AppLogger
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
+import com.ai.assistance.operit.core.chat.protocol.ToolCallMarkup
 import com.ai.assistance.operit.core.chat.context.ChatUtils
 import kotlin.math.abs
 import org.json.JSONArray
@@ -703,13 +704,13 @@ internal object StructuredToolCallBridge {
     }
 
     private fun parseXmlToolCalls(content: String): Pair<String, JSONArray?> {
-        val matches = ChatMarkupRegex.toolCallPattern.findAll(content)
+        val matches = ToolCallMarkup.findCalls(content)
         if (!matches.any()) {
             return content to null
         }
 
         val toolCalls = JSONArray()
-        var textContent = content
+        val textContent = ToolCallMarkup.removeCalls(content, matches)
         var callIndex = 0
 
         matches.forEach { match ->
@@ -737,7 +738,6 @@ internal object StructuredToolCallBridge {
             })
 
             callIndex++
-            textContent = textContent.replace(match.value, "")
         }
 
         return textContent.trim() to toolCalls

@@ -36,8 +36,7 @@ import com.ai.assistance.operit.core.tools.protocol.AITool
 import com.ai.assistance.operit.core.tools.protocol.ToolParameter
 import com.ai.assistance.operit.ui.common.displays.MessageContentParser
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
-import com.ai.assistance.operit.util.stream.plugins.StreamXmlPlugin
-import com.ai.assistance.operit.util.stream.splitBy
+import com.ai.assistance.operit.core.chat.protocol.ToolCallMarkup
 import com.ai.assistance.operit.util.stream.stream
 import com.ai.assistance.operit.util.android.LocaleUtils
 import kotlinx.coroutines.withContext
@@ -347,39 +346,23 @@ object ToolExecutionManager {
         val invocations = mutableListOf<ToolInvocation>()
         val content = CardFences.forTools(response)
 
-        val charStream = content.stream()
-        val plugins = listOf(StreamXmlPlugin())
-
-        charStream.splitBy(plugins).collect { group ->
-            val chunkContent = StringBuilder()
-            group.stream.collect { chunk -> chunkContent.append(chunk) }
-            val chunkString = chunkContent.toString()
-
-            if (chunkString.isEmpty()) return@collect
-
-            if (group.tag is StreamXmlPlugin) {
-                ChatMarkupRegex.toolCallPattern.findAll(chunkString).forEach { toolMatch ->
-                    val toolName = toolMatch.groupValues.getOrNull(2) ?: return@forEach
-                    val toolBody = toolMatch.groupValues.getOrNull(3).orEmpty()
-
-                    val parameters = mutableListOf<ToolParameter>()
-                    MessageContentParser.toolParamPattern.findAll(toolBody)
-                        .forEach { paramMatch ->
-                            val paramName = paramMatch.groupValues[1]
-                            val paramValue = paramMatch.groupValues[2]
-                            parameters.add(ToolParameter(paramName, unescapeXml(paramValue)))
-                        }
-
-                    val tool = AITool(name = toolName, parameters = parameters)
-                    invocations.add(
-                        ToolInvocation(
-                            tool = tool,
-                            rawText = toolMatch.value,
-                            responseLocation = toolMatch.range
-                        )
-                    )
-                }
+        // 在完整正文上识别边界，代码示例不能被拆成可执行的工具调用。
+        ToolCallMarkup.findCalls(content).forEach { toolMatch ->
+            val toolName = toolMatch.groupValues[2]
+            val toolBody = toolMatch.groupValues[3]
+            val parameters = mutableListOf<ToolParameter>()
+            MessageContentParser.toolParamPattern.findAll(toolBody).forEach { paramMatch ->
+                parameters.add(
+                    ToolParameter(paramMatch.groupValues[1], unescapeXml(paramMatch.groupValues[2]))
+                )
             }
+            invocations.add(
+                ToolInvocation(
+                    tool = AITool(name = toolName, parameters = parameters),
+                    rawText = toolMatch.value,
+                    responseLocation = toolMatch.range
+                )
+            )
         }
 
         AppLogger.d(

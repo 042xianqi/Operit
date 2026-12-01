@@ -25,6 +25,7 @@ import com.ai.assistance.operit.util.logging.HttpLogSanitizer
 import com.ai.assistance.operit.util.logging.RequestBodyLogFormatter
 import com.ai.assistance.operit.core.chat.protocol.StreamingJsonXmlConverter
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
+import com.ai.assistance.operit.core.chat.protocol.ToolCallMarkup
 import com.ai.assistance.operit.core.chat.protocol.ThinkingMarkup
 import com.ai.assistance.operit.core.chat.context.TokenCacheManager
 import com.ai.assistance.operit.util.exceptions.UserCancellationException
@@ -389,14 +390,14 @@ open class ClaudeProvider(
     private fun parseXmlToolCalls(content: String): Pair<String, JSONArray?> {
         if (!enableToolCall) return Pair(content, null)
 
-        val matches = ChatMarkupRegex.toolCallPattern.findAll(content)
+        val matches = ToolCallMarkup.findCalls(content)
 
         if (!matches.any()) {
             return Pair(content, null)
         }
 
         val toolUses = JSONArray()
-        var textContent = content
+        val textContent = ToolCallMarkup.removeCalls(content, matches)
         var callIndex = 0
 
         matches.forEach { match ->
@@ -425,9 +426,6 @@ open class ClaudeProvider(
 
             callIndex++
             AppLogger.d("AIService", "XML→ClaudeToolUse: $toolName -> ID: $callId")
-
-            // 从文本内容中移除tool标签
-            textContent = textContent.replace(match.value, "")
         }
         
         return Pair(textContent.trim(), toolUses)
