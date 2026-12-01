@@ -2,6 +2,7 @@ package com.ai.assistance.operit.api.chat.llmprovider
 
 import com.ai.assistance.operit.data.config.model.ApiProviderType
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
+import com.ai.assistance.operit.core.chat.protocol.ToolCallMarkup
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,14 +37,14 @@ class MistralProvider(
     ) {
 
     override fun parseXmlToolCalls(content: String): Pair<String, JSONArray?> {
-        val matches = ChatMarkupRegex.toolCallPattern.findAll(content)
+        val matches = ToolCallMarkup.findCalls(content)
 
         if (!matches.any()) {
             return Pair(content, null)
         }
 
         val toolCalls = JSONArray()
-        var textContent = content
+        val textContent = ToolCallMarkup.removeCalls(content, matches)
         var callIndex = 0
 
         matches.forEach { match ->
@@ -69,7 +70,6 @@ class MistralProvider(
             })
 
             callIndex++
-            textContent = textContent.replace(match.value, "")
         }
 
         return Pair(textContent.trim(), toolCalls)

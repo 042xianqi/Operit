@@ -31,25 +31,32 @@ fun tokenStatsOutputTokensPerSecond(row: TokenStatsRequestRow): Double? {
     return output.toDouble() * 1000.0 / (end - first).toDouble()
 }
 
-internal fun tokenStatsCacheReadRatio(totals: TokenStatsInsightsTotals): Double? {
-    val parts = listOf(totals.uncachedInput, totals.cachedInput, totals.cacheWrite)
-    if (parts.any { !it.isFullyKnown || it.knownSum < 0L }) return null
-    val input = parts.sumOf { it.knownSum.toDouble() }
-    if (input == 0.0) return null
-    return totals.cachedInput.knownSum.toDouble() / input
+internal val TokenStatsCacheReadCoverage.ratio: Double?
+    get() = if (totalInputTokens > 0.0) cachedInputTokens / totalInputTokens else null
+
+internal data class TokenStatsSuccessCoverage(
+    val successfulRequests: Long,
+    val evaluatedRequests: Long,
+    val unknownStatusRequests: Long,
+) {
+    val ratio: Double?
+        get() = if (evaluatedRequests > 0L) successfulRequests.toDouble() / evaluatedRequests else null
 }
 
-internal fun tokenStatsSuccessRatio(totals: TokenStatsInsightsTotals): Double? {
-    if (totals.requests <= 0L || totals.unknownStatusRequests != 0L || totals.statusCounts.keys.any { it !in knownRequestStatuses }) return null
-    return (totals.statusCounts[TokenRequestLogEntity.SUCCESS] ?: 0L).toDouble() / totals.requests
+internal fun tokenStatsSuccessCoverage(totals: TokenStatsInsightsTotals): TokenStatsSuccessCoverage {
+    var evaluated = 0L
+    var unknown = totals.unknownStatusRequests
+    totals.statusCounts.forEach { (status, count) ->
+        when (status) {
+            TokenRequestLogEntity.SUCCESS, TokenRequestLogEntity.FAILED ->
+                evaluated = TokenCostCalculator.saturatedAdd(evaluated, count)
+            // 取消与未确认成功的正常结束都不等于失败，也不属于状态未知。
+            TokenRequestLogEntity.CANCELLED, TokenRequestLogEntity.COMPLETED -> Unit
+            else -> unknown = TokenCostCalculator.saturatedAdd(unknown, count)
+        }
+    }
+    return TokenStatsSuccessCoverage(totals.statusCounts[TokenRequestLogEntity.SUCCESS] ?: 0L, evaluated, unknown)
 }
-
-private val knownRequestStatuses = setOf(
-    TokenRequestLogEntity.SUCCESS,
-    TokenRequestLogEntity.FAILED,
-    TokenRequestLogEntity.CANCELLED,
-    TokenRequestLogEntity.COMPLETED,
-)
 
 internal enum class TokenStatsRatioKind(val greenFrom: Double, val yellowFrom: Double) {
     CACHE_READ(0.90, 0.50),

@@ -7,4 +7,9 @@
     <string name="token_stats_design_quality_samples">%1$s 个样本</string>
     <string name="token_stats_design_quality_note">各指标独立统计有效样本，不设最低样本数。P95 取排序后第 ⌈0.95 × 样本数⌉ 项。TPS 为成功请求的输出 Token ÷（完整耗时 − 首字延迟），再取平均。未记录的历史字段不参与对应指标。</string>
     <string name="token_stats_design_formula_currency">计价币种：%1$s</string>
+    <string name="token_stats_design_cache_coverage">按 %1$s 次有效请求计算 · 已排除 %2$s 次</string>
+    <string name="token_stats_design_cache_no_samples">暂无有效缓存样本 · 已排除 %1$s 次</string>
+    <string name="token_stats_design_cache_no_input">%1$s 次有效请求的输入为 0 · 已排除 %2$s 次</string>
+    <string name="token_stats_design_success_coverage">%1$s 个有效样本 · %2$s 个状态未知</string>
+    <string name="token_stats_design_partial_tokens">%1$s（已知部分）</string>
 </resources>

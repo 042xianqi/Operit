@@ -7,4 +7,9 @@
     <string name="token_stats_design_quality_samples">%1$s eșantioane</string>
     <string name="token_stats_design_quality_note">Fiecare indicator folosește propriile eșantioane valide, fără un minim. P95 este elementul ⌈0.95 × număr⌉ după sortare. TPS este media tokenurilor de ieșire ÷ (durata totală − latența primului token) pentru cererile reușite. Câmpurile istorice lipsă sunt excluse.</string>
     <string name="token_stats_design_formula_currency">Moneda prețurilor: %1$s</string>
+    <string name="token_stats_design_cache_coverage">Calculat din %1$s cereri valide · %2$s excluse</string>
+    <string name="token_stats_design_cache_no_samples">Fără eșantioane cache valide · %1$s excluse</string>
+    <string name="token_stats_design_cache_no_input">Intrare zero pentru %1$s cereri valide · %2$s excluse</string>
+    <string name="token_stats_design_success_coverage">%1$s eșantioane valide · %2$s cu stare necunoscută</string>
+    <string name="token_stats_design_partial_tokens">%1$s (partea cunoscută)</string>
 </resources>

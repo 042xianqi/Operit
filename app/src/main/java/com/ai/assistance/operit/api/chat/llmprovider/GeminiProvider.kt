@@ -21,6 +21,7 @@ import com.ai.assistance.operit.data.config.model.ParameterCategory
 import com.ai.assistance.operit.data.stats.ProviderUsageNormalizer
 import com.ai.assistance.operit.core.chat.context.ChatUtils
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
+import com.ai.assistance.operit.core.chat.protocol.ToolCallMarkup
 import com.ai.assistance.operit.core.chat.protocol.ThinkingMarkup
 import com.ai.assistance.operit.util.logging.HttpLogSanitizer
 import com.ai.assistance.operit.util.logging.RequestBodyLogFormatter
@@ -471,7 +472,7 @@ open class GeminiProvider(
 
         val thoughtSignaturePayload = extractGeminiThoughtSignaturePayload(content)
         val sanitizedContent = thoughtSignaturePayload.contentWithoutMeta
-        val matches = ChatMarkupRegex.toolCallPattern.findAll(sanitizedContent).toList()
+        val matches = ToolCallMarkup.findCalls(sanitizedContent)
         
         if (matches.isEmpty()) {
             return GeminiFunctionCallPayload(
@@ -500,10 +501,7 @@ open class GeminiProvider(
                 }
             }
 
-        var textContent = sanitizedContent
-        matches.forEach { match ->
-            textContent = textContent.replace(match.value, "").trim()
-        }
+        val textContent = ToolCallMarkup.removeCalls(sanitizedContent, matches).trim()
         
         return GeminiFunctionCallPayload(
             textContent = textContent,

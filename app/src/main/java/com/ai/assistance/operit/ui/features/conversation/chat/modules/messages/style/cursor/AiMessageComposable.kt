@@ -231,6 +231,7 @@ fun AiMessageComposable(
                     sections = rememberDisplayMessageSections(message),
                     collapseCompletedProcess = collapseCompletedProcess,
                     responseDurationMs = (message.waitDurationMs + message.outputDurationMs).coerceAtLeast(0L),
+                    showThinkingProcess = effectiveShowThinkingProcess,
                     textColor = themedTextColor,
                     backgroundColor = backgroundColor,
                     onLinkClick = rememberedOnLinkClick,

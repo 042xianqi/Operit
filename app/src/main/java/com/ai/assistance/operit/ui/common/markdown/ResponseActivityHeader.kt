@@ -34,12 +34,22 @@ internal fun ResponseActivityHeader(
     durationMs: Long,
     expanded: Boolean,
     textColor: Color,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
 ) {
     val title = if (durationMs > 0L) {
         stringResource(R.string.collapse_process_duration, formatElapsedDuration(durationMs))
     } else {
         stringResource(R.string.collapse_process_title)
+    }
+    val color = textColor.copy(alpha = 0.55f)
+    if (onClick == null) {
+        Row(
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 32.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, color = color, style = MaterialTheme.typography.labelMedium)
+        }
+        return
     }
     val action = stringResource(
         if (expanded) R.string.collapse_process_hide else R.string.collapse_process_show
@@ -50,7 +60,6 @@ internal fun ResponseActivityHeader(
         animationSpec = tween(200),
         label = "response-activity-arrow",
     )
-    val color = textColor.copy(alpha = 0.55f)
     Row(
         modifier = Modifier
             .fillMaxWidth()

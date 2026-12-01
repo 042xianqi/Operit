@@ -46,12 +46,12 @@ internal fun WaifuProcessHeader(
 ) {
     val action = stringResource(if (expanded) R.string.common_collapse else R.string.common_expand)
     val title = when {
+        toolCount > 0 -> stringResource(timing.statusRes)
         thoughtCount > 0 -> stringResource(R.string.thinking_process)
-        toolCount > 0 -> stringResource(R.string.tools_group_title_with_count, toolCount)
         else -> stringResource(R.string.tool_result_block)
     }
-    val count = if (toolCount > 0 && thoughtCount > 0) stringResource(R.string.tools_group_title_with_count, toolCount) else ""
-    val elapsed = waifuElapsedLabel(timing)
+    val count = if (toolCount > 0) stringResource(R.string.tools_group_title_with_count, toolCount) else ""
+    val elapsed = if (toolCount > 0) waifuElapsedLabel(timing) else ""
     Row(
         Modifier.fillMaxWidth().semantics { stateDescription = action }
             .clickable(role = Role.Button, onClick = onToggle).padding(vertical = 8.dp),
