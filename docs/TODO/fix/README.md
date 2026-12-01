@@ -13,6 +13,8 @@
 ## 计划索引
 - [冷启动首批会话消息](chat-startup-first-message/index.md)
 
+- [文本编辑器首帧和滚动绘制](workspace-editor-first-paint/index.md)
+
 - [工具标签示例导致旧会话持续返回 400](tool-history-invalid-names/index.md)
 
 - [插入消息后的气泡显示积压](steered-stream-display-backlog/index.md)

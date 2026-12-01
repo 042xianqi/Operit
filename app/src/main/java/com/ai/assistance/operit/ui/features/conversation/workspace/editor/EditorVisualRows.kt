@@ -13,11 +13,15 @@ internal class EditorVisualNode(
 }
 
 /** 显示行通过累计长度定位，后续行偏移变化不会触发整份列表重建。 */
-internal class EditorVisualRows(root: EditorLineNode, settings: EditorWrapSettings) : AbstractList<EditorVisualRow>() {
+internal class EditorVisualRows(
+    private val source: EditorLineIndex,
+    settings: EditorWrapSettings,
+) : AbstractList<EditorVisualRow>() {
     var computedLines: Int = 0
         private set
-    private val visualRoot = build(root, settings)
-    override val size: Int get() = visualRoot.count
+    // 关闭软换行时，逻辑行树已经包含行数和原文偏移。
+    private val visualRoot = if (settings.columns == Int.MAX_VALUE) null else build(source.root, settings)
+    override val size: Int get() = visualRoot?.count ?: source.size
 
     private fun build(source: EditorLineNode, settings: EditorWrapSettings): EditorVisualNode {
         source.visualCache?.let { if (it.settings == settings) return it }
@@ -26,14 +30,18 @@ internal class EditorVisualRows(root: EditorLineNode, settings: EditorWrapSettin
         val existing = source.line.wrapCache
         val wrapped = if (existing != null && existing.settings == settings) existing else {
             computedLines++
-            wrap(source.line.text, settings).also { source.line.wrapCache = it }
+            wrap(source.line, settings).also { source.line.wrapCache = it }
         }
         return EditorVisualNode(source, settings, wrapped, left, right).also { source.visualCache = it }
     }
 
     override fun get(index: Int): EditorVisualRow {
         require(index in indices)
-        var node = visualRoot
+        val root = visualRoot
+        if (root == null) return source.withLinePosition(index) { line, start ->
+            EditorVisualRow(start, start + line.text.length, index, first = true)
+        }
+        var node: EditorVisualNode = root
         var remaining = index
         var offset = 0
         var logicalLine = 0
@@ -58,7 +66,12 @@ internal class EditorVisualRows(root: EditorLineNode, settings: EditorWrapSettin
         }
     }
 
-    private fun wrap(text: String, settings: EditorWrapSettings): EditorWrappedLine {
+    private fun wrap(line: EditorTextLine, settings: EditorWrapSettings): EditorWrappedLine {
+        val text = line.text
+        // 行索引已按相同的字符和制表宽度计算单元格数，能放下的行无需再次遍历文本。
+        if (line.cells(settings.tabWidth) <= settings.columns) {
+            return EditorWrappedLine(settings, listOf(0 until text.length))
+        }
         val ranges = buildList {
             var start = 0
             var offset = 0

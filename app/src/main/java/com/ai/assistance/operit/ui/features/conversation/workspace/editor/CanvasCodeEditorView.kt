@@ -134,6 +134,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     private val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val cursorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val currentLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val scrollIndicatorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val composingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = density * 1.5f
@@ -1273,6 +1274,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         selectionPaint.color = selectionColor
         cursorPaint.color = cursorColor
         currentLinePaint.color = blendColors(backgroundColor, selectionColor, 0.16f)
+        scrollIndicatorPaint.color = blendColors(backgroundColor, textColor, 0.42f)
         composingPaint.color = cursorColor
         handlePaint.color = cursorColor
         handleStrokePaint.color = backgroundColor
@@ -1359,13 +1361,19 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             }
         }
 
+        val drawnText = layout.text as? EditorTextSnapshot
+        val highlight = highlightSnapshot.takeIf {
+            options.syntaxHighlight && drawnText != null &&
+                it.version == drawnText.version && it.text.owner === drawnText.owner
+        }
+        val rendering = highlightRendering
         canvas.save()
         canvas.clipRect(textClipLeft(), 0f, canvas.width.toFloat(), canvas.height.toFloat())
         for (line in firstVisibleLine..lastVisibleLine) {
             val lineTop = verticalPaddingPx + line * metrics.lineHeight - scrollOffsetY
             drawIndentGuides(canvas, layout, line, lineTop, textRegionLeft)
             drawSearchForLine(canvas, layout, line, lineTop, textRegionLeft)
-            drawTextForLine(canvas, layout, line, lineTop, textRegionLeft)
+            drawTextForLine(canvas, layout, line, lineTop, textRegionLeft, highlight, rendering)
             drawWhitespace(canvas, layout, line, lineTop, textRegionLeft)
             drawSelectionForLine(canvas, layout, line, lineTop, textRegionLeft)
             drawComposingUnderline(canvas, layout, line, lineTop, textRegionLeft)
@@ -1376,6 +1384,24 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (document.hasSelection()) {
             drawSelectionHandles(canvas, layout)
         }
+        drawVerticalScrollIndicator(canvas, lineCount)
+    }
+
+    private fun drawVerticalScrollIndicator(canvas: Canvas, visualLineCount: Int) {
+        val viewport = canvas.height.toFloat()
+        val content = verticalPaddingPx * 2f + visualLineCount * metrics.lineHeight
+        val scrollRange = content - viewport
+        val inset = density * 4f
+        val track = viewport - inset * 2f
+        if (scrollRange <= 0f || track <= 0f) return
+
+        val thumbHeight = (track * viewport / content).coerceIn(min(density * 24f, track), track)
+        val fraction = (scrollOffsetY / scrollRange).coerceIn(0f, 1f)
+        val top = inset + (track - thumbHeight) * fraction
+        val right = canvas.width - inset
+        val width = density * 3f
+        val radius = width / 2f
+        canvas.drawRoundRect(right - width, top, right, top + thumbHeight, radius, radius, scrollIndicatorPaint)
     }
 
     private fun drawLineNumber(
@@ -1526,11 +1552,28 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         layout: EditorVisualLayout,
         line: Int,
         lineTop: Float,
-        textRegionLeft: Float
+        textRegionLeft: Float,
+        highlight: HighlightSnapshot?,
+        rendering: EditorHighlightRendering,
     ) {
-        val lineStart = layout.rows[line].start
-        val lineEnd = layout.rows[line].end
+        val row = layout.rows[line]
+        val lineStart = row.start
+        val lineEnd = row.end
         val text = layout.text
+        val spans = highlight?.spansForLine(row.logicalLine).orEmpty()
+        val logicalStart = if (highlight != null && !row.first && spans.isNotEmpty()) {
+            highlight.text.lines.start(row.logicalLine)
+        } else {
+            lineStart
+        }
+        val localStart = lineStart - logicalStart
+        // 软换行可能从逻辑行中间开始，跳过整个样式区间的前缀。
+        var spanIndex = if (row.first) 0 else {
+            val preceding = spans.binarySearch { if (it.end <= localStart) -1 else 1 }
+            -preceding - 1
+        }
+        var currentStyle = EditorHighlightStyle.Default
+        var resolvedStyle = rendering.resolve(currentStyle)
         var x = textRegionLeft - scrollOffsetX
         val baseline = lineTop + metrics.baseline
         val leftClip = textClipLeft() - metrics.charWidth * options.indentWidth
@@ -1540,7 +1583,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         var runStart = -1
         var runEnd = -1
         var runX = 0f
-        var runStyle = highlightRendering.resolve(EditorHighlightStyle.Default)
+        var runStyle = resolvedStyle
 
         fun flushRun() {
             if (runStart < 0 || runEnd <= runStart) {
@@ -1573,26 +1616,33 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                     } else {
                         shouldRenderWithSystemGlyphs(text, offset, nextOffset)
                     }
-                val style = highlightRendering.resolve(styleForOffset(offset))
+                val localOffset = offset - logicalStart
+                while (spanIndex < spans.size && spans[spanIndex].end <= localOffset) spanIndex++
+                val span = spans.getOrNull(spanIndex)
+                val style = if (span != null && span.start <= localOffset) span.style else EditorHighlightStyle.Default
+                if (style != currentStyle) {
+                    currentStyle = style
+                    resolvedStyle = rendering.resolve(style)
+                }
                 val canBatch =
                     !usesSystemGlyphPaint &&
                         cellWidth == 1 &&
                         nextOffset == offset + 1
 
                 if (canBatch) {
-                    if (runStart >= 0 && runStyle == style && runEnd == offset) {
+                    if (runStart >= 0 && runStyle == resolvedStyle && runEnd == offset) {
                         runEnd = nextOffset
                     } else {
                         flushRun()
                         runStart = offset
                         runEnd = nextOffset
                         runX = x
-                        runStyle = style
+                        runStyle = resolvedStyle
                     }
                 } else {
                     flushRun()
                     val paint = if (usesSystemGlyphPaint) systemGlyphPaint else textPaint
-                    applyHighlightStyle(paint, style, usesSystemGlyphPaint)
+                    applyHighlightStyle(paint, resolvedStyle, usesSystemGlyphPaint)
                     canvas.drawText(text, offset, nextOffset, x, baseline, paint)
                 }
             } else {
@@ -1688,12 +1738,6 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         )
         canvas.drawCircle(center.x, center.y, handleRadiusPx, handlePaint)
         canvas.drawCircle(center.x, center.y, handleRadiusPx, handleStrokePaint)
-    }
-
-    private fun styleForOffset(offset: Int): EditorHighlightStyle {
-        val snapshot = highlightSnapshot
-        if (!options.syntaxHighlight || snapshot.version != document.version) return EditorHighlightStyle.Default
-        return snapshot.styleAt(offset)
     }
 
     private fun applyHighlightStyle(paint: Paint, style: EditorResolvedHighlightStyle, systemGlyph: Boolean) {

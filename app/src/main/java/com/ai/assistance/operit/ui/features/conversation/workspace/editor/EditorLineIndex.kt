@@ -12,8 +12,22 @@ internal class EditorTextLine(val text: String) {
         var tabCount = 0
         var offset = 0
         while (offset < text.length) {
-            if (text[offset] == '\t') tabCount++ else cells += editorCellWidth(text, offset)
-            offset = editorNextSymbolOffset(text, offset)
+            val char = text[offset]
+            when {
+                char == '\t' -> {
+                    tabCount++
+                    offset++
+                }
+                // 相邻 ASCII 字符不组成跨码点符号，紧邻非 ASCII 时沿用完整字符边界。
+                char in ' '..'~' && (offset + 1 == text.length || text[offset + 1].code < 128) -> {
+                    cells++
+                    offset++
+                }
+                else -> {
+                    cells += editorCellWidth(text, offset)
+                    offset = editorNextSymbolOffset(text, offset)
+                }
+            }
         }
         baseCells = cells
         tabs = tabCount
@@ -56,7 +70,9 @@ internal class EditorLineIndex private constructor(val root: EditorLineNode, val
         }
     }
 
-    fun start(index: Int): Int {
+    fun start(index: Int): Int = withLinePosition(index) { _, start -> start }
+
+    internal inline fun <T> withLinePosition(index: Int, result: (EditorTextLine, Int) -> T): T {
         require(index in 0 until size)
         var node = root
         var remaining = index
@@ -65,7 +81,7 @@ internal class EditorLineIndex private constructor(val root: EditorLineNode, val
             val leftCount = node.left?.count ?: 0
             when {
                 remaining < leftCount -> node = checkNotNull(node.left)
-                remaining == leftCount -> return offset + (node.left?.span ?: 0)
+                remaining == leftCount -> return result(node.line, offset + (node.left?.span ?: 0))
                 else -> {
                     offset += (node.left?.span ?: 0) + node.line.text.length + 1
                     remaining -= leftCount + 1

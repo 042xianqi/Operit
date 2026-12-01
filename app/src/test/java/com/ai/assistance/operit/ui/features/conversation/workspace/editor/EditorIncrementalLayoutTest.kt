@@ -4,6 +4,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EditorIncrementalLayoutTest {
+    @Test fun indexedCellWidthsMatchSymbolWidthsForAsciiAndMixedText() {
+        val lines = listOf("val data = 123", "\tindented\t", "A1\uFE0F\u20E3e\u0301x", "z👨‍👩‍👧‍👦中B")
+        val index = EditorLineIndex.fromText(lines.joinToString("\n"))
+        for ((row, text) in lines.withIndex()) {
+            var offset = 0
+            var cells = 0
+            while (offset < text.length) {
+                cells += if (text[offset] == '\t') 4 else editorCellWidth(text, offset)
+                offset = editorNextSymbolOffset(text, offset)
+            }
+            assertEquals(cells, index.line(row).cells(4))
+        }
+    }
+
+    @Test fun unwrappedLayoutUsesLogicalRowsAndPreservesOffsets() {
+        val text = "前\t👋\n\n尾\n"
+        val snapshot = EditorTextSnapshot(EditorLineIndex.fromText(text), 0, Any())
+        val layout = EditorVisualLayout(snapshot, Int.MAX_VALUE, 0)
+        assertEquals(0, layout.rows.computedLines)
+        assertEquals(listOf("前\t👋", "", "尾", ""), layout.rows.map { text.substring(it.start, it.end) })
+        for (offset in 0..text.length) {
+            assertEquals(snapshot.lines.lineForOffset(offset), layout.rowForOffset(offset))
+        }
+    }
+
+    @Test fun wrappedLayoutKeepsSingleRowsAtTheCellLimit() {
+        val text = "\t中👋\nabcdefg\n"
+        val snapshot = EditorTextSnapshot(EditorLineIndex.fromText(text), 0, Any())
+        val layout = EditorVisualLayout(snapshot, 6, 0, tabWidth = 2)
+        assertEquals(listOf("\t中👋", "abcdef", "g", ""), layout.rows.map { text.substring(it.start, it.end) })
+    }
+
     @Test fun editingOneOfTwoThousandLinesOnlyReflowsThatLine() {
         val text = (0 until 2000).joinToString("\n") { "line $it abcdef" }
         val index = EditorLineIndex.fromText(text)

@@ -33,6 +33,24 @@ internal class HighlightSnapshot(
 ) {
     val version: Int get() = text.version
 
+    /** 画一行时一次取得样式区间，供绘制端顺序读取。 */
+    fun spansForLine(logicalLine: Int): List<EditorHighlightSpan> {
+        if (logicalLine !in 0 until text.lines.size) return emptyList()
+        var node = root ?: return emptyList()
+        var index = logicalLine
+        while (true) {
+            val leftCount = node.source.left?.count ?: 0
+            when {
+                index < leftCount -> node = checkNotNull(node.left)
+                index == leftCount -> return node.line.spans
+                else -> {
+                    index -= leftCount + 1
+                    node = checkNotNull(node.right)
+                }
+            }
+        }
+    }
+
     fun styleAt(offset: Int): EditorHighlightStyle {
         if (offset !in 0 until text.length) return EditorHighlightStyle.Default
         var node = root ?: return EditorHighlightStyle.Default
