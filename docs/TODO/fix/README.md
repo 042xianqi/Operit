@@ -1,5 +1,7 @@
 # 缺陷、崩溃与性能修复
 
+- [Token 统计样本与来源覆盖](token-stats-sample-coverage/index.md)
+
 - [Token 统计运行质量、计价与配置显示修补](token-statistics-quality-pricing/index.md)
 
 - [硅基流动音频格式、请求重试与临时错误显示](voice-input-audio-retry/index.md)

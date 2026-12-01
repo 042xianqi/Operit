@@ -293,7 +293,10 @@ object TokenStatsInsightsService {
                 totals.add(row)
                 models.getOrPut(row.model) { InsightsAccumulator(params) }.add(row)
                 configs.getOrPut(Triple(row.configId, row.provider, row.model)) { InsightsAccumulator(params) }.add(row)
-                functions.getOrPut(row.functionType) { InsightsAccumulator(params) }.add(row)
+                // 已有子代理执行模型的空用途不是来源缺失，避免与下方执行模型重复列入“未记录”。
+                if (row.functionType != null || row.executionModel == null) {
+                    functions.getOrPut(row.functionType) { InsightsAccumulator(params) }.add(row)
+                }
                 row.executionModel?.let { model -> executions.getOrPut(model) { InsightsAccumulator(params) }.add(row) }
                 periods.getOrPut(row.peakPeriod.name) { InsightsAccumulator(params) }.add(row)
                 row.occurredAtMs?.let { time ->
