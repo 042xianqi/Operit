@@ -1,13 +1,13 @@
 # 原生主题 JSON 与 JavaScript 制作手册
 
-本文依据 `feat/oktheme-script-api` 分支源码编写，是当前实现的制作参考稿。机器协议为 `apiVersion: 1`，完整主题包为 `schema: 1`；这些数字不表示应用发布版本。字段经过源码核对，示例的验证状态见文末。
+本文按 `dev@0a7e31d849375f6620f26798824be1e030e3094b` 的运行时模型和校验器核对，并更新源码可读性说明。机器协议为 `apiVersion: 1`，完整主题包为 `schema: 1`；这些数字不表示应用发布版本。字段经过源码核对，示例的验证状态见文末。
 
 从零开始请先读“第一次制作”和“文件放在哪里”，再按需要查字段。只读主题设置的完整键名、默认值和范围见 [主题设置参数目录](theme_settings_reference.md)。接口概览见 [原生外观接口](theme_script_api.md)，可复制文件见 [入门工程](../../../plugins/examples/theme-script/starter/README.md)，编辑器类型提示见 [TypeScript 声明](../../../plugins/examples/theme-script/oktheme.d.ts)。
 
 阅读导航：
 
 - [第一次制作](#quickstart)、[文件放在哪里](#files)、[共同规则](#rules)
-- [外观顶层](#appearance)、[23 个区域](#surfaces)、[区域字段](#surface-fields)、[配色](#palette)、[排版](#typography)
+- [外观顶层](#appearance)、[原生区域与扩展目标](#surfaces)、[区域字段](#surface-fields)、[配色](#palette)、[排版](#typography)
 - [浅深模式](#modes)、[交互状态](#states)、[图标](#icons)、[图层](#layers)、[资源](#assets)
 - [JS 契约](#javascript)、[执行与容量上限](#limits)、[保存和工程信息](#workflow)、[打包分享](#sharing)、[排错](#troubleshooting)
 - [16 场景手机验收](theme_acceptance_checklist.md)，包含独立结果表并映射完整回归
@@ -15,7 +15,7 @@
 <a id="capabilities"></a>
 ## 能制作什么
 
-当前接口可以组合 19 个原生区域、13 个图标槽位、36 个 Material 配色 token、全局与局部排版，以及背景和前景装饰层。适合制作统一配色、纸张纹理、像素九宫格消息框、自定义输入按钮图像、字体主题、浅深两套外观，以及按钮按下或导航选中时的装饰。
+当前接口包含 23 个通用原生区域、12 个独立动作按钮容器、65 个页面背景目标、13 个图标槽位、36 个 Material 配色 token 与 24 个独立文字目标，并支持全局与局部排版、渐变、交互效果和前后景装饰层。适合制作统一配色、纸张纹理、像素九宫格消息框、自定义输入按钮图像、字体主题、浅深两套外观，以及按钮按下或导航选中时的装饰。
 
 JSON 保存静态外观；JS 根据当前浅深模式、原生配色和已有主题设置计算最终外观。例如，用一个函数给多个区域生成同款边框，根据 `input_style` 调整输入容器最小高度，或者按模式生成点阵背景。
 
@@ -115,7 +115,7 @@ my-theme/
 | --- | --- | --- | --- |
 | `apiVersion` | 整数，必填 | 无 | 只能为数字 `1` |
 | `entry` | 字符串，必填 | 无 | `assets/` 下的合法相对文件路径，必须以小写 `.js` 结尾 |
-| `assets` | 素材 ID 到路径的对象 | `{}` | 最多 48 个 ID；包含图片和字体，不包含 JS 入口 |
+| `assets` | 素材 ID 到路径的对象 | `{}` | 最多 96 个 ID；包含图片和字体，不包含 JS 入口 |
 | `appearance` | `Appearance` | `{ "apiVersion": 1 }` | 可视化编辑和 JS 输入的基础外观 |
 | `studio` | `StudioMetadata` | 默认制作信息 | 名称、版本、作者与空目录等 |
 
@@ -147,16 +147,19 @@ JSON 使用 UTF-8，不支持注释、尾随逗号、单引号或 `undefined`。
 | 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `apiVersion` | 整数，必填 | 无 | 必须为 `1` |
-| `surfaces` | 区域 ID 到 `Surface` 的对象 | `{}` | 只接受下节的 23 个 ID |
+| `surfaces` | 区域 ID 到 `Surface` 的对象 | `{}` | 23 个通用区域、12 个独立动作按钮与 65 个页面背景，共 100 个合法 ID |
 | `icons` | 图标 ID 到 `IconAsset` 的对象 | `{}` | 只接受下文的 13 个槽位 |
 | `palette` | `Palette` | 浅深两个空映射 | 部分覆盖 Material 色板 |
 | `typography` | `Typography` | 默认排版 | 全局排版 |
-| `modes` | `light/dark` 到 `AppearanceMode` 的对象 | `{}` | 按当前模式覆盖部件和排版 |
+| `textStyles` | 文字目标到 `Typography` 的对象 | `{}` | 15 个文字角色与 9 个语义位置 |
+| `modes` | `light/dark` 到 `AppearanceMode` 的对象 | `{}` | 按当前模式覆盖部件、图标、排版与独立文字目标 |
 
 最小外观为 `{ "apiVersion": 1 }`。`apiVersion` 必须同时出现在工程清单、JS 导出对象和外观结果各自要求的位置。
 
 <a id="surfaces"></a>
-## 23 个原生区域
+## 原生区域与扩展目标
+
+下表列出 23 个通用区域。另有 12 个与图标同名的动作按钮容器，以及 65 个 `page.*` 背景目标。完整列表与使用示例见[能力与接口索引](theme_capabilities.md)和[渐变、页面与文字扩展](theme_foundation_extensions.md)。
 
 同一个区域 ID 可影响多个已接入的位置，不能按 CSS 选择器指定某一条消息或某一个业务按钮。区域对象通过校验，不代表每个消费位置都会使用其所有字段。
 
@@ -222,6 +225,8 @@ JSON 使用 UTF-8，不支持注释、尾随逗号、单引号或 `undefined`。
 | `layers` | `Layer` 数组 | `[]` | 按数组顺序绘制装饰；所有区域合计最多 128 层 |
 | `shape` | `Shape` 或 `null` | `null` | 原生形状覆盖；装饰也受指定形状裁切 |
 | `fillColor` | 颜色或 `null` | `null` | 容器填色；`#00000000` 可清空填色而保留装饰 |
+| `fillGradient` | `Gradient` 或 `null` | `null` | 线性或径向渐变，与 `fillColor` 互斥 |
+| `backgroundBlur` | 数值 | `0` | 仅全局与页面背景，`0..30 dp`，非零要求 Android 12/API 31 |
 | `contentColor` | 颜色或 `null` | `null` | 已接入的原生内容前景；业务显式颜色有自身优先级 |
 | `strokeColor` | 颜色或 `null` | `null` | 描边颜色，需搭配正数宽度 |
 | `strokeWidth` | 数值 | `0` | `0..16 dp`；设置描边色且宽度为 0 时不画描边 |
@@ -232,6 +237,9 @@ JSON 使用 UTF-8，不支持注释、尾随逗号、单引号或 `undefined`。
 | `textStyle` | `Typography` | 默认排版 | 读取该区域排版的内容使用；与全局排版可叠加 |
 | `states` | 状态名到 `SurfaceState` 的对象 | `{}` | 颜色、描边宽度与透明度的条件覆盖 |
 | `opacity` | 数值 | `1` | `0..1`，部件制作不透明度；与原区域背景不透明度不同 |
+| `placeholder` | 字符串或 `null` | `null` | 仅 `input`；null 沿用原提示，空字符串隐藏提示 |
+| `transition` | `StateTransition` 或 `null` | `null` | 交互部件的原生过渡，时长为 `0..1000` 整数毫秒 |
+| `ripple` | `Ripple` 或 `null` | `null` | 交互部件的原生反馈开关和可选颜色 |
 
 `Insets` 的四个字段为 `start/top/end/bottom`，全部为数值且默认 0。`start/end` 根据布局方向解释，不固定等同于左/右。`messageWidth: 0.8` 表示现有消息最大宽度的 80%，不是屏幕宽度的 80%。
 
@@ -290,10 +298,11 @@ JSON 使用 UTF-8，不支持注释、尾随逗号、单引号或 `undefined`。
 <a id="typography"></a>
 ## 全局与局部排版
 
-`Appearance.typography`、`Surface.textStyle`、`AppearanceMode.typography` 使用同一结构：
+`Appearance.typography`、`Surface.textStyle`、`AppearanceMode.typography` 和 `textStyles` 中的每个目标使用同一结构：
 
 | 字段 | 类型 | 默认值 | 范围和效果 |
 | --- | --- | --- | --- |
+| `weight` | 整数或 `null` | `null` | `1..1000`，省略时保留基础字重 |
 | `family` | 字符串或 `null` | `null` | `default/sans-serif/serif/monospace/cursive` 或 `asset:<素材ID>` |
 | `scale` | 数值 | `1` | `0.5..2`，乘在已有字号上 |
 | `lineHeight` | 数值 | `1` | `0.8..2`，额外行高倍数 |
@@ -336,6 +345,7 @@ JSON 使用 UTF-8，不支持注释、尾随逗号、单引号或 `undefined`。
 | `surfaces` | 区域 ID 到 `Surface` 的对象 | `{}` |
 | `icons` | 图标 ID 到 `IconAsset` 的对象 | `{}` |
 | `typography` | `Typography` 或 `null` | `null`，继承公共排版 |
+| `textStyles` | 文字目标到 `Typography` 的对象 | `{}`，按目标替换公共声明 |
 
 色板放在顶层的 `palette.light/dark`，不能写进 `modes.dark.palette`。
 
@@ -426,6 +436,7 @@ JSON 使用 UTF-8，不支持注释、尾随逗号、单引号或 `undefined`。
 | `placement` | 字符串 | `"background"` | `background/foreground`，在原生正文前或后 |
 | `state` | 字符串 | `"always"` | `always/pressed/focused/selected/disabled/error` |
 | `color` | 颜色或 `null` | `null` | 绘图层填色；图片层必须为 `null` |
+| `gradient` | `Gradient` 或 `null` | `null` | 绘图层渐变，与 `color` 互斥；图片和九宫格不接受 |
 | `strokeColor` | 颜色或 `null` | `null` | 绘图层描边色；图片层必须为 `null` |
 | `strokeWidth` | 数值 | `0` | `0..16 dp`，绘图描边或线宽 |
 | `radius` | 数值 | `0` | `0..128 dp`，只用于 `rect` 的圆角 |
@@ -440,7 +451,7 @@ JSON 使用 UTF-8，不支持注释、尾随逗号、单引号或 `undefined`。
 
 | 类型 | 要求 | 绘制方式与不使用的字段 |
 | --- | --- | --- |
-| `rect` | 至少有 `color/strokeColor` 之一 | 圆角矩形；使用 `radius`，描边正宽度才显示 |
+| `rect` | 至少有 `color/strokeColor/gradient` 之一 | 圆角矩形；使用 `radius`，描边正宽度才显示 |
 | `ellipse` | 同上 | 内接椭圆；不使用 `radius` |
 | `line` | 同上 | 从 bounds 左上连接到右下；优先用描边色，线宽至少 1 个物理像素 |
 | `image` | 已声明图片 `asset`，没有绘图颜色 | 按 `fit/alignment/sampling` 绘制；不使用 `radius/slices` |
@@ -625,7 +636,7 @@ tsc --strict --target ES2020 --module commonjs --outDir dist plugins/examples/th
 | QuickJS 内存 | 16 MiB | 包含执行与对象开销，不能全部用于最终数据 |
 | 原生栈 | 256 KiB | 避免深递归 |
 | 模块加载、render 调用 | 分别最多 100 ms | 包含对应阶段的计算，100 ms 是硬限制，不是目标帧时长 |
-| 素材声明 | 最多 48 个 ID | 图片和字体共用额度 |
+| 素材声明 | 最多 96 个 ID | 图片和字体共用额度 |
 | 单素材文件 | 8 MiB | SVG 另有更小限制 |
 | JS 与素材字节总计 | 64 MiB | 按实际工程文件统计 |
 | 位图解码总量 | 41,943,040 像素 | 所有唯一位图文件合计，单张也不能超过 |
@@ -641,9 +652,9 @@ QuickJS 计算预算和 Android 绘制成本分别受约束。即使没有超过
 
 完整 `.oktheme` 最多 512 MiB、64 个 ZIP 条目，普通角色媒体单文件最多 256 MiB，根清单最多 192 KiB。脚本和绘图素材仍受上表较小的自身预算限制，不能使用整包额度绕过。
 
-当前完整主题根清单的 JSON 深度另限 8 层；独立脚本 16 层不会覆盖这个外层限制。根清单包裹 `script.appearance` 会增加层级，例如 `modes.dark.surfaces.button.states.pressed` 的完整对象路径会超过 8 层；模式里的图层数组及层对象也可能超过。只在工作室同步成功，不代表完整包可以导出。
+完整主题根清单目前最多 17 层，独立脚本清单与求值结果最多 16 层；对象与数组都计层。外层包装与静态外观分别校验，不能用其中一个预算覆盖另一个。模式中的状态、渐变与图层可以正常使用，只要整份根 JSON 与脚本对象各自都不超限。
 
-需要同时表达模式与状态/图层时，可以在公共静态外观保留基础字段，再在 JS 中按 `context.mode` 生成状态和图层，让包内静态 JSON 保持较浅结构。运行时返回值仍按自己的 16 层与大小限制校验。这是当前实现约束，制作时需要实际检查导出结果。
+素材声明的 96 个 ID 与完整包的 64 个 ZIP 条目不是同一个限制。多个 ID 可以复用同一文件；根清单和 JS 入口各占一个文件，传统角色媒体也占条目。大量不同素材需要按实际完整包条目核对，不能只看 ID 数量。
 
 <a id="workflow"></a>
 ## 工作室同步、保存和工程信息

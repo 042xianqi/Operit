@@ -1,6 +1,5 @@
 package com.ai.assistance.operit.ui.features.management.settings.screens.theme.studio.source
 
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.AnnotatedString
@@ -22,28 +21,24 @@ private val contextNames = setOf("module", "exports", "context", "Math", "JSON",
 
 /** 只添加颜色 span，字符、换行和偏移不变，光标、查找和输入法组合仍由原文本框管理。 */
 @Composable
-internal fun rememberThemeSourceHighlighting(json: Boolean): VisualTransformation {
-    val colors = MaterialTheme.colorScheme
-    val stringColor = colors.primary
-    val keywordColor = colors.tertiary
-    val valueColor = colors.secondary
-    val commentColor = colors.onSurfaceVariant
-    return remember(json, stringColor, keywordColor, valueColor, commentColor) {
-        VisualTransformation { source ->
-            val styled = AnnotatedString.Builder(source)
-            scanThemeSource(source.text, json) { kind, start, end ->
-                val color = when (kind) {
-                    ThemeSourceToken.String, ThemeSourceToken.Function -> stringColor
-                    ThemeSourceToken.Keyword -> keywordColor
-                    ThemeSourceToken.Number, ThemeSourceToken.Context -> valueColor
-                    ThemeSourceToken.Comment -> commentColor
-                }
-                styled.addStyle(SpanStyle(color = color), start, end)
+internal fun rememberThemeSourceHighlighting(json: Boolean, colors: ThemeSourceColors): VisualTransformation =
+    remember(json, colors) { themeSourceTransformation(json, colors) }
+
+internal fun themeSourceTransformation(json: Boolean, colors: ThemeSourceColors): VisualTransformation =
+    VisualTransformation { source ->
+        val styled = AnnotatedString.Builder(source)
+        scanThemeSource(source.text, json) { kind, start, end ->
+            val color = when (kind) {
+                ThemeSourceToken.String -> colors.string
+                ThemeSourceToken.Function -> colors.function
+                ThemeSourceToken.Keyword -> colors.keyword
+                ThemeSourceToken.Number, ThemeSourceToken.Context -> colors.value
+                ThemeSourceToken.Comment -> colors.comment
             }
-            TransformedText(styled.toAnnotatedString(), OffsetMapping.Identity)
+            styled.addStyle(SpanStyle(color = color), start, end)
         }
+        TransformedText(styled.toAnnotatedString(), OffsetMapping.Identity)
     }
-}
 
 /** 单次向前扫描，允许输入中的未闭合内容；字符串中的注释符号不会进入注释分支。 */
 internal fun scanThemeSource(source: CharSequence, json: Boolean, emit: (ThemeSourceToken, Int, Int) -> Unit) {

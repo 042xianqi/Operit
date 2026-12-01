@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.ui.features.management.settings.screens.theme.studio.source.rememberThemeSourceHighlighting
+import com.ai.assistance.operit.ui.features.management.settings.screens.theme.studio.source.themeSourceColors
 import com.ai.assistance.operit.ui.components.ActionSheetItem
 import com.ai.assistance.operit.ui.components.menu.WorkbenchDropdownMenu
 
@@ -39,7 +41,8 @@ internal fun StudioSource(state: ThemeStudioState, onImport: () -> Unit) {
     var editor by remember(state.sourceFile) { mutableStateOf(TextFieldValue(state.sourceText)) }
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
-    val syntaxHighlighting = rememberThemeSourceHighlighting(state.sourceFile.endsWith(".json"))
+    val sourceColors = themeSourceColors(StudioBackground.luminance() < 0.5f)
+    val syntaxHighlighting = rememberThemeSourceHighlighting(state.sourceFile.endsWith(".json"), sourceColors)
     val matches = remember(query, state.sourceText) {
         if (query.isEmpty()) emptyList() else Regex(Regex.escape(query), RegexOption.IGNORE_CASE).findAll(state.sourceText).map { it.range }.toList()
     }
@@ -73,16 +76,16 @@ internal fun StudioSource(state: ThemeStudioState, onImport: () -> Unit) {
             IconButton(onClick = { find(true) }, enabled = matches.isNotEmpty()) { Icon(Icons.Default.ExpandMore, stringResource(R.string.studio_next_match)) }
         }
         HorizontalDivider(color = StudioLine)
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).background(StudioBackground)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).background(sourceColors.background)) {
             val minimumWidth = maxWidth
             val textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
             Row(Modifier.fillMaxSize().verticalScroll(vertical).horizontalScroll(horizontal).widthIn(min = minimumWidth).padding(vertical = 12.dp)) {
-                Text((1..(state.sourceText.count { it == '\n' } + 1)).joinToString("\n"), Modifier.widthIn(min = 40.dp).padding(horizontal = 8.dp), style = textStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text((1..(state.sourceText.count { it == '\n' } + 1)).joinToString("\n"), Modifier.widthIn(min = 40.dp).padding(horizontal = 8.dp), style = textStyle, color = sourceColors.lineNumber)
                 BasicTextField(
                     value = editor,
                     onValueChange = { value -> editor = value; if (value.text != state.sourceText) state.setSource(value.text) },
-                    textStyle = textStyle.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(StudioAccent),
+                    textStyle = textStyle.copy(color = sourceColors.text),
+                    cursorBrush = SolidColor(sourceColors.cursor),
                     visualTransformation = syntaxHighlighting,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
                     modifier = Modifier.widthIn(min = (minimumWidth - 48.dp).coerceAtLeast(0.dp)).padding(end = 12.dp),

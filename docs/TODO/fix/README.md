@@ -11,6 +11,8 @@
 [返回 TODO 总览](../README.md)
 
 ## 计划索引
+
+- [主题源码可读性与制作资料更新](theme-source-authoring-refresh/index.md)
 - [冷启动首批会话消息](chat-startup-first-message/index.md)
 
 - [文本编辑器首帧和滚动绘制](workspace-editor-first-paint/index.md)
