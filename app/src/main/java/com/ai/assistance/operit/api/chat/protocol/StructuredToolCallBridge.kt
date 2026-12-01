@@ -8,6 +8,7 @@ import com.ai.assistance.operit.core.tools.prompt.ToolPrompt
 import com.ai.assistance.operit.util.logging.AppLogger
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
 import com.ai.assistance.operit.core.chat.protocol.ToolCallMarkup
+import com.ai.assistance.operit.core.chat.protocol.XmlEscaper
 import com.ai.assistance.operit.core.chat.context.ChatUtils
 import kotlin.math.abs
 import org.json.JSONArray
@@ -550,12 +551,12 @@ internal object StructuredToolCallBridge {
                     xml.append("\n<param name=\"")
                         .append(key)
                         .append("\">")
-                        .append(escapeXml(value?.toString() ?: ""))
+                        .append(XmlEscaper.escape(value?.toString() ?: ""))
                         .append("</param>")
                 }
             } else if (argumentsRaw.isNotBlank()) {
                 xml.append("\n<param name=\"_raw_arguments\">")
-                    .append(escapeXml(argumentsRaw))
+                    .append(XmlEscaper.escape(argumentsRaw))
                     .append("</param>")
             }
 
@@ -676,8 +677,14 @@ internal object StructuredToolCallBridge {
 
         val argumentsValue: Any? = when {
             functionObject != null && functionObject.has("arguments") -> functionObject.opt("arguments")
+            functionObject != null && functionObject.has("args") -> functionObject.opt("args")
+            functionObject != null && functionObject.has("input") -> functionObject.opt("input")
             raw.has("arguments") -> raw.opt("arguments")
+            raw.has("args") -> raw.opt("args")
+            raw.has("input") -> raw.opt("input")
             functionCallObject != null && functionCallObject.has("arguments") -> functionCallObject.opt("arguments")
+            functionCallObject != null && functionCallObject.has("args") -> functionCallObject.opt("args")
+            functionCallObject != null && functionCallObject.has("input") -> functionCallObject.opt("input")
             else -> null
         }
 
@@ -703,7 +710,35 @@ internal object StructuredToolCallBridge {
         }
     }
 
-    private fun parseXmlToolCalls(content: String): Pair<String, JSONArray?> {
+    internal fun parseXmlToolParameters(toolName: String, toolBody: String): JSONObject {
+        val params = JSONObject()
+        ChatMarkupRegex.toolParamPattern.findAll(toolBody).forEach { paramMatch ->
+            val paramName = paramMatch.groupValues[1]
+            val paramValue = XmlEscaper.unescape(paramMatch.groupValues[2].trim())
+            params.put(paramName, coerceToolParameterValue(toolName, paramName, paramValue))
+        }
+        return params
+    }
+
+    private fun coerceToolParameterValue(toolName: String, paramName: String, rawValue: String): Any {
+        if ((toolName == PACKAGE_PROXY_TOOL_NAME || toolName == CLI_PROXY_TOOL_NAME) && paramName == "params") {
+            val trimmed = rawValue.trim()
+            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                // 与 package_proxy/proxy 的 object schema 及 wrapPackageToolCallsWithProxy 保持一致，
+                // 避免后续多轮把历史参数当字符串模仿并诱导双重 JSON 转义；无效 JSON 保留原文本以免阻塞历史序列化。
+                val parsed = kotlin.runCatching { JSONObject(trimmed) }.getOrNull()
+                if (parsed != null) {
+                    return parsed
+                }
+            }
+        }
+        return rawValue
+    }
+
+    internal fun parseXmlToolCalls(
+        content: String,
+        callIdFactory: (toolName: String, params: JSONObject, callIndex: Int) -> String = ::defaultToolCallId
+    ): Pair<String, JSONArray?> {
         val matches = ToolCallMarkup.findCalls(content)
         if (!matches.any()) {
             return content to null
@@ -716,17 +751,8 @@ internal object StructuredToolCallBridge {
         matches.forEach { match ->
             val toolName = match.groupValues[2]
             val toolBody = match.groupValues[3]
-
-            val params = JSONObject()
-            ChatMarkupRegex.toolParamPattern.findAll(toolBody).forEach { paramMatch ->
-                val paramName = paramMatch.groupValues[1]
-                val paramValue = XmlEscaper.unescape(paramMatch.groupValues[2].trim())
-                params.put(paramName, paramValue)
-            }
-
-            val toolNamePart = sanitizeToolCallId(toolName)
-            val hashPart = stableIdHashPart("${toolName}:${params}")
-            val callId = sanitizeToolCallId("call_${toolNamePart}_${hashPart}_$callIndex")
+            val params = parseXmlToolParameters(toolName, toolBody)
+            val callId = callIdFactory(toolName, params, callIndex)
 
             toolCalls.put(JSONObject().apply {
                 put("id", callId)
@@ -743,8 +769,15 @@ internal object StructuredToolCallBridge {
         return textContent.trim() to toolCalls
     }
 
-    private fun wrapPackageToolCallsWithProxy(toolCalls: JSONArray): JSONArray {
+    private fun defaultToolCallId(toolName: String, params: JSONObject, callIndex: Int): String {
+        val toolNamePart = sanitizeToolCallId(toolName)
+        val hashPart = stableIdHashPart("${toolName}:${params}")
+        return sanitizeToolCallId("call_${toolNamePart}_${hashPart}_$callIndex")
+    }
+
+    internal fun wrapPackageToolCallsWithProxy(toolCalls: JSONArray, logTag: String? = null): JSONArray {
         val wrappedToolCalls = JSONArray()
+        var wrappedCount = 0
 
         for (i in 0 until toolCalls.length()) {
             val toolCall = toolCalls.optJSONObject(i) ?: continue
@@ -755,7 +788,7 @@ internal object StructuredToolCallBridge {
             }
 
             val toolName = function.optString("name", "")
-            if (!toolName.contains(":") || toolName == "package_proxy") {
+            if (!toolName.contains(":") || toolName == PACKAGE_PROXY_TOOL_NAME) {
                 wrappedToolCalls.put(toolCall)
                 continue
             }
@@ -763,11 +796,11 @@ internal object StructuredToolCallBridge {
             val rawArguments = function.optString("arguments", "{}")
             val originalArguments = JSONObject(if (rawArguments.isBlank()) "{}" else rawArguments)
             val wrappedFunction = JSONObject(function.toString()).apply {
-                put("name", "package_proxy")
+                put("name", PACKAGE_PROXY_TOOL_NAME)
                 put(
                     "arguments",
                     JSONObject().apply {
-                        put("tool_name", toolName)
+                        put(PROXY_TARGET_TOOL_NAME_PARAM, toolName)
                         put("params", originalArguments)
                     }.toString()
                 )
@@ -776,9 +809,19 @@ internal object StructuredToolCallBridge {
             wrappedToolCalls.put(JSONObject(toolCall.toString()).apply {
                 put("function", wrappedFunction)
             })
+            wrappedCount++
+        }
+
+        if (wrappedCount > 0 && !logTag.isNullOrBlank()) {
+            AppLogger.d(logTag, "已代理封装 $wrappedCount 个带冒号工具调用到 package_proxy")
         }
 
         return wrappedToolCalls
+    }
+
+    internal fun parseXmlToolResultsPairs(content: String): Pair<String, List<Pair<String, String>>?> {
+        val (textContent, records) = parseXmlToolResults(content)
+        return textContent to records?.map { it.name.orEmpty() to it.content }
     }
 
     private fun parseXmlToolResults(content: String): Pair<String, List<ToolResultRecord>?> {
@@ -800,28 +843,6 @@ internal object StructuredToolCallBridge {
         }
 
         return textContent.trim() to results
-    }
-
-    private object XmlEscaper {
-        fun escape(text: String): String {
-            return text.replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\"", "&quot;")
-                .replace("'", "&apos;")
-        }
-
-        fun unescape(text: String): String {
-            return text.replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replace("&quot;", "\"")
-                .replace("&apos;", "'")
-                .replace("&amp;", "&")
-        }
-    }
-
-    private fun escapeXml(text: String): String {
-        return XmlEscaper.escape(text)
     }
 
     private fun sanitizeToolCallId(raw: String): String {
