@@ -287,13 +287,19 @@ test('unified help describes actual options without starting a terminal or runni
   assert.equal(typeof loaded.exports.run, 'function');
 });
 
+const runtime = {
+  __operit_package_name: 'code_runner', __operit_toolpkg_runtime_kind: 'sandbox',
+  __operit_package_lang: 'zh-CN', __operit_package_chat_id: 'chat',
+  __operit_package_state: 'default', __operit_package_caller_name: 'caller',
+  __operit_package_caller_card_id: 'card',
+};
+
+// 对应详情页经 JsToolManager 和 JSONObject 转换后的五个字段，包含未填写的输入框。
+function detailsParams(entered) {
+  return { ...runtime, action: '', lang: '', code: '', file_path: '', config: null, ...entered };
+}
+
 test('public runner tools accept host language and package metadata', async () => {
-  const runtime = {
-    __operit_package_name: 'code_runner', __operit_toolpkg_runtime_kind: 'sandbox',
-    __operit_package_lang: 'zh-CN', __operit_package_chat_id: 'chat',
-    __operit_package_state: 'default', __operit_package_caller_name: 'caller',
-    __operit_package_caller_card_id: 'card',
-  };
   const loaded = loadRunner(mockTerminal((command, options) => {
     if (isPythonExecution(command)) return result(command, options, 'hello');
   }));
@@ -315,6 +321,56 @@ test('public runner tools accept host language and package metadata', async () =
   assert.ok(loaded.calls.some(call => call.command.includes('-m pip install') && call.command.includes("'fixture-python'")));
 });
 
+test('details form returns general and language help without terminal calls', async () => {
+  const loaded = loadRunner(mockTerminal());
+  for (const [lang, expected] of [
+    ['', ['c', 'cpp', 'go', 'javascript', 'python', 'ruby', 'rust']],
+    ['python', ['python']],
+  ]) {
+    await loaded.exports.run(detailsParams({ action: 'help', lang }));
+    const reply = loaded.completions.at(-1);
+    assert.equal(reply.success, true, reply.message);
+    assert.equal(reply.data.tool, 'code_runner:run');
+    assert.deepEqual(Object.keys(reply.data.languages).sort(), expected);
+  }
+  assert.equal(loaded.calls.length, 0);
+});
+
+test('details form executes inline Python and an existing Python file', { timeout: 60000 }, async () => {
+  const loaded = loadRunner();
+  await loaded.exports.run(detailsParams({ lang: 'python', code: 'print("h")' }));
+  const inline = loaded.completions[0];
+  assert.equal(inline.success, true, inline.message);
+  assert.equal(inline.data, 'h');
+
+  const file = path.join(fixture, "form's file.py ");
+  const args = ['', 'with spaces', 'a|b'];
+  fs.writeFileSync(file, 'import json, sys\nprint(json.dumps(sys.argv[1:]))\n');
+  await loaded.exports.run(detailsParams({ action: 'run', lang: 'python', file_path: file, config: { flags: ['-u'], args } }));
+  const existing = loaded.completions[1];
+  assert.equal(existing.success, true, existing.message);
+  assert.deepEqual(JSON.parse(existing.data), args);
+});
+
+test('details form reports missing and conflicting fields before execution', async () => {
+  const loaded = loadRunner(mockTerminal());
+  for (const [entered, message] of [
+    [{}, /必须提供 lang/],
+    [{ lang: 'python' }, /必须且只能提供一个/],
+    [{ lang: 'python', code: 'source', file_path: '/tmp/example.py' }, /必须且只能提供一个/],
+    [{ action: 'help', code: 'source' }, /help 只接受/],
+    [{ action: 'help', file_path: '/tmp/example.py' }, /help 只接受/],
+    [{ action: 'help', config: {} }, /help 只接受/],
+    [{ lang: 'python', code: 'source', config: { args: [null] } }, /config\.args/],
+  ]) {
+    await loaded.exports.run(detailsParams(entered));
+    const reply = loaded.completions.at(-1);
+    assert.equal(reply.success, false);
+    assert.match(reply.message, message);
+  }
+  assert.equal(loaded.calls.length, 0);
+});
+
 test('unified requests reject invalid fields and source/config combinations before execution', async () => {
   const invalid = [
     null, [], {}, { lang: 'bash', code: 'source' }, { action: 'install', lang: 'python', code: 'source' },
@@ -328,7 +384,9 @@ test('unified requests reject invalid fields and source/config combinations befo
     { lang: 'c', code: 'source', config: { compile_flags: '-O2' } },
     { lang: 'python', code: 'source', __operit_unknown_config: 'typo' },
     { lang: 'python', code: 'source', config: { __operit_package_lang: 'zh-CN' } },
-    { lang: 'python', code: 'source', config: null },
+    { lang: 'python', code: 'source', config: '' },
+    { lang: 'python', code: 'source', config: false },
+    { lang: 'python', code: 'source', config: 0 },
     { lang: 'python', code: 'source', config: [] },
     { lang: 'python', code: 'source', config: { flags: '-u' } },
     { lang: 'python', code: 'source', config: { flags: [1] } },
@@ -367,11 +425,12 @@ test('unified Python preserves empty args, literal pipes and shell metacharacter
   const loaded = loadRunner();
   const marker = path.join(fixture, 'unified-must-not-exist');
   const args = ['', 'a|b', 'with spaces', "quote's", `$(touch ${marker})`, '`echo literal`', '$HOME', '中文'];
+  const code = '\nfrom pathlib import Path\nimport json,sys\nprint(json.dumps([Path(__file__).read_text(), sys.argv[1:]], ensure_ascii=False))\n\n';
   const output = await loaded.runner.run({
-    lang: 'python', code: 'import json,sys\nprint(json.dumps(sys.argv[1:], ensure_ascii=False))',
+    lang: 'python', code,
     config: { flags: ['-u'], args },
   });
-  assert.deepEqual(JSON.parse(output), args);
+  assert.deepEqual(JSON.parse(output), [code, args]);
   assert.equal(fs.existsSync(marker), false);
 });
 
