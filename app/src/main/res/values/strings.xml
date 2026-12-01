@@ -895,8 +895,8 @@
     <string name="quick_plugin_creator_title">快速创作你的插件</string>
     <string name="quick_plugin_creator_desc">内置和市场都找不到想要的插件？创作你自己想要的！</string>
     <string name="quick_plugin_creator_step1_title">1. 更新或下载包创作技能</string>
-    <string name="quick_plugin_creator_step1_desc">点击按钮后会自动下载 `install_or_update.js`，并调用 operit_editor 的 debug_run_sandbox_script 执行安装或更新。</string>
-    <string name="quick_plugin_creator_run_setup">自动下载并执行</string>
+    <string name="quick_plugin_creator_step1_desc">点击安装或更新包创作技能，完整开发文档、类型声明和示例校验齐全后才会显示成功。</string>
+    <string name="quick_plugin_creator_run_setup">安装或更新</string>
     <string name="quick_plugin_creator_pull_skill_update">拉取技能更新</string>
     <string name="quick_plugin_creator_setup_success">包创作技能安装或更新完成</string>
     <string name="quick_plugin_creator_setup_failed">包创作技能安装或更新失败</string>

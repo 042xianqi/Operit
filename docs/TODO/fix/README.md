@@ -187,3 +187,5 @@
 - [工具执行中的实时耗时](live-tool-execution-timing/index.md)
 
 - [工具调用 XML 转义收口与代理参数规范化](tool-call-xml-and-proxy-params/index.md) · `fix/tool-call-xml-and-proxy-params`
+
+- [包创作技能安装修复](plugin-creator-skill-setup/index.md)

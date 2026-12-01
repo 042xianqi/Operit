@@ -6420,8 +6420,8 @@
     <string name="quick_plugin_creator_title">Crea tu plugin rápidamente</string>
     <string name="quick_plugin_creator_desc">¿No encuentras el plugin que quieres en el mercado o integrado? ¡Crea el tuyo propio!</string>
     <string name="quick_plugin_creator_step1_title">1. Actualiza o descarga el paquete para crear Skill</string>
-    <string name="quick_plugin_creator_step1_desc">Al hacer clic en el botón, se descargará automáticamente `install_or_update.js` y se llamará a debug_run_sandbox_script de operit_editor para ejecutar la instalación o actualización.</string>
-    <string name="quick_plugin_creator_run_setup">Descargar y ejecutar automáticamente</string>
+    <string name="quick_plugin_creator_step1_desc">Instala o actualiza la habilidad de creación de paquetes. El éxito solo se muestra tras verificar toda la documentación, las declaraciones de tipos y los ejemplos.</string>
+    <string name="quick_plugin_creator_run_setup">Instalar o actualizar</string>
     <string name="quick_plugin_creator_setup_success">Instalación o actualización del paquete de creación de Skill completada</string>
     <string name="quick_plugin_creator_step2_title">2. Ingresa los requisitos para comenzar a crear</string>
     <string name="quick_plugin_creator_requirement_hint">Por ejemplo: una herramienta que pueda organizar en lote las imágenes del directorio de descargas y generar un índice</string>

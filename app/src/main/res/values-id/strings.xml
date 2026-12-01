@@ -6354,8 +6354,8 @@
     <string name="quick_plugin_creator_title">Buat Plugin Anda dengan Cepat</string>
     <string name="quick_plugin_creator_desc">Tidak menemukan plugin yang diinginkan di bawaan atau pasar? Buat sendiri yang Anda inginkan!</string>
     <string name="quick_plugin_creator_step1_title">1. Perbarui atau unduh paket untuk membuat Skill</string>
-    <string name="quick_plugin_creator_step1_desc">Setelah menekan tombol, `install_or_update.js` akan diunduh secara otomatis, dan debug_run_sandbox_script dari operit_editor akan dipanggil untuk menjalankan instalasi atau pembaruan.</string>
-    <string name="quick_plugin_creator_run_setup">Unduh dan jalankan secara otomatis</string>
+    <string name="quick_plugin_creator_step1_desc">Instal atau perbarui keterampilan pembuatan paket. Berhasil hanya ditampilkan setelah dokumentasi lengkap, deklarasi tipe, dan contoh diverifikasi.</string>
+    <string name="quick_plugin_creator_run_setup">Instal atau perbarui</string>
     <string name="quick_plugin_creator_setup_success">Instalasi atau pembaruan Skill pembuatan paket selesai</string>
     <string name="quick_plugin_creator_step2_title">2. Masukkan kebutuhan untuk mulai membuat</string>
     <string name="quick_plugin_creator_requirement_hint">Contoh: buat alat yang dapat mengatur gambar di direktori unduhan secara massal dan menghasilkan indeks</string>
