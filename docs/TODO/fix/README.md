@@ -11,6 +11,8 @@
 [返回 TODO 总览](../README.md)
 
 ## 计划索引
+
+- [编辑器滚动指示条显示和长度](workspace-editor-scrollbar/index.md)
 - [冷启动首批会话消息](chat-startup-first-message/index.md)
 
 - [文本编辑器首帧和滚动绘制](workspace-editor-first-paint/index.md)
