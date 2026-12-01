@@ -114,3 +114,5 @@
 - [折叠已完成的回复过程](collapse-completed-response-process/index.md)
 
 - [工作区文件管理第一版](workspace-file-management/index.md) · `workspace-file-management`
+
+- [主题源码诊断、补全与能力查询](theme-source-assistance/index.md)

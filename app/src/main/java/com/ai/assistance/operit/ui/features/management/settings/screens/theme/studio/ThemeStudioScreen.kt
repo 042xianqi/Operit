@@ -170,6 +170,7 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
                         state.error?.let { message ->
                             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer, maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                                if (state.sourceDiagnostic != null) TextButton(onClick = state::showSourceDiagnostic) { Text(stringResource(R.string.studio_source_error_open)) }
                                 IconButton(onClick = state::clearError) { Icon(Icons.Default.Close, stringResource(R.string.studio_close), tint = MaterialTheme.colorScheme.onErrorContainer) }
                             }
                         }

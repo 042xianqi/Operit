@@ -77,7 +77,9 @@ class ThemeScriptAndroidTest {
         try {
             ThemeScriptAssets.validateAppearance(appearance(4f), mapOf("badge" to vector))
             fail("九宫格必须使用位图")
-        } catch (_: IllegalStateException) { }
+        } catch (failure: com.ai.assistance.operit.data.theme.script.authoring.ThemeContractException) {
+            assertEquals(listOf("surfaces", "assistantMessage", "layers", "0", "asset"), failure.path)
+        }
     }
 
     @Test

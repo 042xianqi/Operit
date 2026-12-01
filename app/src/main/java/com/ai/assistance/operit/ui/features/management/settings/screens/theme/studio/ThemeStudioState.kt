@@ -46,6 +46,7 @@ import com.ai.assistance.operit.data.theme.script.ThemeAppearanceState
 import com.ai.assistance.operit.data.theme.script.ThemeAppearanceText
 import com.ai.assistance.operit.data.theme.script.ThemeAssetPaths
 import com.ai.assistance.operit.data.theme.script.ThemeScriptAppearance
+import com.ai.assistance.operit.data.theme.script.authoring.*
 import com.ai.assistance.operit.data.theme.script.ThemeScriptContract
 import com.ai.assistance.operit.data.theme.script.ThemeScriptDefaults
 import com.ai.assistance.operit.data.theme.script.ThemeScriptLayer
@@ -83,6 +84,9 @@ internal class ThemeStudioState(
     var sourceFile by mutableStateOf("theme.json"); private set
     var sourceText by mutableStateOf(""); private set
     var sourceDirty by mutableStateOf(false); private set
+    var sourceDiagnostic by mutableStateOf<ThemeSourceDiagnostic?>(null); private set
+    var sourceChecked by mutableStateOf(false); private set
+    private var reportedSourceDiagnostic = false
     private var baseline: ThemeScriptBundle? = null
     private var gesture = false
     private var gestureSaved = false
@@ -175,8 +179,25 @@ internal class ThemeStudioState(
     fun report(failure: Exception) {
         AppLogger.e("ThemeStudio", "主题工作室操作失败", failure)
         error = themeResourceErrorMessage(failure).take(4096)
+        if (failure is ThemeScriptFailure) { sourceDiagnostic = failure.diagnostic; reportedSourceDiagnostic = true }
+        else if (workspace == StudioWorkspace.Source && (failure is ThemeContractException || failure is ThemeJsonSyntaxException)) {
+            sourceDiagnostic = ThemeJsonDocument.parse(sourceText).diagnostic(sourceFile, failure)
+        }
     }
     fun clearError() { error = null }
+    fun showSourceDiagnostic() {
+        val diagnostic = sourceDiagnostic ?: return
+        val file = when (diagnostic.file) {
+            "${bundle.manifest.entry} → render(context)" -> bundle.manifest.entry
+            "theme.json", "manifest.json", bundle.manifest.entry -> diagnostic.file
+            else -> return
+        }
+        if (file != sourceFile && !selectFile(file)) return
+        workspace = StudioWorkspace.Source
+        sourceDiagnostic = diagnostic
+        reportedSourceDiagnostic = true
+        sourceChecked = true
+    }
     private suspend fun task(action: suspend () -> Unit): Boolean {
         busy = true; error = null
         return try { action(); true } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { report(failure); false } finally { busy = false }
@@ -405,7 +426,37 @@ internal class ThemeStudioState(
             check(edit(decoded = prepared) { added }) { error.orEmpty() }
         }
     }
-    fun setSource(value: String) { sourceText = value; sourceDirty = true }
+    fun setSource(value: String) { sourceText = value; sourceDirty = true; sourceDiagnostic = null; sourceChecked = false; reportedSourceDiagnostic = false }
+
+    suspend fun checkSource() {
+        if (reportedSourceDiagnostic) return
+        val file = sourceFile
+        val text = sourceText
+        val original = bundle
+        val prepared = images
+        val diagnostic = withContext(Dispatchers.Default) {
+            try {
+                when (file) {
+                    "theme.json" -> ThemeScriptAssets.validateAppearance(ThemeScriptContract.decodeResult(text, original.manifest), prepared)
+                    "manifest.json" -> {
+                        val next = ThemeScriptContract.decodeManifest(text)
+                        next.assets.keys.forEach { id -> if (id !in original.manifest.assets) throw ThemeContractException(listOf("assets", id), "Import the resource before declaring its asset ID") }
+                        ThemeScriptAssets.validateAppearance(next.appearance, prepared, listOf("appearance"))
+                    }
+                    else -> ThemeScriptResolver.checkSyntax(text, file)
+                }
+                null
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                if (failure is ThemeScriptFailure) failure.diagnostic
+                else if (file.endsWith(".json")) ThemeJsonDocument.parse(text).diagnostic(file, failure)
+                else ThemeSourceDiagnostic(file, themeResourceErrorMessage(failure))
+            }
+        }
+        if (!reportedSourceDiagnostic && file == sourceFile && text == sourceText && original == project && prepared == images) {
+            sourceDiagnostic = diagnostic; sourceChecked = true
+        }
+    }
     fun refreshSource() {
         sourceText = when (sourceFile) {
             "theme.json" -> json.encodeToString(bundle.manifest.appearance)
@@ -413,30 +464,36 @@ internal class ThemeStudioState(
             else -> bundle.source
         }
         sourceDirty = false
+        sourceDiagnostic = null; sourceChecked = false; reportedSourceDiagnostic = false
     }
     fun selectFile(value: String): Boolean { if (sourceDirty && !synchronizeSource()) return false; sourceFile = value; refreshSource(); return true }
     fun synchronizeSource(): Boolean {
         val accepted = edit(allowSource = true) { current ->
             val updated = when (sourceFile) {
-                "theme.json" -> current.copy(manifest = current.manifest.copy(appearance = ThemeScriptContract.decodeResult(sourceText, current.manifest)))
+                "theme.json" -> {
+                    val appearance = ThemeScriptContract.decodeResult(sourceText, current.manifest)
+                    ThemeScriptAssets.validateAppearance(appearance, images)
+                    current.copy(manifest = current.manifest.copy(appearance = appearance))
+                }
                 "manifest.json" -> {
                     val next = ThemeScriptContract.decodeManifest(sourceText)
+                    ThemeScriptAssets.validateAppearance(next.appearance, images, listOf("appearance"))
                     val bytes = next.assets.map { (id, path) ->
-                        require(id in current.manifest.assets) { "Import resource files before declaring new identifiers" }
+                        if (id !in current.manifest.assets) throw ThemeContractException(listOf("assets", id), "Import resource files before declaring new identifiers")
                         path to current.assets.getValue(current.manifest.assets.getValue(id))
                     }.toMap()
                     current.copy(manifest = next, assets = bytes)
                 }
-                else -> current.copy(source = sourceText)
+                else -> { ThemeScriptResolver.checkSyntax(sourceText, sourceFile); current.copy(source = sourceText) }
             }
             ThemeScriptBundleStore.validate(updated)
             updated
         }
-        if (accepted) refreshSource()
+        if (accepted) { refreshSource(); sourceChecked = true }
         return accepted
     }
     fun formatSource() {
-        try { sourceText = json.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), json.parseToJsonElement(sourceText)); sourceDirty = true; error = null } catch (failure: Exception) { report(failure) }
+        try { setSource(json.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), ThemeJsonDocument.parse(sourceText).requireRoot())); error = null } catch (failure: Exception) { report(failure) }
     }
     fun enterWorkspace(next: StudioWorkspace) { if (sourceDirty && !synchronizeSource()) return; workspace = next; if (next == StudioWorkspace.Source) refreshSource() }
     suspend fun loadPreset(id: String) = task {
@@ -464,7 +521,10 @@ internal class ThemeStudioState(
             val values = session.currentValues.withBoolean("use_system_theme", false).withString("theme_mode", previewMode)
             val colors = resolveThemeColorScheme(context, snapshot.copy(values = values))
             val result = ThemeScriptResolver.resolve(current, themeScriptContext(values, colors, previewMode == "dark", current.manifest.appearance))
-            ThemeScriptAssets.validateAppearance(result, prepared)
+            try { ThemeScriptAssets.validateAppearance(result, prepared) }
+            catch (failure: ThemeContractException) {
+                throw ThemeScriptFailure(ThemeSourceDiagnostic("${current.manifest.entry} → render(context)", failure.reason, failure.path))
+            }
         }
     }
     suspend fun importSource(uri: Uri) = task {

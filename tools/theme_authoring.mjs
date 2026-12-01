@@ -10,7 +10,7 @@ const protocol = "docs/doc-src/feature-protocol/";
 const files = new Map([
     [examples + "README.md", "README.md"],
     ...["theme_authoring_guide.md", "theme_script_api.md", "theme_settings_reference.md",
-        "theme_foundation_extensions.md", "theme_capabilities.md", "theme_source_acceptance.md"].map(name => [protocol + name, name]),
+        "theme_foundation_extensions.md", "theme_capabilities.md", "theme_source_acceptance.md", "theme_source_assistance.md"].map(name => [protocol + name, name]),
     [protocol + "theme_acceptance_checklist.md", "acceptance-current.md"],
     ["docs/TODO/feat/theme-script-api/03-verification.md", "verification-current.md"],
     ...["oktheme.d.ts", "minimal.ts", "interaction.ts", "foundation.js", "capabilities.js",
@@ -91,7 +91,8 @@ async function inventory() {
     limits.MAX_PACKAGE_JSON_BYTES = constant(schema, "MAX_PACKAGE_JSON_BYTES");
     limits.MAX_ARCHIVE_BYTES = constant(archive, "MAX_ARCHIVE_BYTES");
     limits.MAX_ARCHIVE_ENTRIES = constant(archive, "MAX_ENTRIES");
-    return {apiVersion: 1, commonSurfaces, actions, pages, icons, colorTokens, textRoles, semanticText, settings, limits};
+    return {apiVersion: 1, commonSurfaces, actions, pages, icons, colorTokens, textRoles, semanticText, settings, limits,
+        sourceAssistance: {documentation: "theme_source_assistance.md", json: ["diagnostics", "fields", "targets", "enums", "imported-assets"], commonJs: "QuickJS compile-only diagnostics", capabilityPanel: "installed application models and Android SDK", minimumBlurSdk: 31}};
 }
 
 async function checkSources(catalog) {

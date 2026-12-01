@@ -9615,4 +9615,23 @@
     <string name="workspace_history_previous_page">Previous</string>
     <string name="workspace_history_next_page">Next</string>
     <string name="workspace_history_page_range">%1$d–%2$d / %3$d</string>
+    <string name="studio_capabilities">Capabilities</string>
+    <string name="studio_capability_surface">Surface target</string>
+    <string name="studio_capability_icon">Icon target: asset, size and color</string>
+    <string name="studio_capability_text">Text target: family, weight, color and stroke</string>
+    <string name="studio_capability_palette">Light and dark palette color token</string>
+    <string name="studio_capability_controls">Design controls:</string>
+    <string name="studio_capability_version">App %1$s · Theme API %2$d · Android API %3$d</string>
+    <string name="studio_capability_blur_available">Blur is available: background 0–30 dp, layer 0–8 dp.</string>
+    <string name="studio_capability_blur_unavailable">Blur requires Android 12 / API 31 and is unavailable on this device.</string>
+    <string name="studio_capability_limits">Asset IDs ≤ %1$d; JS ≤ %2$d KiB; output ≤ %3$d KiB; JSON ≤ %4$d levels.</string>
+    <string name="studio_capability_scope">Field entries describe the model structure; target entries list connected design controls. Modes replace each entire target.</string>
+    <string name="studio_capability_search">Search targets, fields, ranges or platform requirements</string>
+    <string name="studio_source_complete">Complete</string>
+    <string name="studio_source_no_candidates">No matching entries at this position</string>
+    <string name="studio_source_locate">Go to location</string>
+    <string name="studio_source_checked">Syntax and fields checked; script not executed</string>
+    <string name="studio_source_checking">Waiting to check source</string>
+    <string name="studio_source_close">Close</string>
+    <string name="studio_source_error_open">View diagnostic</string>
 </resources>

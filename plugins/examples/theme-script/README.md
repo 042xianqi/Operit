@@ -4,6 +4,8 @@
 
 先读[能力与接口索引](../../../docs/doc-src/feature-protocol/theme_capabilities.md)，再按效果查[制作手册](../../../docs/doc-src/feature-protocol/theme_authoring_guide.md)和[渐变、页面与文字扩展](../../../docs/doc-src/feature-protocol/theme_foundation_extensions.md)。已有主题参数可查[只读设置参考](../../../docs/doc-src/feature-protocol/theme_settings_reference.md)，流程与归档规则见[接口概览](../../../docs/doc-src/feature-protocol/theme_script_api.md)。
 
+工作室源码页提供停笔检查、错误位置跳转、JSON 字段/目标/枚举/真实素材补全，以及当前安装包与 Android 系统的能力查询。JS 语法检查只编译，不执行脚本。操作与错误示例见[源码辅助](../../../docs/doc-src/feature-protocol/theme_source_assistance.md)。
+
 ## 可以直接使用的文件
 
 | 文件 | 用途 |
