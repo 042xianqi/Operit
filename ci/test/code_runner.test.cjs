@@ -287,17 +287,32 @@ test('unified help describes actual options without starting a terminal or runni
   assert.equal(typeof loaded.exports.run, 'function');
 });
 
-test('unified requests accept host runtime metadata without weakening config validation', async () => {
+test('public runner tools accept host language and package metadata', async () => {
   const runtime = {
     __operit_package_name: 'code_runner', __operit_toolpkg_runtime_kind: 'sandbox',
-    __operit_package_chat_id: 'chat', __operit_package_state: 'default',
-    __operit_package_caller_name: 'caller', __operit_package_caller_card_id: 'card',
+    __operit_package_lang: 'zh-CN', __operit_package_chat_id: 'chat',
+    __operit_package_state: 'default', __operit_package_caller_name: 'caller',
+    __operit_package_caller_card_id: 'card',
   };
-  const loaded = loadRunner(mockTerminal());
-  assert.equal((await loaded.runner.run({ action: 'help', ...runtime })).tool, 'code_runner:run');
+  const loaded = loadRunner(mockTerminal((command, options) => {
+    if (isPythonExecution(command)) return result(command, options, 'hello');
+  }));
+
+  await loaded.exports.run({ action: 'help', ...runtime });
+  assert.equal(loaded.completions[0].success, true, loaded.completions[0].message);
+  assert.equal(loaded.completions[0].data.tool, 'code_runner:run');
   assert.equal(loaded.calls.length, 0);
-  assert.equal(await loaded.runner.run({ lang: 'python', code: 'source', ...runtime }), 'ok');
+
+  await loaded.exports.run({ action: 'run', lang: 'python', code: 'print("hello")', ...runtime });
+  assert.equal(loaded.completions[1].success, true, loaded.completions[1].message);
+  assert.equal(loaded.completions[1].data, 'hello');
   assert.ok(loaded.calls.some(call => isPythonExecution(call.command)));
+
+  await loaded.exports.install_node_packages({ packages: 'fixture-node', ...runtime });
+  await loaded.exports.install_python_packages({ packages: 'fixture-python', ...runtime });
+  assert.deepEqual(loaded.completions.map(completion => completion.success), [true, true, true, true]);
+  assert.ok(loaded.calls.some(call => call.command.includes("pnpm add --save 'fixture-node'")));
+  assert.ok(loaded.calls.some(call => call.command.includes('-m pip install') && call.command.includes("'fixture-python'")));
 });
 
 test('unified requests reject invalid fields and source/config combinations before execution', async () => {
@@ -312,6 +327,7 @@ test('unified requests reject invalid fields and source/config combinations befo
     { lang: 'python', code: 'source', config: { script_args: 'a|b' } },
     { lang: 'c', code: 'source', config: { compile_flags: '-O2' } },
     { lang: 'python', code: 'source', __operit_unknown_config: 'typo' },
+    { lang: 'python', code: 'source', config: { __operit_package_lang: 'zh-CN' } },
     { lang: 'python', code: 'source', config: null },
     { lang: 'python', code: 'source', config: [] },
     { lang: 'python', code: 'source', config: { flags: '-u' } },
