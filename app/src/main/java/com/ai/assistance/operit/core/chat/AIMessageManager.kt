@@ -491,6 +491,8 @@ object AIMessageManager {
                 // 其他订阅者只观察文本，不应因同一网络错误触发全局未捕获异常。
                 propagateCompletionCause = false,
                 onComplete = {
+                    // share 在该回调前已发布关闭，和主消费水位一起区分关闭与排队积压。
+                    AppLogger.d(TAG, "stream.source.closed chatKey=$chatKey")
                     activeMessageProcessingControllerByChatId.remove(chatKey)
                     activeEnhancedAiServiceByChatId.remove(chatKey)
                 }

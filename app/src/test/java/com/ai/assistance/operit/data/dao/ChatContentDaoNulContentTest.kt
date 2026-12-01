@@ -247,9 +247,44 @@ class ChatContentDaoNulContentTest {
         database.messageVariantDao().insertVariant(
             MessageVariantEntity(chatId = chatId, messageTimestamp = 50L, variantIndex = 1, sections = encodeSections(variant), searchText = variant)
         )
-        val snapshot = chatContentDao.getRuntimeMessagesForChatWindow(chatId, null, null)
+        val unselected = "未选候选" + "字".repeat(60_000)
+        database.messageVariantDao().insertVariant(
+            MessageVariantEntity(
+                chatId = chatId,
+                messageTimestamp = 50L,
+                variantIndex = 2,
+                sections = encodeSections(unselected),
+                searchText = unselected,
+            )
+        )
+        insertMessage(60L, 1, "窗口之外")
+
+        val snapshot = chatContentDao.getRuntimeMessagesForChatWindow(chatId, 50L, 50L)
         assertEquals(content, snapshot.messages.single().content)
         assertEquals(variant, snapshot.selectedVariants.single().content)
+        val displayed = snapshot.toChatMessages().single()
+        assertEquals(variant, displayed.content)
+        assertEquals(1, displayed.selectedVariantIndex)
+        assertEquals(3, displayed.variantCount)
+    }
+
+    @Test
+    fun displayWindowBoundsAreExclusiveAndScopedToTheChat() = runBlocking {
+        insertMessage(20L, 0, "早于窗口")
+        insertMessage(30L, 1, "窗口内")
+        insertMessage(40L, 2, "晚于窗口")
+        database.chatDao().insertChat(ChatEntity(id = "other-chat", title = "其他会话"))
+        database.messageDao().insertMessage(
+            MessageEntity(
+                chatId = "other-chat", sender = "user", sections = "[]", searchText = "", timestamp = 10L, orderIndex = 0,
+            )
+        )
+
+        val dao = database.messageDao()
+        assertEquals(MessageWindowBounds(true, true), dao.getMessageWindowBounds(chatId, 30L, 30L))
+        assertEquals(MessageWindowBounds(false, true), dao.getMessageWindowBounds(chatId, 20L, 30L))
+        assertEquals(MessageWindowBounds(true, false), dao.getMessageWindowBounds(chatId, 30L, 40L))
+        assertEquals(MessageWindowBounds(false, false), dao.getMessageWindowBounds(chatId, 20L, 40L))
     }
 
     private fun encodeSections(content: String): String =

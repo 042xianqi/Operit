@@ -1,5 +1,7 @@
 # 缺陷、崩溃与性能修复
 
+- [Token 统计样本与来源覆盖](token-stats-sample-coverage/index.md)
+
 - [Token 统计运行质量、计价与配置显示修补](token-statistics-quality-pricing/index.md)
 
 - [硅基流动音频格式、请求重试与临时错误显示](voice-input-audio-retry/index.md)
@@ -9,7 +11,15 @@
 [返回 TODO 总览](../README.md)
 
 ## 计划索引
+- [冷启动首批会话消息](chat-startup-first-message/index.md)
 
+- [文本编辑器首帧和滚动绘制](workspace-editor-first-paint/index.md)
+
+- [工具标签示例导致旧会话持续返回 400](tool-history-invalid-names/index.md)
+
+- [插入消息后的气泡显示积压](steered-stream-display-backlog/index.md)
+
+- [角色卡模型索引偏好类型修复](character-card-numeric-preferences/index.md)
 - [只记录当前对话绑定的工作区](workspace-write-monitor-lock/index.md)
 - [Waifu 头像对齐回复正文](waifu-avatar-body-alignment/index.md)
 
@@ -173,4 +183,7 @@
 
 - [解除文件监控对工具与目录浏览的阻塞](monitor-tool-blocking/index.md)
 
+- [过程块的执行阶段与回复用时](tool-block-execution/index.md)
 - [工具执行中的实时耗时](live-tool-execution-timing/index.md)
+
+- [工具调用 XML 转义收口与代理参数规范化](tool-call-xml-and-proxy-params/index.md) · `fix/tool-call-xml-and-proxy-params`

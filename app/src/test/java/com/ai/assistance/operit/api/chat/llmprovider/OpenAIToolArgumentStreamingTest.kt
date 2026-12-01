@@ -156,4 +156,29 @@ class OpenAIToolArgumentStreamingTest {
         assertTrue(xml, xml.contains("name=\"task_0\""))
         assertFalse(xml, xml.contains("<param"))
     }
+
+    @Test fun delayedFreeObjectArgumentsAfterSiblingToolStayInsideOriginalTag() = runBlocking {
+        val xml = render(
+            listOf(
+                chat(delta(0, "package_proxy", "")),
+                chat(delta(1, "visit_web", "{\"url\":\"https://example.com\"}")),
+                JSONObject().put("choices", JSONArray().put(
+                    JSONObject()
+                        .put("delta", JSONObject().put("tool_calls", JSONArray().put(
+                            delta(0, args = "{\"params\":{\"timezone\":\"Asia/Seoul\"},\"tool_name\":\"time:now\"}")
+                        )))
+                        .put("finish_reason", "tool_calls")
+                )),
+            )
+        )
+        val calls = Regex("<(tool(?:_[A-Za-z0-9]+)?) name=\"([^\"]+)\">([\\s\\S]*?)</\\1>").findAll(xml).toList()
+        assertEquals(xml, 2, calls.size)
+        assertEquals("package_proxy", calls[0].groupValues[2])
+        assertTrue(calls[0].groupValues[3], calls[0].groupValues[3].contains("<param name=\"tool_name\">time:now</param>"))
+        assertTrue(calls[0].groupValues[3], calls[0].groupValues[3].contains("<param name=\"params\">"))
+        assertEquals("visit_web", calls[1].groupValues[2])
+        assertTrue(calls[1].groupValues[3], calls[1].groupValues[3].contains("<param name=\"url\">https://example.com</param>"))
+        val outsideCalls = calls.fold(xml) { remaining, match -> remaining.replace(match.value, "") }
+        assertFalse(outsideCalls, outsideCalls.contains("<param"))
+    }
 }

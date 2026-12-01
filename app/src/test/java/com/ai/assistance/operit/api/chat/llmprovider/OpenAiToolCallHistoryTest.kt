@@ -173,6 +173,9 @@ class OpenAiToolCallHistoryTest {
         assertEquals(proxyCall.getString("id"), messages.at(2).getString("tool_call_id"))
         assertEquals("alpha", messages.at(2).getString("content"))
         assertFalse(messages.toString().contains("工具结果缺失"))
+        val arguments = JSONObject(proxyCall.getJSONObject("function").getString("arguments"))
+        assertTrue(arguments.get("params") is JSONObject)
+        assertEquals("a.txt", arguments.getJSONObject("params").getString("path"))
     }
 
     @Test
@@ -259,6 +262,154 @@ class OpenAiToolCallHistoryTest {
         }
         assertTrue(messages.at(3).getString("content").contains("activated"))
     }
+
+    @Test
+    fun `repaired placeholder stays assistant text in Chat Completions and Responses history`() {
+        // 模拟截断修复后已经写入旧历史的完整占位标签，而不是尚未闭合的流式文本。
+        val example = "XML 工具调用示例：\n" + toolCall("...", "path" to "a.txt")
+        val followUp = "这里只讨论 XML 格式，不执行工具。"
+        val messages =
+            buildMessages(
+                listOf(
+                    PromptTurn(kind = PromptTurnKind.USER, content = "工具调用的 XML 长什么样？"),
+                    PromptTurn(kind = PromptTurnKind.ASSISTANT, content = example),
+                    PromptTurn(kind = PromptTurnKind.USER, content = followUp)
+                )
+            )
+
+        assertEquals(listOf("user", "assistant", "user"), messages.roles())
+        assertEquals(example, messages.at(1).getString("content"))
+        assertFalse(messages.at(1).has("tool_calls"))
+        assertEquals(followUp, messages.at(2).getString("content"))
+
+        val input = buildResponsesInput(messages)
+        assertEquals(
+            listOf("message", "message", "message"),
+            (0 until input.length()).map { input.at(it).getString("type") }
+        )
+        assertEquals(listOf("user", "assistant", "user"), input.roles())
+        assertEquals(example, input.at(1).getString("content"))
+        assertEquals(followUp, input.at(2).getString("content"))
+    }
+
+    @Test
+    fun `identical fenced example survives replay of the real call and result`() {
+        val call = toolCall("read_file", "path" to "a.txt")
+        val example = "示例：\n```xml\n$call\n```"
+        val messages =
+            buildMessages(
+                listOf(
+                    PromptTurn(kind = PromptTurnKind.USER, content = "先展示格式，再读取文件。"),
+                    PromptTurn(kind = PromptTurnKind.ASSISTANT, content = "$example\n\n$call"),
+                    PromptTurn(kind = PromptTurnKind.TOOL_RESULT, content = toolResult("read_file", "alpha"))
+                )
+            )
+
+        assertEquals(listOf("user", "assistant", "tool"), messages.roles())
+        assertEquals(example, messages.at(1).getString("content"))
+        val calls = messages.at(1).getJSONArray("tool_calls")
+        assertEquals(1, calls.length())
+        val actualCall = calls.at(0)
+        assertEquals("read_file", actualCall.getJSONObject("function").getString("name"))
+        val callId = actualCall.getString("id")
+        assertEquals(callId, messages.at(2).getString("tool_call_id"))
+        assertEquals("alpha", messages.at(2).getString("content"))
+        assertToolResultsFollowTheirCalls(messages)
+
+        val input = buildResponsesInput(messages)
+        val items = (0 until input.length()).map { input.at(it) }
+        val invocation = items.single { it.getString("type") == "function_call" }
+        val output = items.single { it.getString("type") == "function_call_output" }
+        assertEquals("read_file", invocation.getString("name"))
+        assertEquals(callId, invocation.getString("call_id"))
+        assertEquals(callId, output.getString("call_id"))
+        assertEquals("alpha", output.getString("output"))
+    }
+
+    @Test
+    fun `non ASCII package target is replayed under package proxy without changing the target`() {
+        val target = "本地服务:files.read"
+        val messages =
+            buildMessages(
+                listOf(
+                    PromptTurn(kind = PromptTurnKind.USER, content = "读取文件。"),
+                    PromptTurn(kind = PromptTurnKind.ASSISTANT, content = toolCall(target, "path" to "a.txt")),
+                    PromptTurn(kind = PromptTurnKind.TOOL_RESULT, content = toolResult(target, "alpha"))
+                )
+            )
+
+        assertEquals(listOf("user", "assistant", "tool"), messages.roles())
+        val calls = messages.at(1).getJSONArray("tool_calls")
+        assertEquals(1, calls.length())
+        val proxyCall = calls.at(0)
+        val function = proxyCall.getJSONObject("function")
+        assertEquals("package_proxy", function.getString("name"))
+        val arguments = JSONObject(function.getString("arguments"))
+        assertEquals(target, arguments.getString("tool_name"))
+        assertEquals("a.txt", arguments.getJSONObject("params").getString("path"))
+        assertEquals(proxyCall.getString("id"), messages.at(2).getString("tool_call_id"))
+        assertEquals("alpha", messages.at(2).getString("content"))
+        assertToolResultsFollowTheirCalls(messages)
+    }
+
+    @Test
+    fun `old invalid examples do not interfere with a later typed tool call`() {
+        val firstExample = toolCall("...", "path" to "a.txt")
+        val secondExample = toolCall("read file", "path" to "a.txt")
+        val validName = "Read_File-2"
+        val messages =
+            buildMessages(
+                listOf(
+                    PromptTurn(kind = PromptTurnKind.USER, content = "展示工具格式。"),
+                    PromptTurn(kind = PromptTurnKind.ASSISTANT, content = firstExample),
+                    PromptTurn(kind = PromptTurnKind.USER, content = "再给一个反例。"),
+                    PromptTurn(kind = PromptTurnKind.ASSISTANT, content = secondExample),
+                    PromptTurn(kind = PromptTurnKind.USER, content = "现在读取文件。"),
+                    PromptTurn(kind = PromptTurnKind.TOOL_CALL, content = toolCall(validName, "path" to "a.txt")),
+                    PromptTurn(kind = PromptTurnKind.TOOL_RESULT, content = toolResult(validName, "alpha"))
+                )
+            )
+
+        assertEquals(listOf("user", "assistant", "user", "assistant", "user", "assistant", "tool"), messages.roles())
+        assertEquals(firstExample, messages.at(1).getString("content"))
+        assertFalse(messages.at(1).has("tool_calls"))
+        assertEquals(secondExample, messages.at(3).getString("content"))
+        assertFalse(messages.at(3).has("tool_calls"))
+        val calls = messages.at(5).getJSONArray("tool_calls")
+        assertEquals(1, calls.length())
+        val call = calls.at(0)
+        assertEquals(validName, call.getJSONObject("function").getString("name"))
+        assertEquals(call.getString("id"), messages.at(6).getString("tool_call_id"))
+        assertEquals("alpha", messages.at(6).getString("content"))
+        assertToolResultsFollowTheirCalls(messages)
+    }
+
+    @Test
+    fun `Mistral parser keeps placeholder and fenced example while extracting the real call`() {
+        val provider =
+            MistralProvider(
+                apiEndpoint = "https://example.test/v1/chat/completions",
+                apiKeyProvider = SingleApiKeyProvider("test-key"),
+                modelName = "test-model",
+                client = OkHttpClient(),
+                enableToolCall = true
+            )
+        val call = toolCall("read_file", "path" to "a.txt")
+        val examples = toolCall("...") + "\n\n~~~xml\n$call\n~~~"
+
+        val (text, calls) = provider.parseXmlToolCalls("$examples\n\n$call")
+
+        assertEquals(examples, text)
+        val actualCalls = requireNotNull(calls)
+        assertEquals(1, actualCalls.length())
+        val function = actualCalls.at(0).getJSONObject("function")
+        assertEquals("read_file", function.getString("name"))
+        assertEquals("a.txt", JSONObject(function.getString("arguments")).getString("path"))
+    }
+
+    private fun buildResponsesInput(messages: JSONArray): JSONArray =
+        OpenAIResponsesPayloadAdapter.toResponsesRequest(JSONObject().put("messages", messages))
+            .getJSONArray("input")
 
     private fun buildMessages(
         history: List<PromptTurn>,

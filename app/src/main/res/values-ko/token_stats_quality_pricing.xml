@@ -7,4 +7,9 @@
     <string name="token_stats_design_quality_samples">표본 %1$s개</string>
     <string name="token_stats_design_quality_note">각 지표는 최소 개수 없이 유효한 표본을 따로 집계합니다. P95는 정렬 후 ⌈0.95 × 표본 수⌉번째 값입니다. TPS는 성공 요청의 출력 토큰 ÷ (전체 시간 − 첫 토큰 지연)의 평균입니다. 기록되지 않은 과거 필드는 해당 지표에서 제외합니다.</string>
     <string name="token_stats_design_formula_currency">요금 통화: %1$s</string>
+    <string name="token_stats_design_cache_coverage">유효 요청 %1$s개로 계산 · %2$s개 제외</string>
+    <string name="token_stats_design_cache_no_samples">유효한 캐시 표본 없음 · %1$s개 제외</string>
+    <string name="token_stats_design_cache_no_input">유효 요청 %1$s개의 입력이 0 · %2$s개 제외</string>
+    <string name="token_stats_design_success_coverage">유효 표본 %1$s건 · 상태 알 수 없음 %2$s건</string>
+    <string name="token_stats_design_partial_tokens">%1$s (확인된 부분)</string>
 </resources>

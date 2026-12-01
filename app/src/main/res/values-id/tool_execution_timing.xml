@@ -4,6 +4,7 @@
     <string name="tool_timing_combined">%1$s%2$s • %3$d penalaran • %4$d panggilan</string>
     <string name="tool_timing_elapsed"> (%1$s)</string>
     <string name="tool_timing_completed">Selesai</string>
+    <string name="tool_timing_editing">Mengedit alat</string>
     <string name="tool_timing_running">Sedang berjalan</string>
     <string name="tool_timing_stopped">Dihentikan</string>
     <string name="tool_timing_searches">%1$d pencarian</string>

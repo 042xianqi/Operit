@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.chat.tools.timing.ToolCallExecution
 import com.ai.assistance.operit.core.chat.tools.timing.ToolExecutionTiming
 import com.ai.assistance.operit.core.chat.tools.timing.ToolTimingState
@@ -38,7 +39,7 @@ class LiveToolTimingAndroidTest {
         composeRule.setContent {
             CompositionLocalProvider(LocalMarkdownRenderMode provides MarkdownRenderMode.STATIC) {
                 val records = rememberMessageToolExecutions(message)
-                val summary = checkNotNull(ToolTimingIndex.parse(listOf(node), records, live = true).tool(0))
+                val summary = ToolTimingIndex.parse(listOf(node), records, live = true).group(0, 0)
                 val millis = rememberToolElapsedMillis(summary)
                 val label = if (waifu) waifuElapsedLabel(summary) else toolTimingTitle(summary)
                 SideEffect { observed.set(millis to label) }
@@ -76,9 +77,11 @@ class LiveToolTimingAndroidTest {
         assertEquals(3_210L, observed.get()?.first)
         assertEquals(body, message.content)
         assertNull(message.contentStream)
-        assertFalse(checkNotNull(ToolTimingIndex.parse(
+        val completed = ToolTimingIndex.parse(
             listOf(node), message.localToolTimings(state.records.value), live = true,
-        ).tool(0)).ticking())
+        ).group(0, 0)
+        assertFalse(completed.ticking())
+        assertEquals(R.string.tool_timing_completed, completed.statusRes)
     }
 
     @Test

@@ -21,6 +21,7 @@ import com.ai.assistance.operit.data.config.model.ParameterCategory
 import com.ai.assistance.operit.data.stats.ProviderUsageNormalizer
 import com.ai.assistance.operit.core.chat.context.ChatUtils
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
+import com.ai.assistance.operit.core.chat.protocol.ToolCallMarkup
 import com.ai.assistance.operit.core.chat.protocol.ThinkingMarkup
 import com.ai.assistance.operit.util.logging.HttpLogSanitizer
 import com.ai.assistance.operit.util.logging.RequestBodyLogFormatter
@@ -353,27 +354,6 @@ open class GeminiProvider(
     }
 
     // ==================== Tool Call 支持 ====================
-    
-    /**
-     * XML转义/反转义工具
-     */
-    private object XmlEscaper {
-        fun escape(text: String): String {
-            return text.replace("&", "&amp;")
-                    .replace("<", "&lt;")
-                    .replace(">", "&gt;")
-                    .replace("\"", "&quot;")
-                    .replace("'", "&apos;")
-        }
-        
-        fun unescape(text: String): String {
-            return text.replace("&lt;", "<")
-                    .replace("&gt;", ">")
-                    .replace("&quot;", "\"")
-                    .replace("&apos;", "'")
-                    .replace("&amp;", "&")
-        }
-    }
 
     private data class GeminiThoughtSignaturePayload(
         val contentWithoutMeta: String,
@@ -471,7 +451,7 @@ open class GeminiProvider(
 
         val thoughtSignaturePayload = extractGeminiThoughtSignaturePayload(content)
         val sanitizedContent = thoughtSignaturePayload.contentWithoutMeta
-        val matches = ChatMarkupRegex.toolCallPattern.findAll(sanitizedContent).toList()
+        val matches = ToolCallMarkup.findCalls(sanitizedContent)
         
         if (matches.isEmpty()) {
             return GeminiFunctionCallPayload(
@@ -485,13 +465,7 @@ open class GeminiProvider(
             matches.map { match ->
                 val toolName = match.groupValues[2]
                 val toolBody = match.groupValues[3]
-
-                val args = JSONObject()
-                ChatMarkupRegex.toolParamPattern.findAll(toolBody).forEach { paramMatch ->
-                    val paramName = paramMatch.groupValues[1]
-                    val paramValue = XmlEscaper.unescape(paramMatch.groupValues[2].trim())
-                    args.put(paramName, paramValue)
-                }
+                val args = StructuredToolCallBridge.parseXmlToolParameters(toolName, toolBody)
 
                 AppLogger.d(TAG, "XML→GeminiFunctionCall: $toolName")
                 JSONObject().apply {
@@ -500,10 +474,7 @@ open class GeminiProvider(
                 }
             }
 
-        var textContent = sanitizedContent
-        matches.forEach { match ->
-            textContent = textContent.replace(match.value, "").trim()
-        }
+        val textContent = ToolCallMarkup.removeCalls(sanitizedContent, matches).trim()
         
         return GeminiFunctionCallPayload(
             textContent = textContent,

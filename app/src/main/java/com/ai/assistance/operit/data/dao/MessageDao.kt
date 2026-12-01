@@ -9,6 +9,8 @@ import com.ai.assistance.operit.data.model.ChatMessageLocatorPreview
 import com.ai.assistance.operit.data.model.ChatMessagePageMetadata
 import com.ai.assistance.operit.data.model.MessageEntity
 
+data class MessageWindowBounds(val hasOlder: Boolean, val hasNewer: Boolean)
+
 /** 消息DAO接口，定义对消息表的数据访问方法 */
 @Dao
 interface MessageDao {
@@ -42,6 +44,20 @@ interface MessageDao {
         beforeTimestampExclusive: Long?,
         upToTimestampInclusive: Long?,
     ): List<ChatMessagePageMetadata>
+
+    /** 一次读取窗口两侧的分页状态，避免两次串行的数据库调用。 */
+    @Query(
+        """
+        SELECT
+            EXISTS(SELECT 1 FROM messages WHERE chatId = :chatId AND timestamp < :startTimestampInclusive) AS hasOlder,
+            EXISTS(SELECT 1 FROM messages WHERE chatId = :chatId AND timestamp > :endTimestampInclusive) AS hasNewer
+        """
+    )
+    suspend fun getMessageWindowBounds(
+        chatId: String,
+        startTimestampInclusive: Long,
+        endTimestampInclusive: Long,
+    ): MessageWindowBounds
 
     /** 获取消息总数 */
     @Query("SELECT COUNT(*) FROM messages WHERE chatId IN (SELECT id FROM chats WHERE chatKind = 'NORMAL')")

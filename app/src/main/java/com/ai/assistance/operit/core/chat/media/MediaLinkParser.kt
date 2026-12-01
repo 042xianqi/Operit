@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.core.chat.media
 
+import com.ai.assistance.operit.core.chat.protocol.XmlEscaper
 import com.ai.assistance.operit.util.media.ImagePoolManager
 import com.ai.assistance.operit.core.chat.attachment.AttachmentInfo
 import com.ai.assistance.operit.util.media.MediaBase64Limiter
@@ -65,7 +66,7 @@ object MediaLinkParser {
         FILE_NAME_ATTRIBUTE_PATTERN.find(match.value)
             ?.groupValues
             ?.get(1)
-            ?.let(::unescapeXml)
+            ?.let(XmlEscaper::unescape)
             ?.takeIf { it.isNotBlank() }
 
     fun extractImageLinks(message: String): List<ImageLink> {
@@ -110,7 +111,7 @@ object MediaLinkParser {
                 ?: com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex.attachmentDataSelfClosingTag.find(remaining)
                     ?.takeIf { it.range.first == 0 }
             if (attachment != null && attachment.groupValues[3].startsWith("image/", ignoreCase = true)) {
-                put(unescapeXml(attachment.groupValues[1]), id)
+                put(XmlEscaper.unescape(attachment.groupValues[1]), id)
             }
         }
     }
@@ -129,8 +130,8 @@ object MediaLinkParser {
                     ?.takeIf { it.range.first == 0 }
             if (attachment != null && attachment.groupValues[3].startsWith("$type/", ignoreCase = true)) {
                 put(id, AttachmentInfo(
-                    filePath = unescapeXml(attachment.groupValues[1]),
-                    fileName = unescapeXml(attachment.groupValues[2]),
+                    filePath = XmlEscaper.unescape(attachment.groupValues[1]),
+                    fileName = XmlEscaper.unescape(attachment.groupValues[2]),
                     mimeType = attachment.groupValues[3],
                     fileSize = attachment.groupValues[4].toLongOrNull() ?: 0L,
                     content = attachment.groupValues[5],
@@ -228,13 +229,4 @@ object MediaLinkParser {
 
     fun hasMediaLinks(message: String): Boolean =
         matchesForMediaType(message).any()
-
-    private fun unescapeXml(value: String): String {
-        return value
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&apos;", "'")
-            .replace("&amp;", "&")
-    }
 }

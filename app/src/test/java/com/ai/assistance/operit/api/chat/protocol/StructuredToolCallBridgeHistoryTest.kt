@@ -247,6 +247,142 @@ class StructuredToolCallBridgeHistoryTest {
         )
     }
 
+    @Test
+    fun `complete tool examples inside Markdown code remain assistant text`() {
+        val inline = toolCall("read_file", "path" to "a.txt")
+        val backtickFenced = toolCall("list_files", "path" to ".")
+        val tildeFenced = toolCall("calculate", "expression" to "1+1")
+        val examples = "行内示例：`$inline`\n\n```xml\n$backtickFenced\n```\n\n~~~xml\n$tildeFenced\n~~~"
+        val followUp = "不执行这些示例。"
+        val messages =
+            buildMessages(
+                listOf(
+                    PromptTurn(kind = PromptTurnKind.USER, content = "展示工具格式。"),
+                    PromptTurn(kind = PromptTurnKind.ASSISTANT, content = examples),
+                    PromptTurn(kind = PromptTurnKind.USER, content = followUp)
+                )
+            )
+
+        assertEquals(listOf("user", "assistant", "user"), messages.roles())
+        assertEquals(examples, messages.at(1).getString("content"))
+        assertFalse(messages.at(1).has("tool_calls"))
+        assertEquals(followUp, messages.at(2).getString("content"))
+    }
+
+    @Test
+    fun `only the real call is removed when an inline example contains identical XML`() {
+        val call = toolCall("read_file", "path" to "a.txt")
+        val example = "示例：`$call`"
+        val messages =
+            buildMessages(
+                listOf(
+                    PromptTurn(kind = PromptTurnKind.USER, content = "先展示格式，再读取文件。"),
+                    PromptTurn(kind = PromptTurnKind.ASSISTANT, content = "$example\n\n$call"),
+                    PromptTurn(kind = PromptTurnKind.TOOL_RESULT, content = toolResult("read_file", "alpha"))
+                )
+            )
+
+        assertEquals(listOf("user", "assistant", "tool"), messages.roles())
+        assertEquals(example, messages.at(1).getString("content"))
+        val calls = messages.at(1).getJSONArray("tool_calls")
+        assertEquals(1, calls.length())
+        val actualCall = calls.at(0)
+        assertEquals("read_file", actualCall.getJSONObject("function").getString("name"))
+        assertEquals(actualCall.getString("id"), messages.at(2).getString("tool_call_id"))
+        assertEquals("alpha", messages.at(2).getString("content"))
+        assertToolResultsFollowTheirCalls(messages)
+    }
+
+    @Test
+    fun `invalid bare names remain text even outside Markdown code`() {
+        val examples = listOf("read file", "files.read", "files/read", "读取文件")
+            .joinToString("\n") { name -> toolCall(name, "path" to "a.txt") }
+        val messages =
+            buildMessages(
+                listOf(
+                    PromptTurn(kind = PromptTurnKind.USER, content = "列出不合法的工具名示例。"),
+                    PromptTurn(kind = PromptTurnKind.ASSISTANT, content = examples)
+                )
+            )
+
+        assertEquals(listOf("user", "assistant"), messages.roles())
+        assertEquals(examples, messages.at(1).getString("content"))
+        assertFalse(messages.at(1).has("tool_calls"))
+    }
+
+    @Test
+    fun `MCP target keeps its original name in the proxy arguments and matches the result`() {
+        val target = "本地服务:files.read"
+        val messages =
+            buildMessages(
+                listOf(
+                    PromptTurn(kind = PromptTurnKind.USER, content = "读取文件。"),
+                    PromptTurn(kind = PromptTurnKind.TOOL_CALL, content = toolCall(target, "path" to "a.txt")),
+                    PromptTurn(kind = PromptTurnKind.TOOL_RESULT, content = toolResult(target, "alpha"))
+                )
+            )
+
+        assertEquals(listOf("user", "assistant", "tool"), messages.roles())
+        val calls = messages.at(1).getJSONArray("tool_calls")
+        assertEquals(1, calls.length())
+        val proxyCall = calls.at(0)
+        val function = proxyCall.getJSONObject("function")
+        assertEquals("package_proxy", function.getString("name"))
+        val arguments = JSONObject(function.getString("arguments"))
+        assertEquals(target, arguments.getString("tool_name"))
+        assertEquals("a.txt", arguments.getJSONObject("params").getString("path"))
+        assertEquals(proxyCall.getString("id"), messages.at(2).getString("tool_call_id"))
+        assertEquals("alpha", messages.at(2).getString("content"))
+        assertToolResultsFollowTheirCalls(messages)
+    }
+
+    @Test
+    fun `package proxy history serializes valid params as a json object`() {
+        val messages =
+            buildMessages(
+                listOf(
+                    PromptTurn(kind = PromptTurnKind.USER, content = "Run command."),
+                    PromptTurn(
+                        kind = PromptTurnKind.ASSISTANT,
+                        content =
+                            toolCall(
+                                "package_proxy",
+                                "tool_name" to "super_admin:terminal",
+                                "params" to "{\"command\":\"echo hi\"}"
+                            )
+                    ),
+                    PromptTurn(
+                        kind = PromptTurnKind.TOOL_RESULT,
+                        content = toolResult("super_admin:terminal", "hi")
+                    )
+                )
+            )
+
+        val argumentsRaw =
+            messages.at(1).getJSONArray("tool_calls").getJSONObject(0)
+                .getJSONObject("function").getString("arguments")
+        val arguments = JSONObject(argumentsRaw)
+        assertTrue(arguments.get("params") is JSONObject)
+        assertEquals("echo hi", arguments.getJSONObject("params").getString("command"))
+    }
+
+    @Test
+    fun `convertToolCallPayloadToXml normalizes Gemini args and Claude input`() {
+        val geminiPayload = """```json
+            {"function_call":{"name":"package_proxy","args":{"tool_name":"time:now","params":{"timezone":"Asia/Seoul"}}}}
+        ```""".trimIndent()
+        val geminiXml = StructuredToolCallBridge.convertToolCallPayloadToXml(geminiPayload)
+        assertTrue(geminiXml.contains("name=\"package_proxy\""))
+        assertTrue(geminiXml.contains("<param name=\"tool_name\">time:now</param>"))
+        assertTrue(geminiXml.contains("<param name=\"params\">"))
+
+        val claudePayload =
+            """{"type":"function_call","name":"read_file","input":{"path":"/tmp/a.txt"}}"""
+        val claudeXml = StructuredToolCallBridge.convertToolCallPayloadToXml(claudePayload)
+        assertTrue(claudeXml.contains("name=\"read_file\""))
+        assertTrue(claudeXml.contains("<param name=\"path\">/tmp/a.txt</param>"))
+    }
+
     private fun buildMessages(history: List<PromptTurn>): JSONArray =
         JSONArray(
             StructuredToolCallBridge.buildMessagesJson(history, preserveThinkInHistory = false)

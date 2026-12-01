@@ -89,8 +89,6 @@ class ThinkToolsXmlNodeGrouper(
 
             if (showThinkingProcess && (tag == "think" || tag == "thinking")) {
                 var j = i + 1
-                var toolCount = 0
-                var searchCount = 0
                 var xmlToolRelatedCount = 0
                 while (j < nodes.size) {
                     val next = nodes[j]
@@ -114,18 +112,16 @@ class ThinkToolsXmlNodeGrouper(
                     if (isToolRelated) {
                         val toolName = extractToolNameFromToolOrResult(next.content)
                         if (!shouldGroupToolByName(toolName, toolCollapseMode)) break
-                        if (nextTag == "tool") toolCount++
                         xmlToolRelatedCount++
                     }
                     if (isSearchRelated) {
-                        searchCount++
                         xmlToolRelatedCount++
                     }
 
                     j++
                 }
 
-                if (shouldCollapseThinkSequence(toolCollapseMode, toolCount, searchCount, xmlToolRelatedCount)) {
+                if (xmlToolRelatedCount > 0) {
                     out.add(
                         MarkdownGroupedItem.Group(
                             startIndex = i,
@@ -144,15 +140,9 @@ class ThinkToolsXmlNodeGrouper(
 
             if (tag == "tool" || tag == "tool_result") {
                 val firstToolName = extractToolNameFromToolOrResult(node.content)
-                if (!shouldGroupToolByName(firstToolName, toolCollapseMode)) {
-                    out.add(MarkdownGroupedItem.Single(i))
-                    i++
-                    continue
-                }
-
+                val collapsible = shouldGroupToolByName(firstToolName, toolCollapseMode)
                 var j = i + 1
-                var toolCount = if (tag == "tool") 1 else 0
-                var xmlToolRelatedCount = 1
+                var hasRequest = tag == "tool"
 
                 while (j < nodes.size) {
                     val next = nodes[j]
@@ -171,14 +161,12 @@ class ThinkToolsXmlNodeGrouper(
                     if (!isToolRelated) break
 
                     val toolName = extractToolNameFromToolOrResult(next.content)
-                    if (!shouldGroupToolByName(toolName, toolCollapseMode)) break
-
-                    xmlToolRelatedCount++
-                    if (nextTag == "tool") toolCount++
+                    if (shouldGroupToolByName(toolName, toolCollapseMode) != collapsible) break
+                    if (nextTag == "tool") hasRequest = true
                     j++
                 }
 
-                if (shouldCollapseToolSequence(toolCollapseMode, toolCount, xmlToolRelatedCount)) {
+                if (hasRequest || toolCollapseMode == ToolCollapseMode.FULL) {
                     out.add(
                         MarkdownGroupedItem.Group(
                             startIndex = i,
@@ -261,8 +249,12 @@ class ThinkToolsXmlNodeGrouper(
         val thoughtCount = slice.count {
             it.type == MarkdownProcessorType.XML_BLOCK && extractXmlTagName(it.content) in setOf("think", "thinking")
         }
+        // 折叠偏好决定默认显隐；单次调用也有显示执行阶段的块标题。
+        val keepOpen = toolCount > 0 && toolCollapseMode != ToolCollapseMode.FULL &&
+            ((toolCount == 1 && searchCount == 0) ||
+                (thoughtCount == 0 && !shouldGroupToolByName(extractToolNameFromToolOrResult(slice.first().content), toolCollapseMode)))
         return ThinkToolsGroupInfo(
-            group, toolCount, searchCount, isMessageStreaming && !hasNonConformingTail,
+            group, toolCount, searchCount, keepOpen || (isMessageStreaming && !hasNonConformingTail),
             thoughtCount, timingFor(nodes).group(group.startIndex, group.endIndexInclusive),
         )
     }
@@ -472,30 +464,4 @@ private fun shouldGroupToolByName(
         "find_files",
         "visit_web"
     )
-}
-
-private fun shouldCollapseToolSequence(
-    toolCollapseMode: ToolCollapseMode,
-    toolCount: Int,
-    xmlToolRelatedCount: Int
-): Boolean {
-    if (xmlToolRelatedCount <= 0) return false
-    return when (toolCollapseMode) {
-        ToolCollapseMode.FULL -> true
-        ToolCollapseMode.READ_ONLY, ToolCollapseMode.ALL -> toolCount >= 2 && xmlToolRelatedCount >= 2
-    }
-}
-
-private fun shouldCollapseThinkSequence(
-    toolCollapseMode: ToolCollapseMode,
-    toolCount: Int,
-    searchCount: Int,
-    xmlToolRelatedCount: Int
-): Boolean {
-    if (xmlToolRelatedCount <= 0) return false
-    return when (toolCollapseMode) {
-        ToolCollapseMode.FULL -> true
-        ToolCollapseMode.READ_ONLY, ToolCollapseMode.ALL ->
-            searchCount > 0 || (toolCount >= 2 && xmlToolRelatedCount >= 2)
-    }
 }
