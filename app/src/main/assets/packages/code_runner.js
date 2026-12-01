@@ -109,6 +109,7 @@ const codeRunner = (function () {
     const HOST_RUNTIME_FIELDS = [
         "__operit_package_name", "__operit_toolpkg_runtime_kind", "__operit_package_chat_id",
         "__operit_package_state", "__operit_package_caller_name", "__operit_package_caller_card_id",
+        "__operit_package_lang",
     ];
     /** 参数逐项引用，保留空串、竖线和空格，不把配置当 Shell 语句执行。 */
     function quoteArguments(values) {
