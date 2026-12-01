@@ -4,6 +4,7 @@ import com.huaban.analysis.jieba.JiebaSegmenter
 import com.huaban.analysis.jieba.WordDictionary
 import java.io.File
 import android.content.Context
+import android.os.SystemClock
 import com.ai.assistance.operit.util.logging.AppLogger
 import java.util.concurrent.ConcurrentHashMap
 
@@ -14,8 +15,19 @@ object TextSegmenter {
     private const val TAG = "TextSegmenter"
     private const val PREWARM_TEXT = "搜索记忆 分词预热"
 
-    // 使用延迟初始化，避免不必要的资源消耗
-    private val segmenter by lazy { JiebaSegmenter() }
+    // 后台预热与按需搜索共用一次主词典和模型初始化。
+    private val segmenter = lazy {
+        val startedAt = SystemClock.elapsedRealtime()
+        WordDictionary.getInstance()
+        val dictionaryReadyAt = SystemClock.elapsedRealtime()
+        val engine = JiebaSegmenter()
+        val modelElapsedMs = SystemClock.elapsedRealtime() - dictionaryReadyAt
+        AppLogger.d(
+            TAG,
+            "【分词器】主词典=${dictionaryReadyAt - startedAt}ms，分词器和模型=${modelElapsedMs}ms",
+        )
+        engine
+    }
 
     private val initLock = Any()
 
@@ -39,23 +51,22 @@ object TextSegmenter {
     fun initialize(context: Context, customDictPath: String? = null) {
         if (baseInitialized && customDictPath.isNullOrBlank()) return
 
-        val startTime = System.currentTimeMillis()
+        val startedAt = SystemClock.elapsedRealtime()
         try {
             synchronized(initLock) {
-                val dictionary = WordDictionary.getInstance()
-
-                // 如果提供了自定义词典，加载它
+                val engine = segmenter.value
                 customDictPath
                     ?.takeIf { it.isNotBlank() }
-                    ?.let { loadCustomDictionaryIfNeeded(dictionary, it) }
+                    ?.let { loadCustomDictionaryIfNeeded(WordDictionary.getInstance(), it) }
 
                 if (!baseInitialized) {
-                    // 通过一次真实分词触发 Jieba 词典加载，避免首个搜索请求卡顿。
-                    segmenter.process(PREWARM_TEXT, JiebaSegmenter.SegMode.SEARCH)
+                    val trialStartedAt = SystemClock.elapsedRealtime()
+                    engine.process(PREWARM_TEXT, JiebaSegmenter.SegMode.SEARCH)
                     baseInitialized = true
+                    val completedAt = SystemClock.elapsedRealtime()
                     AppLogger.d(
                         TAG,
-                        "分词器预热完成 - ${System.currentTimeMillis() - startTime}ms"
+                        "【分词器】试分词=${completedAt - trialStartedAt}ms，预热总耗时=${completedAt - startedAt}ms",
                     )
                 }
             }
@@ -91,8 +102,12 @@ object TextSegmenter {
         }
         
         try {
-            // 使用结巴分词器进行分词
-            val result = segmenter.process(text, JiebaSegmenter.SegMode.SEARCH)
+            val initStartedAt = if (segmenter.isInitialized()) null else SystemClock.elapsedRealtime()
+            val engine = segmenter.value
+            if (initStartedAt != null) {
+                AppLogger.d(TAG, "【分词器】检索等待初始化=${SystemClock.elapsedRealtime() - initStartedAt}ms")
+            }
+            val result = engine.process(text, JiebaSegmenter.SegMode.SEARCH)
                 .map { it.word }
                 .filter { it.length > 1 } // 过滤掉单字（通常噪音较多）
             

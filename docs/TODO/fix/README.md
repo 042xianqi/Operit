@@ -11,6 +11,7 @@
 [返回 TODO 总览](../README.md)
 
 ## 计划索引
+- [冷启动首批会话消息](chat-startup-first-message/index.md)
 
 - [只记录当前对话绑定的工作区](workspace-write-monitor-lock/index.md)
 - [Waifu 头像对齐回复正文](waifu-avatar-body-alignment/index.md)
