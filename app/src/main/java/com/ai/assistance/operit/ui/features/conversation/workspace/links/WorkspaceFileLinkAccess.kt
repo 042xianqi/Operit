@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.ui.features.conversation.workspace.links
 
 import android.content.Context
+import java.io.File
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -20,6 +21,7 @@ import com.ai.assistance.operit.ui.features.conversation.workspace.changes.Works
 import com.ai.assistance.operit.ui.features.conversation.workspace.preview.workspaceMimeTypeForFile
 import com.ai.assistance.operit.ui.features.conversation.workspace.text.WORKSPACE_TEXT_PREVIEW_LIMIT_BYTES
 import com.ai.assistance.operit.ui.features.conversation.workspace.text.readWorkspaceTextWithinLimit
+import com.ai.assistance.operit.ui.features.conversation.workspace.text.readWorkspaceTextFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -47,10 +49,17 @@ internal suspend fun readWorkspaceFileLink(context: Context, target: WorkspaceFi
         ToolParameter("path", target.path),
         ToolParameter("environment", target.environment),
     )
-    val exists = handler.executeTool(AITool("file_exists", parameters))
-    check(exists.success) { exists.error.orEmpty() }
-    val info = exists.result
-    check(info is FileExistsData) { "Invalid file metadata response" }
+    // 链接可能指向目录，需要区分入口；应用可读文件的元数据不经 Shell 查询。
+    val info = if (target.environment == "android" && File(target.path).canRead()) {
+        val stat = Os.stat(target.path)
+        FileExistsData(path = target.path, exists = true, isDirectory = OsConstants.S_ISDIR(stat.st_mode), size = stat.st_size)
+    } else {
+        val exists = handler.executeTool(AITool("file_exists", parameters))
+        check(exists.success) { exists.error.orEmpty() }
+        val result = exists.result
+        check(result is FileExistsData) { "Invalid file metadata response" }
+        result
+    }
     if (!info.exists) throw WorkspaceFileOpenException(WorkspaceFileOpenReason.MISSING)
     if (expectedBackend != null && target.editAsText && info.isDirectory) throw WorkspaceFileOpenException(WorkspaceFileOpenReason.DIRECTORY)
     val mimeType = if (info.isDirectory) "" else workspaceMimeTypeForFile(context, target.path, target.environment)
@@ -63,17 +72,22 @@ internal suspend fun readWorkspaceFileLink(context: Context, target: WorkspaceFi
             route == WorkspaceFileRoute.PREVIEW ->
                 OpenFileInfo(target.path, "", System.currentTimeMillis(),
                     mimeType = mimeType, environment = target.environment)
-            route == WorkspaceFileRoute.TEXT -> readWorkspaceTextWithinLimit(info.size) {
-                val read = handler.executeTool(AITool("read_file_full", parameters + ToolParameter("text_only", "true")))
-                check(read.success) { read.error.orEmpty() }
-                val result = read.result
-                check(result is FileContentData) { context.getString(R.string.file_error_open_failed) }
+            route == WorkspaceFileRoute.TEXT -> {
+                val content = if (target.environment == "android") readWorkspaceTextFile(context, target.path, target.environment) else {
+                    checkNotNull(readWorkspaceTextWithinLimit(info.size) {
+                        val read = handler.executeTool(AITool("read_file_full", parameters + ToolParameter("text_only", "true")))
+                        check(read.success) { read.error.orEmpty() }
+                        val result = read.result
+                        check(result is FileContentData) { context.getString(R.string.file_error_open_failed) }
+                        result.content
+                    }) { context.getString(R.string.workspace_text_preview_too_large, 10) }
+                }
                 val initialLine = if (target.anchor == null) target.line else {
-                    checkNotNull(findWorkspaceMarkdownAnchorLine(result.content, target.anchor)) {
+                    checkNotNull(findWorkspaceMarkdownAnchorLine(content, target.anchor)) {
                         context.getString(R.string.workspace_markdown_anchor_not_found, target.anchor)
                     }
                 }
-                OpenFileInfo(target.path, result.content, System.currentTimeMillis(),
+                OpenFileInfo(target.path, content, System.currentTimeMillis(),
                     mimeType = "text/plain", environment = target.environment,
                     initialLine = initialLine)
             }

@@ -44,7 +44,11 @@ class AndroidShellExecutor {
         }
 
         /** 工具的一次性调用与内部长期进程分开，Root 命令不进入共享队列。 */
-        internal suspend fun executeToolShellCommand(command: String, timeoutMs: Long): CommandResult {
+        internal suspend fun executeToolShellCommand(
+            command: String,
+            timeoutMs: Long,
+            outputLimitBytes: Int = 256 * 1024,
+        ): CommandResult {
             val ctx = context ?: return CommandResult(false, "", "Context not initialized")
             val executor = try {
                 resolveExecutor(ctx, ShellIdentity.DEFAULT)
@@ -52,7 +56,7 @@ class AndroidShellExecutor {
                 return CommandResult(false, "", e.message.orEmpty())
             }
             val result = if (executor is RootShellExecutor) {
-                executor.executeIsolatedCommand(command, timeoutMs)
+                executor.executeIsolatedCommand(command, timeoutMs, outputLimitBytes)
             } else {
                 kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
                     executor.executeCommand(command, ShellIdentity.DEFAULT)
