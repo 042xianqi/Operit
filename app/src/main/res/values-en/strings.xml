@@ -7547,8 +7547,8 @@
     <string name="quick_plugin_creator_title">Quickly Create Your Plugin</string>
     <string name="quick_plugin_creator_desc">Cannot find the plugin you want in the built-in list or marketplace? Create your own.</string>
     <string name="quick_plugin_creator_step1_title">1. Update or download the package creation Skill</string>
-    <string name="quick_plugin_creator_step1_desc">Click the button to automatically download install_or_update.js and run the operit_editor debug_run_sandbox_script for installation or update.</string>
-    <string name="quick_plugin_creator_run_setup">Auto download and execute</string>
+    <string name="quick_plugin_creator_step1_desc">Install or update the package creation skill. Success is shown only after the complete documentation, type declarations, and examples are verified.</string>
+    <string name="quick_plugin_creator_run_setup">Install or update</string>
     <string name="quick_plugin_creator_pull_skill_update">Pull Skill Updates</string>
     <string name="quick_plugin_creator_setup_success">Package creation Skill installation or update completed</string>
     <string name="quick_plugin_creator_step2_title">2. Enter requirements to start creating</string>

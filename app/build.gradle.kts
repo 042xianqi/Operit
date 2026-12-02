@@ -506,6 +506,19 @@ val syncMainAssets by tasks.registering(Sync::class) {
         exclude("models/**", "subpack/**")
         if (!bundleProjectResources) exclude("templates/**", "packages/**")
     }
+    // 安装入口、技能说明与类型跟随宿主版本，文档和示例在安装时按远端快照同步。
+    from(rootProject.file("tools/sandboxpackage_dev_install_or_update.js")) {
+        into("sandboxpackage-dev/scripts")
+        rename { "install_or_update.js" }
+    }
+    from(rootProject.file("docs/SCRIPT_DEV_SKILL.md")) {
+        into("sandboxpackage-dev")
+        rename { "SKILL.md" }
+    }
+    from(rootProject.file("plugins/examples/types")) {
+        include("**/*.d.ts")
+        into("sandboxpackage-dev/types")
+    }
     from(generatedSttModelAssetsDir)
     from(generatedTerminalCommandAssetsDir)
     from("config/offline-resources.properties")
