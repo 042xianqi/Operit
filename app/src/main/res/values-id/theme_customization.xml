@@ -42,6 +42,7 @@
     <string name="studio_discard">Buang perubahan</string>
     <string name="studio_done">Selesai</string>
     <string name="studio_draft_saved">Draf proyek disimpan. Buka kembali studio untuk melanjutkan pengeditan.</string>
+    <string name="studio_source_draft_saved">Draf kode sumber disimpan. Belum disinkronkan ke proyek atau diterapkan ke karakter.</string>
     <string name="studio_elevation">Ketinggian bayangan</string>
     <string name="studio_ellipse_layer">Elips</string>
     <string name="studio_empty_resources">Folder ini tidak memiliki sumber daya</string>

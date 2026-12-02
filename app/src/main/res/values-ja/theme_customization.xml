@@ -42,6 +42,7 @@
     <string name="studio_discard">変更を破棄</string>
     <string name="studio_done">完了</string>
     <string name="studio_draft_saved">プロジェクトの下書きを保存しました。スタジオを開き直すと編集を続けられます。</string>
+    <string name="studio_source_draft_saved">ソースの下書きを保存しました。プロジェクトへの同期やキャラクターへの適用はまだ行われていません。</string>
     <string name="studio_elevation">影の高さ</string>
     <string name="studio_ellipse_layer">楕円</string>
     <string name="studio_empty_resources">このフォルダーにはリソースがありません</string>

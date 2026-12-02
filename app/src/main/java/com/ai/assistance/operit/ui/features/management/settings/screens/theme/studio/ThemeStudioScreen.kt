@@ -110,11 +110,17 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
     var editorFocusManager by remember { mutableStateOf<FocusManager?>(null) }
     // 工作室有独立窗口，必须清除该窗口的焦点，才能在持久化前提交当前数值草稿。
     fun finishEditing() { sourceEditor?.finishComposingText(); editorFocusManager?.clearFocus(force = true) }
+    suspend fun saveDraftWithNotice(): Boolean {
+        val saved = state.saveProjectDraft()
+        if (saved) {
+            if (state.sourceDirty) OKToast.warning(context, R.string.studio_source_draft_saved, OKToast.LENGTH_LONG).show()
+            else OKToast.success(context, R.string.save_successful).show()
+        } else OKToast.error(context, requireNotNull(state.error), OKToast.LENGTH_LONG).show()
+        return saved
+    }
     fun saveDraft() {
         finishEditing()
-        scope.launch {
-            if (state.saveProjectDraft()) OKToast.success(context, R.string.save_successful).show()
-        }
+        scope.launch { saveDraftWithNotice() }
     }
     fun close() { if (!state.busy) { finishEditing(); if (state.hasChanges) leaving = true else onClose() } }
     LaunchedEffect(state) { state.load() }
@@ -251,7 +257,7 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
                 onDismissRequest = { leaving = false },
                 title = { Text(stringResource(R.string.studio_unsaved_title)) },
                 text = { Column { Text(stringResource(R.string.studio_unsaved_message)); state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
-                confirmButton = { TextButton(onClick = { finishEditing(); scope.launch { if (state.saveProjectDraft()) onClose() } }, enabled = !state.busy) { Text(stringResource(R.string.studio_save_and_close)) } },
+                confirmButton = { TextButton(onClick = { finishEditing(); scope.launch { if (saveDraftWithNotice()) onClose() } }, enabled = !state.busy) { Text(stringResource(R.string.studio_save_and_close)) } },
                 dismissButton = { Row { TextButton(onClick = onClose, enabled = !state.busy) { Text(stringResource(R.string.studio_discard)) }; TextButton(onClick = { leaving = false }) { Text(stringResource(R.string.studio_cancel)) } } },
             )
             preset?.let { id -> AlertDialog(

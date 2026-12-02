@@ -42,6 +42,7 @@
     <string name="studio_discard">Renunță la modificări</string>
     <string name="studio_done">Gata</string>
     <string name="studio_draft_saved">Schița proiectului a fost salvată. Redeschide studioul pentru a continua editarea.</string>
+    <string name="studio_source_draft_saved">Schița codului sursă a fost salvată. Nu a fost încă sincronizată cu proiectul sau aplicată personajului.</string>
     <string name="studio_elevation">Înălțimea umbrei</string>
     <string name="studio_ellipse_layer">Elipsă</string>
     <string name="studio_empty_resources">Acest folder nu conține resurse</string>

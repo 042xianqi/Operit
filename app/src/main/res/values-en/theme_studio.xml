@@ -133,6 +133,7 @@
     <string name="studio_export_project">Export .oktheme</string>
     <string name="studio_exported">Theme exported with the project directory structure preserved.</string>
     <string name="studio_draft_saved">Project draft saved. Reopen the studio to continue editing.</string>
+    <string name="studio_source_draft_saved">Source draft saved. It has not been synchronized to the project or applied to the character.</string>
     <string name="studio_role_draft_hint">Save on the theme page after applying</string>
     <string name="studio_apply_to_role">Apply to role draft</string>
     <string name="studio_retry">Retry</string>
