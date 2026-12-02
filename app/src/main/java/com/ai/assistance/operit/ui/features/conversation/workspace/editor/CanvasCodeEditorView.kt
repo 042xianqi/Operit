@@ -5,6 +5,12 @@ import com.ai.assistance.operit.ui.features.conversation.workspace.editor.highli
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.highlight.EditorResolvedHighlightStyle
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.highlight.EditorHighlightRendering
 
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.folding.EditorFoldRegion
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.folding.editorFoldsToReveal
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.folding.scanEditorFoldRegions
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.motion.EditorEdgeBounceController
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.overview.EditorDiagnosticOverviewMarker
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.overview.editorDiagnosticOverviewMarkers
 import android.animation.ValueAnimator
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.ui.common.oktoast.OKToast
@@ -176,6 +182,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (text.version == document.version && text.owner === document.snapshot().owner) {
             highlightSnapshot = HighlightSnapshot(text, null)
             bracketHighlight = null
+            clearFolding()
             updateBracketMatching()
             AppLogger.e("WorkspaceEditor", "语法高亮失败: $language", failure)
             val reason = (failure.localizedMessage ?: failure.javaClass.simpleName).take(300)
@@ -186,6 +193,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (snapshot.version == document.version && snapshot.text.owner === document.snapshot().owner) {
             highlightSnapshot = snapshot
             bracketHighlight = snapshot
+            updateFoldRegions(snapshot)
             updateBracketMatching()
             requestRender()
         }
@@ -202,6 +210,25 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     private var completionEnterKeyCode: Int? = null
     private data class BracketRequest(val owner: Any, val version: Int, val cursor: Int, val highlight: HighlightSnapshot)
     private data class BracketSnapshot(val request: BracketRequest, val match: EditorBracketMatch)
+    private var foldScanJob: Job? = null
+    private var foldScanRequest: HighlightSnapshot? = null
+    @Volatile private var foldRegions = emptyList<EditorFoldRegion>()
+    @Volatile private var collapsedRegions = emptyList<EditorFoldRegion>()
+    private var foldControlRegions = emptyList<EditorFoldRegion>()
+    private data class FoldDrawing(
+        val layout: EditorVisualLayout,
+        val controls: List<EditorFoldRegion>,
+        val controlsByRow: Map<Int, EditorFoldRegion>,
+        val placeholdersByRow: Map<Int, EditorFoldRegion>,
+    )
+    @Volatile private var foldDrawing: FoldDrawing? = null
+    private val foldStripWidthPx = density * 40f
+    private val foldPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val overviewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(150, 239, 83, 80) }
+    private val edgeBounce = EditorEdgeBounceController(this, density * 36f) {
+        notifyDiagnostic()
+        requestRender()
+    }
     private var bracketJob: Job? = null
     private var bracketHighlight: HighlightSnapshot? = null
     private var highlightFileName = ""
@@ -215,6 +242,14 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     private val unmatchedBracketPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(80, 239, 83, 80) }
     @Volatile private var diagnostics = emptyList<EditorDiagnostic>()
     private var diagnosticSnapshot: EditorDiagnosticSnapshot? = null
+    private data class DiagnosticDrawing(
+        val source: EditorTextSnapshot,
+        val language: String,
+        val items: List<EditorDiagnostic>,
+        val errorLines: List<Int>,
+        val markers: List<EditorDiagnosticOverviewMarker>,
+    )
+    @Volatile private var diagnosticDrawing: DiagnosticDrawing? = null
     private var diagnosticListener: ((EditorDiagnostic?) -> Unit)? = null
     private var popupAnchorListener: (() -> Unit)? = null
     private val diagnosticPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -267,6 +302,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             context,
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                    edgeBounce.cancel()
                     dismissSelectionMenu()
                     isScaling = true
                     if (!scroller.isFinished) {
@@ -385,6 +421,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (isReleased) {
             return
         }
+        clearFolding()
+        edgeBounce.dispose()
         document.cancelBraceCompletion()
         document.finishComposingText()
         textChangedListener?.invoke(document.snapshot())
@@ -409,6 +447,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     fun bindSession(session: EditorSession) {
         if (boundSession === session) return
         completionEnterKeyCode = null
+        clearFolding()
+        edgeBounce.cancel()
         dismissSelectionMenu()
         scroller.forceFinished(true)
         removeCallbacks(flingRunnable)
@@ -420,6 +460,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         hideCompletions()
         completionRequest = null
         diagnostics = emptyList()
+        diagnosticDrawing = null
         diagnosticSnapshot = null
         document = session.document
         document.cancelBraceCompletion()
@@ -442,6 +483,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (options == settings) { boundSession?.appliedFontSize = settings.fontSize; return }
         if (boundSession?.appliedFontSize != settings.fontSize) currentScale = 1f
         boundSession?.appliedFontSize = settings.fontSize
+        edgeBounce.cancel()
         options = settings
         preferredColumnCells = null
         scroller.forceFinished(true)
@@ -490,6 +532,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     fun setHighlightFileName(fileName: String) {
         if (isReleased || highlightFileName == fileName) return
+        clearFolding()
         highlightFileName = fileName
         bracketHighlight = null
         clearBracketMatching()
@@ -501,6 +544,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (currentLanguage.equals(language, ignoreCase = true)) {
             return
         }
+        clearFolding()
         currentLanguage = language
         document.cancelBraceCompletion()
         completionProvider = customCompletionProvider ?: CompletionProviderFactory.getProvider(language)
@@ -536,6 +580,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     fun setWordWrap(enabled: Boolean) {
         if (wordWrap == enabled) return
+        edgeBounce.cancel()
         wordWrap = enabled
         preferredColumnCells = null
         scroller.forceFinished(true)
@@ -551,10 +596,22 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             ((textViewportWidth() - cursorWidthPx).coerceAtLeast(metrics.charWidth) / metrics.charWidth).toInt().coerceAtLeast(1)
         } else Int.MAX_VALUE
         val previous = visualSnapshot
-        if (previous.version != document.version || previous.columns != columns || previous.wrapWords != options.wrapWords || previous.tabWidth != options.indentWidth) {
-            visualSnapshot = EditorVisualLayout(document.snapshot(), columns, document.version, options.wrapWords, options.indentWidth)
+        if (previous.version != document.version || previous.columns != columns || previous.wrapWords != options.wrapWords || previous.tabWidth != options.indentWidth || previous.collapsedRegions != collapsedRegions) {
+            visualSnapshot = EditorVisualLayout(document.snapshot(), columns, document.version, options.wrapWords, options.indentWidth, collapsedRegions)
         }
-        return visualSnapshot
+        val layout = visualSnapshot
+        val drawing = foldDrawing
+        if (drawing == null || drawing.layout !== layout || drawing.controls !== foldControlRegions) {
+            val visibleControls = foldControlRegions.filter { region ->
+                layout.collapsedRegions.none { it != region && it.hidesOffset(region.openOffset) }
+            }
+            foldDrawing = FoldDrawing(layout, foldControlRegions,
+                visibleControls.associateBy { layout.rowForOffset(it.openOffset) },
+                layout.collapsedRegions.filter { region ->
+                    layout.collapsedRegions.none { it != region && it.hidesOffset(region.openOffset) }
+                }.associateBy { layout.rowForOffset(it.hiddenStart - 1) })
+        }
+        return layout
     }
 
     fun setCompletionEnabled(enabled: Boolean) {
@@ -572,6 +629,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (abs(viewportBottomPaddingPx - resolvedPadding) < 0.5f) {
             return
         }
+        edgeBounce.cancel()
         val followCursor = shouldFollowCursorOnViewportChange(width, height)
         viewportBottomPaddingPx = resolvedPadding
         if (followCursor) ensureCursorVisible()
@@ -597,8 +655,19 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         diagnostics = if (snapshot != null && snapshot.source == document.textString()) {
             snapshot.diagnostics.filter { it.end <= document.length() }
         } else emptyList()
+        val source = document.snapshot()
+        val lines = diagnostics.map { source.lines.lineForOffset(it.start) + 1 }.distinct()
+        diagnosticDrawing = DiagnosticDrawing(source, currentLanguage, diagnostics, lines,
+            editorDiagnosticOverviewMarkers(lines, source.lines.size, width.toFloat(), height.toFloat(), density))
         notifyDiagnostic()
         requestRender()
+    }
+
+    private fun updateDiagnosticOverviewGeometry() {
+        val drawing = diagnosticDrawing ?: return
+        if (!ownsSnapshot(drawing.source)) { diagnosticDrawing = null; return }
+        diagnosticDrawing = drawing.copy(markers = editorDiagnosticOverviewMarkers(drawing.errorLines,
+            drawing.source.lines.size, width.toFloat(), height.toFloat(), density))
     }
 
     fun setDiagnosticListener(listener: ((EditorDiagnostic?) -> Unit)?) {
@@ -642,8 +711,11 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     fun setTextContent(text: String) {
+        clearFolding()
+        edgeBounce.cancel()
         document.setText(text, clearHistory = true)
         diagnostics = emptyList()
+        diagnosticDrawing = null
         diagnosticSnapshot = null
         highlightSnapshot = HighlightSnapshot(document.snapshot(), null)
         bracketHighlight = null
@@ -685,6 +757,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     /** 初次查找与上下项导航都同步真实光标，保持搜索输入框的焦点。 */
     fun revealActiveSearchMatch() {
+        edgeBounce.cancel()
         searchRanges.getOrNull(activeSearchMatch)?.let { match ->
             dismissSelectionMenu()
             document.collapseSelection(match.first)
@@ -731,11 +804,23 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     fun insertSymbol(symbol: String) {
-        if (readOnly) {
-            return
+        if (readOnly) return
+        insertTypedText(symbol)
+    }
+
+    private fun insertTypedText(text: String) {
+        val changed = document.insertTypedText(text, currentLanguage, CommentSyntaxRegistry.forLanguage(currentLanguage))
+        if (changed) onDocumentMutated() else {
+            ensureCursorVisible()
+            notifySelectionChanged()
+            updateCompletion()
+            requestRender()
         }
-        document.insertTextAtCursor(symbol)
-        onDocumentMutated()
+    }
+
+    private fun pasteEditorText(text: String) {
+        if (document.pasteText(text, options.indent, currentLanguage,
+                CommentSyntaxRegistry.forLanguage(currentLanguage), options.autoIndent)) onDocumentMutated()
     }
 
     fun applyCompletion(item: CompletionItem): Boolean {
@@ -779,6 +864,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        edgeBounce.cancel()
         stopRenderThread()
     }
 
@@ -805,6 +891,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        edgeBounce.cancel()
         stopRenderThread()
         dismissSelectionMenu()
         hideCompletions()
@@ -812,8 +899,10 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        edgeBounce.cancel()
         val followCursor = shouldFollowCursorOnViewportChange(oldw, oldh)
         super.onSizeChanged(w, h, oldw, oldh)
+        updateDiagnosticOverviewGeometry()
         clampScrollOffsets()
         if (followCursor) ensureCursorVisible()
         requestRender()
@@ -873,6 +962,11 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         parent?.requestDisallowInterceptTouchEvent(true)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> edgeBounce.onTouchDown()
+            MotionEvent.ACTION_UP -> edgeBounce.release()
+            MotionEvent.ACTION_CANCEL -> edgeBounce.cancel()
+        }
 
         scaleGestureDetector.onTouchEvent(event)
         if (!isScaling) {
@@ -933,6 +1027,10 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                 if (isTap && !longPressSelectionStarted && !doubleTapSelectionStarted) {
                     performClick()
                     dismissSelectionMenu()
+                    if (tryToggleFoldAt(event.x, event.y)) {
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                        return true
+                    }
                     val offset = screenToOffset(event.x, event.y)
                     document.collapseSelection(offset)
                     preferredColumnCells = null
@@ -1198,8 +1296,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (!readOnly) {
             val unicodeChar = event.unicodeChar
             if (unicodeChar != 0 && !Character.isISOControl(unicodeChar)) {
-                document.replaceSelection(unicodeChar.toChar().toString(), recordHistory = true)
-                onDocumentMutated()
+                insertTypedText(unicodeChar.toChar().toString())
                 return true
             }
         }
@@ -1306,10 +1403,15 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (!scroller.isFinished) {
             scroller.forceFinished(true)
         }
-        setScrollOffsets(scrollOffsetX + distanceX, scrollOffsetY + distanceY)
+        val remainingY = edgeBounce.consumeReverseScroll(distanceY)
+        val requestedY = scrollOffsetY + remainingY
+        val clampedY = requestedY.coerceIn(0f, maxScrollY())
+        edgeBounce.pull(requestedY - clampedY)
+        setScrollOffsets(scrollOffsetX + distanceX, clampedY)
     }
 
     private fun startFling(velocityX: Float, velocityY: Float) {
+        if (edgeBounce.displacementPx != 0f) return
         if (hypot(velocityX.toDouble(), velocityY.toDouble()) < minFlingVelocity) {
             return
         }
@@ -1386,8 +1488,11 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (isReleased) {
             return
         }
+        clearFolding()
+        edgeBounce.cancel()
         dismissSelectionMenu()
         diagnostics = emptyList()
+        diagnosticDrawing = null
         diagnosticSnapshot = null
         preferredColumnCells = null
         ensureCursorVisible()
@@ -1406,11 +1511,13 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     private fun notifySelectionChanged() {
+        revealFoldedRange(document.selectionStart, document.selectionEnd)
+        foldControlRegions = (collapsedRegions + listOfNotNull(currentFoldRegion())).distinct()
         updateBracketMatching()
         notifyDiagnostic()
         boundSession?.searchScope = document.searchScope
         updateSelectionMenu()
-        boundSession?.status = EditorStatus(document.canUndo(), document.canRedo(), document.selectionStart, document.selectionEnd, document.lineCount(), document.length(), document.version, hasComposingText(), bracketSnapshot?.match?.partner)
+        boundSession?.status = EditorStatus(document.canUndo(), document.canRedo(), document.selectionStart, document.selectionEnd, document.lineCount(), document.length(), document.version, hasComposingText(), bracketSnapshot?.match?.partner, currentFoldRegion() != null, collapsedRegions.size)
         inputMethodManager?.updateSelection(
             this,
             document.selectionStart,
@@ -1482,6 +1589,140 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         notifySelectionChanged()
         requestRender()
         return true
+    }
+
+    private fun clearFolding() {
+        foldScanJob?.cancel()
+        foldScanJob = null
+        foldScanRequest = null
+        foldRegions = emptyList()
+        collapsedRegions = emptyList()
+        foldControlRegions = emptyList()
+        foldDrawing = null
+        boundSession?.let { it.status = it.status.copy(canToggleFold = false, collapsedFoldCount = 0) }
+    }
+
+    private fun updateFoldRegions(highlight: HighlightSnapshot) {
+        if (isReleased || foldScanRequest === highlight) return
+        foldScanJob?.cancel()
+        foldScanRequest = highlight
+        foldScanJob = assistanceScope.launch {
+            try {
+                delay(80L)
+                val regions = withContext(Dispatchers.Default) {
+                    val computation = currentCoroutineContext()
+                    scanEditorFoldRegions(highlight.text, ignored = { offset ->
+                        val kind = highlight.kindAt(offset)
+                        kind == EditorTokenKind.STRING || kind == EditorTokenKind.COMMENT
+                    }, checkCancelled = { computation.ensureActive() })
+                }
+                if (!ownsSnapshot(highlight.text) || foldScanRequest !== highlight || bracketHighlight !== highlight) return@launch
+                foldRegions = regions
+                collapsedRegions = collapsedRegions.filter { it in regions }
+                notifySelectionChanged()
+                requestRender()
+            } catch (cancel: CancellationException) { throw cancel } catch (failure: Exception) {
+                AppLogger.e("WorkspaceEditor", "计算折叠范围失败", failure)
+                clearFolding()
+                notifySelectionChanged()
+                requestRender()
+            }
+        }
+    }
+
+    private fun revealFoldedRange(start: Int, end: Int = start) {
+        if (collapsedRegions.isEmpty()) return
+        val reveal = editorFoldsToReveal(collapsedRegions, start, end)
+        if (reveal.isNotEmpty()) collapsedRegions = collapsedRegions.filter { it !in reveal }
+    }
+
+    private fun currentFoldRegion(): EditorFoldRegion? {
+        if (document.hasSelection() || hasComposingText()) return null
+        val cursor = document.selectionEnd
+        return foldRegions.filter { cursor >= document.getLineStart(it.startLine) && cursor <= it.closeOffset }
+            .minByOrNull { it.closeOffset - it.openOffset }
+    }
+
+    fun toggleCurrentFold(): Boolean = if (isReleased) false else currentFoldRegion()?.let { toggleFold(it); true } ?: false
+
+    fun expandAllFolds() {
+        if (isReleased || collapsedRegions.isEmpty()) return
+        collapsedRegions = emptyList()
+        edgeBounce.cancel()
+        clampScrollOffsets()
+        notifySelectionChanged()
+        requestRender()
+    }
+
+    private fun toggleFold(region: EditorFoldRegion) {
+        if (hasComposingText()) return
+        hideCompletions()
+        dismissSelectionMenu()
+        edgeBounce.cancel()
+        if (region in collapsedRegions) collapsedRegions = collapsedRegions - region else {
+            // 收起时把隐藏区内的选区明确移到开括号，不保留看不见的编辑光标。
+            if (editorFoldsToReveal(listOf(region), document.selectionStart, document.selectionEnd).isNotEmpty()) {
+                document.collapseSelection(region.openOffset)
+            }
+            collapsedRegions = collapsedRegions + region
+        }
+        scroller.forceFinished(true)
+        clampScrollOffsets()
+        notifySelectionChanged()
+        requestRender()
+    }
+
+    private fun tryToggleFoldAt(x: Float, y: Float): Boolean {
+        if (x < 0f || x >= foldStripWidthPx || hasComposingText()) return false
+        val layout = visualLayout()
+        val controls = foldDrawing?.takeIf { it.layout === layout }?.controlsByRow ?: return false
+        val centers = controls.entries.map { (row, region) ->
+            val center = verticalPaddingPx + (row + .5f) * metrics.lineHeight - scrollOffsetY + edgeBounce.displacementPx
+            center to region
+        }.sortedBy { it.first }
+        // 相邻触区在两中心的中点分界，孤立箭头可扩大到 44dp，避免小行高下触区重叠。
+        val radius = max(metrics.lineHeight / 2f, density * 22f)
+        for ((index, entry) in centers.withIndex()) {
+            val (center, region) = entry
+            val top = max(center - radius, centers.getOrNull(index - 1)?.let { (it.first + center) / 2f } ?: Float.NEGATIVE_INFINITY)
+            val bottom = min(center + radius, centers.getOrNull(index + 1)?.let { (it.first + center) / 2f } ?: Float.POSITIVE_INFINITY)
+            if (y >= top && y < bottom) { toggleFold(region); return true }
+        }
+        return false
+    }
+
+    private fun drawFoldControl(canvas: Canvas, region: EditorFoldRegion?, collapsed: Boolean, top: Float) {
+        if (region == null) return
+        foldPaint.color = theme.lineNumberColor.toArgb()
+        foldPaint.textSize = metrics.lineHeight * .65f
+        foldPaint.typeface = Typeface.DEFAULT
+        foldPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText(if (collapsed) "▸" else "▾", foldStripWidthPx / 2f, top + metrics.baseline, foldPaint)
+    }
+
+    private fun drawFoldPlaceholder(canvas: Canvas, layout: EditorVisualLayout, line: Int, top: Float, textLeft: Float) {
+        val row = layout.rows[line]
+        if (foldDrawing?.takeIf { it.layout === layout }?.placeholdersByRow?.containsKey(line) != true) return
+        foldPaint.color = theme.lineNumberColor.toArgb()
+        foldPaint.textSize = textPaint.textSize
+        foldPaint.textAlign = Paint.Align.LEFT
+        val label = " …"
+        val naturalX = textLeft + layout.columnForOffset(row.end, line) * metrics.charWidth - scrollOffsetX
+        val right = canvas.width - horizontalPaddingPx
+        val x = min(naturalX, right - foldPaint.measureText(label)).coerceAtLeast(textClipLeft())
+        // 行尾已占满视口时给占位符留出可见底色，不绘制伪造的源代码字符。
+        if (x < naturalX) canvas.drawRect(x, top, right, top + metrics.lineHeight, backgroundPaint)
+        canvas.drawText(label, x, top + metrics.baseline, foldPaint)
+    }
+
+    private fun drawDiagnosticOverview(canvas: Canvas, layout: EditorVisualLayout) {
+        val source = layout.text as? EditorTextSnapshot ?: return
+        val drawing = diagnosticDrawing ?: return
+        if (drawing.source.owner !== source.owner || drawing.source.version != source.version ||
+            drawing.language != currentLanguage || drawing.language.lowercase() !in setOf("javascript", "js", "jsx")) return
+        drawing.markers.forEach { marker ->
+            canvas.drawRoundRect(marker.left, marker.top, marker.right, marker.bottom, density, density, overviewPaint)
+        }
     }
 
     private fun updateCompletion(force: Boolean = false) {
@@ -1621,21 +1862,26 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         }
 
         val gutterWidth = gutterWidth()
-        val textRegionLeft = if (showLineNumbers) gutterWidth else horizontalPaddingPx
-        if (showLineNumbers && gutterWidth > 0f) {
+        val textRegionLeft = gutterWidth
+        if (gutterWidth > 0f) {
             canvas.drawRect(0f, 0f, textClipLeft(), canvas.height.toFloat(), gutterPaint)
         }
 
+        val drawing = foldDrawing?.takeIf { it.layout === layout }
+        val bounce = edgeBounce.displacementPx
+        canvas.save()
+        canvas.translate(0f, bounce)
+        val effectiveScrollY = scrollOffsetY - bounce
         val firstVisibleLine =
             max(
                 0,
-                ((scrollOffsetY - verticalPaddingPx) / metrics.lineHeight).toInt()
+                ((effectiveScrollY - verticalPaddingPx) / metrics.lineHeight).toInt()
             )
         val lastVisibleLine =
             min(
                 lineCount - 1,
                 ceil(
-                    ((scrollOffsetY + canvas.height - verticalPaddingPx) / metrics.lineHeight)
+                    ((effectiveScrollY + canvas.height - verticalPaddingPx) / metrics.lineHeight)
                         .toDouble()
                 ).toInt()
             )
@@ -1667,6 +1913,14 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                 drawLineNumber(canvas, layout, line, lineTop, cursorLine, gutterWidth)
             }
         }
+        // 折叠条固定在视口左侧，行号随横向滚动时也不会覆盖箭头。
+        canvas.drawRect(0f, -bounce, foldStripWidthPx, canvas.height - bounce, gutterPaint)
+        for ((row, region) in drawing?.controlsByRow.orEmpty()) {
+            if (row in firstVisibleLine..lastVisibleLine) {
+                val top = verticalPaddingPx + row * metrics.lineHeight - scrollOffsetY
+                drawFoldControl(canvas, region, region in layout.collapsedRegions, top)
+            }
+        }
 
         val drawnText = layout.text as? EditorTextSnapshot
         val highlight = highlightSnapshot.takeIf {
@@ -1686,6 +1940,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             drawSearchForLine(canvas, layout, line, lineTop, textRegionLeft)
             drawBracketMatch(canvas, layout, line, lineTop, textRegionLeft, brackets)
             drawTextForLine(canvas, layout, line, lineTop, textRegionLeft, highlight, rendering)
+            drawFoldPlaceholder(canvas, layout, line, lineTop, textRegionLeft)
             drawWhitespace(canvas, layout, line, lineTop, textRegionLeft)
             drawSelectionForLine(canvas, layout, line, lineTop, textRegionLeft)
             drawDiagnosticUnderline(canvas, layout, line, lineTop, textRegionLeft)
@@ -1694,10 +1949,12 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         }
         canvas.restore()
 
+        canvas.restore()
         if (document.hasSelection()) {
             drawSelectionHandles(canvas, layout)
         }
         drawVerticalScrollIndicator(canvas, lineCount)
+        drawDiagnosticOverview(canvas, layout)
     }
 
     private fun drawBracketMatch(canvas: Canvas, layout: EditorVisualLayout, line: Int, top: Float, textLeft: Float, match: EditorBracketMatch?) {
@@ -1718,7 +1975,10 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     private fun drawDiagnosticUnderline(canvas: Canvas, layout: EditorVisualLayout, line: Int, top: Float, textLeft: Float) {
         val row = layout.rows[line]
-        for (diagnostic in diagnostics) {
+        val source = layout.text as? EditorTextSnapshot ?: return
+        val drawing = diagnosticDrawing ?: return
+        if (drawing.source.owner !== source.owner || drawing.source.version != source.version || drawing.language != currentLanguage) return
+        for (diagnostic in drawing.items) {
             val range = diagnosticRowRange(diagnostic, row, layout.text) ?: continue
             if (diagnostic.start == diagnostic.end && layout.rowForOffset(diagnostic.start) != line) continue
             val left = textLeft + layout.columnForOffset(range.first, line) * metrics.charWidth - scrollOffsetX
@@ -2108,16 +2368,14 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     private fun gutterWidth(): Float {
-        if (!showLineNumbers) {
-            return 0f
-        }
+        if (!showLineNumbers) return foldStripWidthPx
         val digits = document.lineDigits()
         val textSize = lineNumberPaint.textSize
         if (digits != cachedGutterDigits || abs(textSize - cachedGutterTextSize) >= 0.5f) {
             val digitsText = "9".repeat(digits)
             val lineNumberWidth = lineNumberPaint.measureText(digitsText)
             val padding = gutterLeadingPaddingPx() + gutterTrailingPaddingPx()
-            cachedGutterWidth = max(lineNumberWidth + padding, density * 24f)
+            cachedGutterWidth = foldStripWidthPx + max(lineNumberWidth + padding, density * 24f)
             cachedGutterDigits = digits
             cachedGutterTextSize = textSize
         }
@@ -2125,11 +2383,11 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     private fun textClipLeft(): Float = if (showLineNumbers) {
-        if (options.fixedLineNumbers) gutterWidth() else (gutterWidth() - scrollOffsetX).coerceAtLeast(0f)
-    } else horizontalPaddingPx
+        if (options.fixedLineNumbers) gutterWidth() else (gutterWidth() - scrollOffsetX).coerceAtLeast(foldStripWidthPx)
+    } else foldStripWidthPx
 
     private fun textRegionLeft(): Float {
-        return if (showLineNumbers) gutterWidth() else horizontalPaddingPx
+        return gutterWidth()
     }
 
     private fun gutterLeadingPaddingPx(): Float {
@@ -2167,7 +2425,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     private fun screenToOffset(x: Float, y: Float): Int {
         val layout = visualLayout()
-        val row = ((y + scrollOffsetY - verticalPaddingPx) / metrics.lineHeight).toInt().coerceIn(0, layout.rows.lastIndex)
+        val row = ((y - edgeBounce.displacementPx + scrollOffsetY - verticalPaddingPx) / metrics.lineHeight).toInt().coerceIn(0, layout.rows.lastIndex)
         val column = (scrollOffsetX + x - textRegionLeft()).coerceAtLeast(0f) / metrics.charWidth
         return layout.offsetForColumn(row, column)
     }
@@ -2175,7 +2433,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     private fun offsetToPoint(offset: Int, layout: EditorVisualLayout = visualLayout()): Point {
         val row = layout.rowForOffset(offset)
         val x = textRegionLeft() + layout.columnForOffset(offset, row) * metrics.charWidth - scrollOffsetX
-        val y = verticalPaddingPx + row * metrics.lineHeight - scrollOffsetY + metrics.lineHeight
+        val y = verticalPaddingPx + row * metrics.lineHeight - scrollOffsetY + metrics.lineHeight + edgeBounce.displacementPx
         return Point(x.roundToInt(), y.roundToInt())
     }
 
@@ -2195,6 +2453,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     private fun ensureCursorVisible() {
+        edgeBounce.cancel()
+        revealFoldedRange(document.selectionStart, document.selectionEnd)
         val line = visualLayout().rowForOffset(document.selectionEnd)
         val point = offsetToPoint(document.selectionEnd)
         val lineTop = verticalPaddingPx + line * metrics.lineHeight - scrollOffsetY
@@ -2356,8 +2616,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (pasted.isEmpty()) {
             return
         }
-        document.replaceSelection(pasted, recordHistory = true)
-        onDocumentMutated()
+        pasteEditorText(pasted)
     }
 
     private fun showSoftKeyboard() {
@@ -2426,9 +2685,11 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             val normalized = text?.toString()?.replace("\r\n", "\n")?.replace('\r', '\n') ?: ""
             // 软键盘可能直接提交换行，必须与实体回车接受同一候选，且不再额外插入换行。
             if (normalized == "\n") return insertEditorNewline()
-            document.replaceSelection(normalized, recordHistory = true)
+            val wasComposing = document.hasComposingRegion()
+            if (normalized.length > 1 && '\n' in normalized && !wasComposing) {
+                pasteEditorText(normalized)
+            } else insertTypedText(normalized)
             document.finishComposingText()
-            onDocumentMutated()
             return true
         }
 
@@ -2445,6 +2706,11 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             }
             val normalized = text?.toString()?.replace("\r\n", "\n")?.replace('\r', '\n') ?: ""
             if (normalized == "\n") return insertEditorNewline()
+            clearFolding()
+            edgeBounce.cancel()
+            diagnostics = emptyList()
+            diagnosticDrawing = null
+            diagnosticSnapshot = null
             document.setComposingText(normalized)
             preferredColumnCells = null
             ensureCursorVisible()

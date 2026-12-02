@@ -1,6 +1,10 @@
 package com.ai.assistance.operit.ui.features.conversation.workspace.editor
 
 import android.text.SpannableStringBuilder
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.EditorAutoPair
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorClosingCharacter
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorReindentPaste
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorShouldAutoPair
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -265,6 +269,8 @@ internal data class EditorEditCommand(
     val searchScopeRevision: Int = -1,
     val beforeSearchScope: EditorSearchScope? = null,
     val afterSearchScope: EditorSearchScope? = null,
+    val beforeAutoPairs: List<EditorAutoPair> = emptyList(),
+    val afterAutoPairs: List<EditorAutoPair> = emptyList(),
 )
 
 internal class EditorDocument(initialText: String = "") {
@@ -286,6 +292,7 @@ internal class EditorDocument(initialText: String = "") {
     private val redoStack = ArrayDeque<EditorEditCommand>()
     private var compositionBefore: EditorEditCommand? = null
     private var typedBrace: Int? = null
+    private var autoPairs: List<EditorAutoPair> = emptyList()
 
     var selectionStart: Int = 0
         private set
@@ -326,6 +333,7 @@ internal class EditorDocument(initialText: String = "") {
     fun cancelBraceCompletion() { typedBrace = null }
 
     fun clearHistory() {
+        autoPairs = emptyList()
         typedBrace = null
         compositionBefore = null
         undoStack.clear()
@@ -338,6 +346,7 @@ internal class EditorDocument(initialText: String = "") {
 
     fun setText(newText: String, clearHistory: Boolean = true) {
         typedBrace = null
+        autoPairs = emptyList()
         if (newText.contentEquals(buffer)) {
             if (clearHistory) {
                 clearHistory()
@@ -369,6 +378,82 @@ internal class EditorDocument(initialText: String = "") {
             afterSelectionEnd = newText.length,
             recordHistory = true
         )
+    }
+
+    /** 单字符输入与批量替换分离，闭合符只越过仍带自动来源的字符。 */
+    fun insertTypedText(text: String, language: String? = null, commentSyntax: CommentSyntax? = null): Boolean {
+        if (hasComposingRegion() || text.length != 1) {
+            replaceSelection(text, recordHistory = true)
+            return true
+        }
+        val syntax = commentSyntax ?: language?.let(CommentSyntaxRegistry::forLanguage)
+        val char = text.single()
+        val range = normalizedSelection()
+        val cursor = range.first
+        if (!hasSelection()) {
+            val generated = autoPairs.firstOrNull {
+                it.closing == cursor && it.close == char && buffer.getOrNull(cursor) == char &&
+                    buffer.getOrNull(it.opening) == it.open
+            }
+            if (generated != null) {
+                // 转义后的引号是字符串正文，不能消费自动闭合引号。
+                var backslashes = 0
+                var probe = cursor - 1
+                while (probe >= 0 && buffer[probe] == '\\') { backslashes++; probe-- }
+                if (char !in "\"'" || backslashes % 2 == 0) {
+                    autoPairs = autoPairs - generated
+                    collapseSelection(cursor + 1)
+                    return false
+                }
+            }
+        }
+        val closing = editorClosingCharacter(char)
+        if (closing != null && hasSelection()) {
+            val selected = buffer.substring(range.first, range.last)
+            val reversed = selectionStart > selectionEnd
+            val start = range.first + 1
+            val end = start + selected.length
+            replaceRangeInternal(range.first, range.last, char + selected + closing,
+                if (reversed) end else start, if (reversed) start else end, true,
+                listOf(EditorAutoPair(range.first, end, char, closing)))
+            return true
+        }
+        if (closing != null && editorShouldAutoPair(buffer, cursor, char, syntax)) {
+            replaceRangeInternal(cursor, cursor, "$char$closing", cursor + 1, cursor + 1, true,
+                listOf(EditorAutoPair(cursor, cursor + 1, char, closing)))
+            return true
+        }
+        replaceSelection(text, recordHistory = true)
+        return true
+    }
+
+    /** 显式粘贴一次写入文档及撤销栈，不给剪贴板字符登记自动来源。 */
+    fun pasteText(text: String, indentUnit: String = "    ", language: String? = null,
+        commentSyntax: CommentSyntax? = null, smartIndent: Boolean = true): Boolean {
+        if (text.isEmpty()) return false
+        finishComposingText()
+        val normalized = text.replace("\r\n", "\n").replace('\r', '\n')
+        val range = normalizedSelection()
+        val pasted = if (smartIndent) editorReindentPaste(normalized, buffer, range.first,
+            if (indentUnit == "\t") tabWidth else indentUnit.length.coerceAtLeast(1), language,
+            commentSyntax ?: language?.let(CommentSyntaxRegistry::forLanguage)) else normalized
+        replaceRangeInternal(range.first, range.last, pasted, range.first + pasted.length,
+            range.first + pasted.length, true)
+        return true
+    }
+
+    private fun deleteEmptyPairBackward(): Boolean {
+        if (hasSelection() || selectionEnd <= 0 || selectionEnd >= buffer.length) return false
+        val cursor = selectionEnd
+        val opening = buffer[cursor - 1]
+        val closing = buffer[cursor]
+        val bracket = opening in "([{"
+        val generatedQuote = opening in "\"'" && autoPairs.any {
+            it.opening == cursor - 1 && it.closing == cursor && it.open == opening && it.close == closing
+        }
+        if (editorClosingCharacter(opening) != closing || (!bracket && !generatedQuote)) return false
+        replaceRangeInternal(cursor - 1, cursor + 1, "", cursor - 1, cursor - 1, true)
+        return true
     }
 
     fun insertTextAtCursor(text: String) {
@@ -421,7 +506,7 @@ internal class EditorDocument(initialText: String = "") {
             val caret = start + text.length
             replaceRangeInternal(start, end, text, caret, caret, false)
             if (composing.beforeText != text) {
-                undoStack.addLast(composing.copy(afterText = text, afterSelectionStart = caret, afterSelectionEnd = caret, afterSearchScope = trackedSearchScope))
+                undoStack.addLast(composing.copy(afterText = text, afterSelectionStart = caret, afterSelectionEnd = caret, afterSearchScope = trackedSearchScope, afterAutoPairs = autoPairs))
                 redoStack.clear()
             }
             compositionBefore = null
@@ -444,7 +529,7 @@ internal class EditorDocument(initialText: String = "") {
         val range = activeReplaceRange()
         if (compositionBefore == null) compositionBefore = EditorEditCommand(range.first, buffer.substring(range.first, range.last), "",
             selectionStart, selectionEnd, selectionStart, selectionEnd,
-            searchScopeRevision, trackedSearchScope, trackedSearchScope)
+            searchScopeRevision, trackedSearchScope, trackedSearchScope, autoPairs, autoPairs)
         val end = range.first + text.length
         replaceRangeInternal(
             start = range.first,
@@ -463,7 +548,7 @@ internal class EditorDocument(initialText: String = "") {
         if (before != null && hasComposingRegion()) {
             val content = buffer.substring(composingStart, composingEnd)
             if (content != before.beforeText) {
-                undoStack.addLast(before.copy(afterText = content, afterSelectionStart = selectionStart, afterSelectionEnd = selectionEnd, afterSearchScope = trackedSearchScope))
+                undoStack.addLast(before.copy(afterText = content, afterSelectionStart = selectionStart, afterSelectionEnd = selectionEnd, afterSearchScope = trackedSearchScope, afterAutoPairs = autoPairs))
                 redoStack.clear()
             }
         }
@@ -472,7 +557,9 @@ internal class EditorDocument(initialText: String = "") {
     }
 
     fun deleteSurroundingText(beforeLength: Int, afterLength: Int) {
+        val wasComposing = hasComposingRegion()
         finishComposingText()
+        if (!wasComposing && beforeLength == 1 && afterLength == 0 && deleteEmptyPairBackward()) return
         if (hasSelection()) {
             replaceSelection("")
             return
@@ -500,7 +587,9 @@ internal class EditorDocument(initialText: String = "") {
     }
 
     fun deleteBackward() {
+        val wasComposing = hasComposingRegion()
         finishComposingText()
+        if (!wasComposing && deleteEmptyPairBackward()) return
         if (hasSelection()) {
             replaceSelection("")
             return
@@ -536,7 +625,9 @@ internal class EditorDocument(initialText: String = "") {
     }
 
     fun deleteSurroundingCodePoints(beforeLength: Int, afterLength: Int) {
+        val wasComposing = hasComposingRegion()
         finishComposingText()
+        if (!wasComposing && beforeLength == 1 && afterLength == 0 && deleteEmptyPairBackward()) return
         if (hasSelection()) {
             replaceSelection("")
             return
@@ -946,7 +1037,8 @@ internal class EditorDocument(initialText: String = "") {
         replacement: String,
         afterSelectionStart: Int,
         afterSelectionEnd: Int,
-        recordHistory: Boolean
+        recordHistory: Boolean,
+        generatedPairs: List<EditorAutoPair> = emptyList(),
     ) {
         typedBrace = null
         val safeStart = start.coerceIn(0, buffer.length)
@@ -960,6 +1052,7 @@ internal class EditorDocument(initialText: String = "") {
             return
         }
 
+        val nextAutoPairs = autoPairs.mapNotNull { it.afterEdit(safeStart, safeEnd, replacement.length) } + generatedPairs
         val nextSearchScope = trackedSearchScope?.afterEdit(safeStart, safeEnd, replacement.length)
         val command = if (recordHistory) {
             EditorEditCommand(
@@ -973,12 +1066,15 @@ internal class EditorDocument(initialText: String = "") {
                 searchScopeRevision = searchScopeRevision,
                 beforeSearchScope = trackedSearchScope,
                 afterSearchScope = nextSearchScope,
+                beforeAutoPairs = autoPairs,
+                afterAutoPairs = nextAutoPairs,
             )
         } else {
             null
         }
 
         trackedSearchScope = nextSearchScope
+        autoPairs = nextAutoPairs
         buffer.replace(safeStart, safeEnd, replacement)
         selectionStart = afterSelectionStart.coerceIn(0, buffer.length)
         selectionEnd = afterSelectionEnd.coerceIn(0, buffer.length)
@@ -1008,6 +1104,7 @@ internal class EditorDocument(initialText: String = "") {
         trackedSearchScope = if (command.searchScopeRevision == searchScopeRevision) {
             if (reverse) command.beforeSearchScope else command.afterSearchScope
         } else trackedSearchScope?.afterEdit(replaceStart, currentEnd, replacement.length)
+        autoPairs = if (reverse) command.beforeAutoPairs else command.afterAutoPairs
         buffer.replace(replaceStart, currentEnd, replacement)
 
         if (reverse) {

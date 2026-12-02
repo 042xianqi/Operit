@@ -38,18 +38,43 @@ class WorkspaceEditorBraceCompletionTest {
     private fun key(editor: NativeCodeEditor, code: Int, modifiers: Int = 0): Boolean =
         editor.getChildAt(0).onKeyDown(code, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, modifiers))
 
+    @Test fun imeAndHardwareAsciiOpeningBracketsImmediatelyPairWithCenteredCaret() {
+        for ((opening, closing) in listOf("(" to ")", "[" to "]", "{" to "}")) {
+            withEditor("") { editor, session, connection ->
+                assertTrue(connection.commitText(opening, 1))
+                assertEquals(opening + closing, editor.getText())
+                assertEquals(1, session.status.selectionStart)
+                assertEquals(1, session.status.selectionEnd)
+                assertTrue(connection.commitText(closing, 1))
+                assertEquals(opening + closing, editor.getText())
+                assertEquals(2, session.status.selectionEnd)
+            }
+        }
+        for ((pair, code, modifiers) in listOf(
+            Triple("()", KeyEvent.KEYCODE_9, KeyEvent.META_SHIFT_ON),
+            Triple("[]", KeyEvent.KEYCODE_LEFT_BRACKET, 0),
+            Triple("{}", KeyEvent.KEYCODE_LEFT_BRACKET, KeyEvent.META_SHIFT_ON),
+        )) {
+            withEditor("") { editor, session, _ ->
+                assertTrue(key(editor, code, modifiers))
+                assertEquals(pair, editor.getText())
+                assertEquals(1, session.status.selectionStart)
+                assertEquals(1, session.status.selectionEnd)
+            }
+        }
+    }
     @Test fun hardwareOpeningBraceAndBothEnterKeysCreateOneUndoableBlock() {
         val prefix = "if (ready) "
         for (enter in listOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)) {
             withEditor(prefix) { editor, session, _ ->
                 assertTrue(key(editor, KeyEvent.KEYCODE_LEFT_BRACKET, KeyEvent.META_SHIFT_ON))
-                assertEquals(prefix + "{", editor.getText())
+                assertEquals(prefix + "{}", editor.getText())
                 assertTrue(key(editor, enter))
                 assertEquals(prefix + "{\n    \n}", editor.getText())
                 assertEquals(prefix.length + 6, session.status.selectionEnd)
                 assertEquals(session.status.selectionStart, session.status.selectionEnd)
                 editor.undo()
-                assertEquals(prefix + "{", editor.getText())
+                assertEquals(prefix + "{}", editor.getText())
                 editor.redo()
                 assertEquals(prefix + "{\n    \n}", editor.getText())
                 assertEquals(prefix.length + 6, session.status.selectionEnd)
@@ -85,12 +110,12 @@ class WorkspaceEditorBraceCompletionTest {
                 assertEquals("function outer() {\n    if (ready) {\n    $unit\n    }\n}", editor.getText())
                 assertEquals(cursor + 2 + 4 + unit.length, session.status.selectionEnd)
                 editor.undo()
-                assertEquals(original.replace("if (ready) ", "if (ready) {"), editor.getText())
+                assertEquals(original.replace("if (ready) ", "if (ready) {}"), editor.getText())
             }
         }
     }
 
-    @Test fun imeSuppliedPairsAndExistingFollowingClosersAreNotDuplicated() {
+    @Test fun imeSuppliedPairsAreNotDuplicatedAndExistingOuterClosersArePreserved() {
         withEditor("if (ready) ") { editor, _, connection ->
             connection.commitText("{}", 1)
             val cursor = editor.getText().length - 1
@@ -103,7 +128,7 @@ class WorkspaceEditorBraceCompletionTest {
             editor.revealRange(cursor, cursor)
             connection.commitText("{", 1)
             connection.commitText("\n", 1)
-            assertEquals("if (ready) {\n    \n}", editor.getText())
+            assertEquals("if (ready) {\n    \n}\n}", editor.getText())
         }
     }
 
@@ -117,7 +142,7 @@ class WorkspaceEditorBraceCompletionTest {
         }
     }
 
-    @Test fun bulkPasteSelectionReplacementAndHistoryRestorationDoNotArmCompletion() {
+    @Test fun bulkInputDoesNotPairWhileSelectionWrappingAndHistoryKeepGeneratedPairs() {
         withEditor("") { editor, _, connection ->
             connection.commitText("if (ready) {", 1)
             connection.commitText("\n", 1)
@@ -127,46 +152,46 @@ class WorkspaceEditorBraceCompletionTest {
             editor.revealRange(0, 8)
             connection.commitText("{", 1)
             connection.commitText("\n", 1)
-            assertEquals("{\n    ", editor.getText())
+            assertEquals("{\n    \n}", editor.getText())
         }
         withEditor("") { editor, _, connection ->
             connection.commitText("{", 1)
             editor.undo()
             editor.redo()
             connection.commitText("\n", 1)
-            assertEquals("{\n    ", editor.getText())
+            assertEquals("{\n    \n}", editor.getText())
         }
     }
 
-    @Test fun movingTheCaretDisarmsCompletionButRepeatingTheImeCaretDoesNot() {
+    @Test fun movingAndRepeatingTheCaretKeepExistingGeneratedPairs() {
         withEditor("if (ready) ") { editor, _, connection ->
             connection.commitText("{", 1)
-            val end = editor.getText().length
+            val end = editor.getText().length - 1
             connection.setSelection(0, 0)
             connection.setSelection(end, end)
             connection.commitText("\n", 1)
-            assertEquals("if (ready) {\n    ", editor.getText())
+            assertEquals("if (ready) {\n    \n}", editor.getText())
         }
         withEditor("if (ready) ") { editor, _, connection ->
             editor.insertSymbol("{")
-            val end = editor.getText().length
+            val end = editor.getText().length - 1
             connection.setSelection(end, end)
             connection.commitText("\n", 1)
             assertEquals("if (ready) {\n    \n}", editor.getText())
         }
     }
 
-    @Test fun disabledIndentReadOnlyAndComposingInputDoNotInsertAClosingBrace() {
+    @Test fun indentSettingsReadOnlyAndCompositionRespectSeparatePairingBoundaries() {
         withEditor("if (ready) ", EditorSettings(autoIndent = false)) { editor, _, connection ->
             connection.commitText("{", 1)
             connection.commitText("\n", 1)
-            assertEquals("if (ready) {\n", editor.getText())
+            assertEquals("if (ready) {\n}", editor.getText())
         }
         withEditor("if (ready) ") { editor, _, connection ->
             connection.commitText("{", 1)
             editor.setReadOnly(true)
             connection.commitText("\n", 1)
-            assertEquals("if (ready) {", editor.getText())
+            assertEquals("if (ready) {}", editor.getText())
         }
         withEditor("if (ready) ") { editor, _, connection ->
             connection.setComposingText("{", 1)
@@ -177,14 +202,26 @@ class WorkspaceEditorBraceCompletionTest {
             assertEquals("if (ready) {\n    ", editor.getText())
         }
     }
-    @Test fun switchingFilesClearsTheRememberedInputFromBothSessions() {
+    @Test fun switchingFilesKeepsGeneratedPairsWithTheirOwningDocument() {
         withEditor("if (ready) ") { editor, session, connection ->
             connection.commitText("{", 1)
             editor.bindSession(EditorSession("other"))
             editor.bindSession(session)
             connection.commitText("\n", 1)
-            assertEquals("if (ready) {\n    ", editor.getText())
+            assertEquals("if (ready) {\n    \n}", editor.getText())
         }
+    }
+
+    @Test fun explicitLegacyBraceInputStillCompletesOnNewlineButExistingTextDoesNotArmIt() {
+        val document = EditorDocument("if (ready) ")
+        document.insertTextAtCursor("{")
+        document.insertNewlineWithIndent(braceSyntax = CommentSyntaxRegistry.forLanguage("javascript"))
+        assertEquals("if (ready) {\n    \n}", document.textString())
+        document.undo()
+        assertEquals("if (ready) {", document.textString())
+        val existing = EditorDocument("if (ready) {")
+        existing.insertNewlineWithIndent(braceSyntax = CommentSyntaxRegistry.forLanguage("javascript"))
+        assertEquals("if (ready) {\n    ", existing.textString())
     }
 
 }

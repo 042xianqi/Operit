@@ -109,6 +109,10 @@ internal fun EditorToolbar(session: EditorSession, editor: NativeCodeEditor?, se
                     }
                     EditorMenuItem(R.string.workspace_editor_matching_bracket, Icons.Default.Code,
                         enabled = ready && session.status.matchingBracket != null) { menu = null; editor?.jumpToMatchingBracket() }
+                    EditorMenuItem(R.string.workspace_editor_toggle_fold, Icons.Default.Code,
+                        enabled = ready && session.status.canToggleFold) { menu = null; editor?.toggleCurrentFold() }
+                    EditorMenuItem(R.string.workspace_editor_expand_all_folds, Icons.Default.Code,
+                        enabled = ready && session.status.collapsedFoldCount > 0) { menu = null; editor?.expandAllFolds() }
                     val actions = listOf(
                         EditorAction.COPY_LINE to R.string.workspace_editor_copy_line,
                         EditorAction.CUT_LINE to R.string.workspace_editor_cut_line,
