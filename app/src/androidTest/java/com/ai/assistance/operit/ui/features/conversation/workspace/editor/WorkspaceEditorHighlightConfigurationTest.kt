@@ -33,11 +33,16 @@ class WorkspaceEditorHighlightConfigurationTest {
         try {
             val initial = checkNotNull(results.poll(30, TimeUnit.SECONDS))
             assertEquals(0xFF123456.toInt(), initial.styleAt(0).light)
+            // 文件观察器收到等价写入时，检查结果仍引用原有分词规则。
+            write("#123456")
+            val equivalent = checkNotNull(results.poll(30, TimeUnit.SECONDS))
+            assertSame(initial.rules, equivalent.rules)
             file.writeText("""{"version":2}""", Charsets.UTF_8)
             assertNotNull(failures.poll(30, TimeUnit.SECONDS))
             assertNull(results.poll(200, TimeUnit.MILLISECONDS))
             write("#654321")
             val updated = checkNotNull(results.poll(30, TimeUnit.SECONDS))
+            assertNotSame(initial.rules, updated.rules)
             assertEquals(3, updated.version)
             assertEquals(0xFF654321.toInt(), updated.styleAt(0).light)
             assertEquals(0xFF123456.toInt(), initial.styleAt(0).light)

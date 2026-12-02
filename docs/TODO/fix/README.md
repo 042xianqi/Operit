@@ -11,6 +11,11 @@
 [返回 TODO 总览](../README.md)
 
 ## 计划索引
+
+- [外部存储文本打开路径](workspace-external-text-open/index.md)
+- [编辑器滚动指示条显示和长度](workspace-editor-scrollbar/index.md)
+- [主题源码可读性与制作资料更新](theme-source-authoring-refresh/index.md)
+- [返回流式对话时工具块反复展开](chat-tool-collapse-on-return/index.md)
 - [冷启动首批会话消息](chat-startup-first-message/index.md)
 
 - [文本编辑器首帧和滚动绘制](workspace-editor-first-paint/index.md)
@@ -187,3 +192,6 @@
 - [工具执行中的实时耗时](live-tool-execution-timing/index.md)
 
 - [工具调用 XML 转义收口与代理参数规范化](tool-call-xml-and-proxy-params/index.md) · `fix/tool-call-xml-and-proxy-params`
+
+- [包创作技能安装修复](plugin-creator-skill-setup/index.md)
+- [请求逐次结果与错误明细](token-request-attempt-outcomes/index.md)：重试失败单列、已有本地错误分类、持久化迁移与请求详情。

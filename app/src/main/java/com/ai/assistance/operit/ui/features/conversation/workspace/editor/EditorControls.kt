@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,14 +36,45 @@ import com.ai.assistance.operit.ui.theme.script.ThemeScriptTextButton as TextBut
 import com.ai.assistance.operit.ui.theme.script.text.ThemeOutlinedTextField as OutlinedTextField
 import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 
+internal data class EditorContextAction(val label: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val enabled: Boolean = true, val click: () -> Unit)
+
 @Composable
 internal fun EditorToolbar(session: EditorSession, editor: NativeCodeEditor?, settings: EditorSettings,
     change: ((EditorSettings) -> EditorSettings) -> Unit, canSave: Boolean, saving: Boolean, onSave: () -> Unit,
-    onFind: () -> Unit, onSaveAs: () -> Unit, onReload: () -> Unit, onClose: () -> Unit, onSettings: () -> Unit, path: String, environment: String) {
+    onFind: () -> Unit, onSaveAs: () -> Unit, onReload: () -> Unit, onClose: () -> Unit, onSettings: () -> Unit, path: String, environment: String,
+    saveLabel: Int = R.string.save, fileActions: Boolean = true,
+    editActions: List<EditorContextAction> = emptyList(),
+    projectOptions: (@Composable (() -> Unit) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val backend = checkNotNull(session.sourceBackend) { "Editor source backend missing" }
-    val blame = remember(session, path, environment, backend) { WorkspaceGitBlameRepository(context, path, environment, backend) }
+    val backend = session.sourceBackend
+    val blame = remember(session, path, environment, backend) {
+        backend?.let { WorkspaceGitBlameRepository(context, path, environment, it) }
+    }
+    val scope = rememberCoroutineScope()
+    var formatting by remember(session) { mutableStateOf(false) }
+    var formatError by remember(session) { mutableStateOf<String?>(null) }
+    fun formatJson() {
+        val view = editor ?: return
+        if (view.hasComposingText() || session.readOnly) return
+        val snapshot = session.document.snapshot()
+        formatting = true
+        scope.launch {
+            try {
+                val formatted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    formatEditorJson(snapshot.toString(), settings.indent)
+                }
+                if (view.ownsSnapshot(snapshot) && !session.readOnly && !view.hasComposingText()) {
+                    view.replaceAllText(formatted)
+                }
+            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (failure: Exception) {
+                com.ai.assistance.operit.util.logging.AppLogger.e("WorkspaceEditor", "JSON 格式化失败", failure)
+                formatError = failure.localizedMessage ?: failure.javaClass.simpleName
+            } finally { formatting = false }
+        }
+    }
     var blameRequest by remember(session, path, environment) { mutableStateOf<GitBlameRequest?>(null) }
     var menu by remember { mutableStateOf<String?>(null) }
     var lineOpen by remember { mutableStateOf(false) }
@@ -55,36 +87,59 @@ internal fun EditorToolbar(session: EditorSession, editor: NativeCodeEditor?, se
     Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
         EditorToolButton(Icons.AutoMirrored.Filled.Undo, R.string.workspace_editor_undo, writable && session.status.canUndo) { editor?.undo() }
         EditorToolButton(Icons.AutoMirrored.Filled.Redo, R.string.workspace_editor_redo, writable && session.status.canRedo) { editor?.redo() }
-        EditorToolButton(Icons.Default.Save, R.string.save, canSave && !saving && !session.readOnly) { editor?.dismissSelectionMenu(); onSave() }
+        EditorToolButton(Icons.Default.Save, saveLabel, canSave && !saving && !session.readOnly) { editor?.dismissSelectionMenu(); onSave() }
         Box {
             EditorToolButton(Icons.Default.Edit, R.string.workspace_editor_edit, ready) { menu = "edit" }
-            WorkbenchDropdownMenu(menu == "edit", { menu = null }, modifier = Modifier.widthIn(min = 190.dp, max = 260.dp)) {
-                val actions = listOf(
-                    EditorAction.COPY_LINE to R.string.workspace_editor_copy_line,
-                    EditorAction.CUT_LINE to R.string.workspace_editor_cut_line,
-                    EditorAction.DELETE_LINE to R.string.workspace_editor_delete_line,
-                    EditorAction.CLEAR_LINE to R.string.workspace_editor_clear_line,
-                    EditorAction.DUPLICATE_LINE to R.string.workspace_editor_duplicate_line,
-                    EditorAction.UPPERCASE to R.string.workspace_editor_uppercase,
-                    EditorAction.LOWERCASE to R.string.workspace_editor_lowercase,
-                    EditorAction.INDENT to R.string.workspace_editor_indent,
-                    EditorAction.UNINDENT to R.string.workspace_editor_unindent,
-                )
-                actions.forEach { (action, label) ->
-                    val changes = action != EditorAction.COPY_LINE
-                    val needsSelection = action in setOf(EditorAction.UPPERCASE, EditorAction.LOWERCASE)
-                    DropdownMenuItem(text = { Text(stringResource(label)) },
-                        leadingIcon = { Icon(when (action) {
-                            EditorAction.COPY_LINE -> Icons.Default.ContentCopy
-                            EditorAction.CUT_LINE -> Icons.Default.ContentCut
-                            EditorAction.DELETE_LINE, EditorAction.CLEAR_LINE -> Icons.Default.Delete
-                            EditorAction.DUPLICATE_LINE -> Icons.Default.Add
-                            EditorAction.INDENT -> Icons.AutoMirrored.Filled.FormatIndentIncrease
-                            EditorAction.UNINDENT -> Icons.AutoMirrored.Filled.FormatIndentDecrease
-                            else -> Icons.Default.TextFields
-                        }, null, Modifier.size(18.dp)) },
-                        enabled = ready && (!changes || writable) && (!needsSelection || session.status.hasSelection),
-                        onClick = { menu = null; editor?.performEditorAction(action) })
+            WorkbenchDropdownMenu(menu == "edit" || menu == "project", { menu = null }, modifier = Modifier.widthIn(min = 190.dp, max = 280.dp)) {
+                if (menu == "project") {
+                    EditorMenuItem(R.string.studio_project_options, Icons.AutoMirrored.Filled.ArrowBack) { menu = "edit" }
+                    projectOptions?.invoke { menu = null }
+                } else {
+                    if (path.endsWith(".json", ignoreCase = true)) {
+                        EditorMenuItem(R.string.workspace_editor_format_json, Icons.Default.Code,
+                            enabled = writable && !formatting && !session.status.composing) { menu = null; formatJson() }
+                        HorizontalDivider()
+                    }
+                    editActions.forEach { action ->
+                        EditorMenuItem(action.label, action.icon, action.enabled) { menu = null; action.click() }
+                    }
+                    if (projectOptions != null) {
+                        EditorMenuItem(R.string.studio_project_options, Icons.Default.FolderOpen) { menu = "project" }
+                        HorizontalDivider()
+                    }
+                    EditorMenuItem(R.string.workspace_editor_matching_bracket, Icons.Default.Code,
+                        enabled = ready && session.status.matchingBracket != null) { menu = null; editor?.jumpToMatchingBracket() }
+                    EditorMenuItem(R.string.workspace_editor_toggle_fold, Icons.Default.Code,
+                        enabled = ready && session.status.canToggleFold) { menu = null; editor?.toggleCurrentFold() }
+                    EditorMenuItem(R.string.workspace_editor_expand_all_folds, Icons.Default.Code,
+                        enabled = ready && session.status.collapsedFoldCount > 0) { menu = null; editor?.expandAllFolds() }
+                    val actions = listOf(
+                        EditorAction.COPY_LINE to R.string.workspace_editor_copy_line,
+                        EditorAction.CUT_LINE to R.string.workspace_editor_cut_line,
+                        EditorAction.DELETE_LINE to R.string.workspace_editor_delete_line,
+                        EditorAction.CLEAR_LINE to R.string.workspace_editor_clear_line,
+                        EditorAction.DUPLICATE_LINE to R.string.workspace_editor_duplicate_line,
+                        EditorAction.UPPERCASE to R.string.workspace_editor_uppercase,
+                        EditorAction.LOWERCASE to R.string.workspace_editor_lowercase,
+                        EditorAction.INDENT to R.string.workspace_editor_indent,
+                        EditorAction.UNINDENT to R.string.workspace_editor_unindent,
+                    )
+                    actions.forEach { (action, label) ->
+                        val changes = action != EditorAction.COPY_LINE
+                        val needsSelection = action in setOf(EditorAction.UPPERCASE, EditorAction.LOWERCASE)
+                        DropdownMenuItem(text = { Text(stringResource(label)) },
+                            leadingIcon = { Icon(when (action) {
+                                EditorAction.COPY_LINE -> Icons.Default.ContentCopy
+                                EditorAction.CUT_LINE -> Icons.Default.ContentCut
+                                EditorAction.DELETE_LINE, EditorAction.CLEAR_LINE -> Icons.Default.Delete
+                                EditorAction.DUPLICATE_LINE -> Icons.Default.Add
+                                EditorAction.INDENT -> Icons.AutoMirrored.Filled.FormatIndentIncrease
+                                EditorAction.UNINDENT -> Icons.AutoMirrored.Filled.FormatIndentDecrease
+                                else -> Icons.Default.TextFields
+                            }, null, Modifier.size(18.dp)) },
+                            enabled = ready && (!changes || writable) && (!needsSelection || session.status.hasSelection),
+                            onClick = { menu = null; editor?.performEditorAction(action) })
+                    }
                 }
             }
         }
@@ -98,10 +153,10 @@ internal fun EditorToolbar(session: EditorSession, editor: NativeCodeEditor?, se
                     EditorMenuItem(R.string.workspace_editor_statistics, Icons.Default.Info) { menu = null; statistics = true }
                     EditorMenuItem(R.string.close, Icons.Default.Close) { menu = null; onClose() }
                 } else {
-                    EditorMenuItem(R.string.workspace_editor_file, Icons.Default.FolderOpen) { menu = "file" }
+                    if (fileActions) EditorMenuItem(R.string.workspace_editor_file, Icons.Default.FolderOpen) { menu = "file" }
                     EditorMenuItem(R.string.workspace_editor_find, Icons.Default.Search) { menu = null; onFind() }
                     EditorMenuItem(R.string.workspace_editor_go_line, Icons.Default.FormatListNumbered) { menu = null; lineOpen = true }
-                    EditorMenuItem(R.string.workspace_blame_title, Icons.Default.History) {
+                    if (blame != null) EditorMenuItem(R.string.workspace_blame_title, Icons.Default.History) {
                         menu = null
                         editor?.dismissSelectionMenu()
                         keyboard?.hide()
@@ -116,8 +171,14 @@ internal fun EditorToolbar(session: EditorSession, editor: NativeCodeEditor?, se
             }
         }
     }
-    blameRequest?.let { request ->
+    if (blame != null) blameRequest?.let { request ->
         WorkspaceGitBlameDialog(path, request, { blame.load(it.snapshot, it.line) }, blame::change) { blameRequest = null }
+    }
+    formatError?.let { message ->
+        AlertDialog(onDismissRequest = { formatError = null },
+            title = { Text(stringResource(R.string.workspace_editor_format_json)) },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { formatError = null }) { Text(stringResource(R.string.close)) } })
     }
     if (lineOpen) {
         var line by remember { mutableStateOf("") }

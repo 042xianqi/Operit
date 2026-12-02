@@ -33,8 +33,8 @@ internal data class EditorLanguageHighlight(
     val fileNames: List<String> = emptyList(),
 )
 
-/** 每次重载生成独立配置与注册表，使旧快照始终保留原有规则语义。 */
-internal class EditorHighlightConfiguration(
+/** 只有规则输入参与配置比较，派生的语法和样式缓存属于各个实例。 */
+internal data class EditorHighlightConfiguration(
     val global: EditorLanguageHighlight = EditorLanguageHighlight("_global"),
     val languages: Map<String, EditorLanguageHighlight> = emptyMap(),
 ) {

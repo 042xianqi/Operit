@@ -61,4 +61,6 @@
     <string name="workspace_editor_section_tools">语法与工具</string>
     <string name="workspace_editor_section_files">文件检测</string>
     <string name="workspace_editor_highlight_failed">无法为 %1$s 完成语法高亮：%2$s</string>
+    <string name="workspace_editor_toggle_fold">折叠/展开当前块</string>
+    <string name="workspace_editor_expand_all_folds">展开全部折叠</string>
 </resources>

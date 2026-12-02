@@ -22,6 +22,9 @@ internal object QuickJsNativeBridge {
     external fun nativeEvaluate(handle: Long, script: String, fileName: String): String
 
     @JvmStatic
+    external fun nativeCompile(handle: Long, script: String, fileName: String): String
+
+    @JvmStatic
     external fun nativeCallFunction(
         handle: Long,
         functionName: String,
@@ -86,6 +89,10 @@ class QuickJsNativeRuntime private constructor(
         val resultJson = QuickJsNativeBridge.nativeEvaluate(requireHandle(), script, fileName)
         return parseEvalResult(resultJson)
     }
+
+    /** 仅编译当前源码，返回真实引擎诊断；不执行任何 JavaScript。 */
+    fun compile(script: String, fileName: String = "<compile>"): EvalResult =
+        parseEvalResult(QuickJsNativeBridge.nativeCompile(requireHandle(), script, fileName))
 
     fun callFunction(
         functionName: String,

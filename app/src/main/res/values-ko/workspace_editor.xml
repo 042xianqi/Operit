@@ -61,4 +61,6 @@
     <string name="workspace_editor_section_tools">구문 및 도구</string>
     <string name="workspace_editor_section_files">파일 변경 감지</string>
     <string name="workspace_editor_highlight_failed">%1$s 구문 강조에 실패했습니다: %2$s</string>
+    <string name="workspace_editor_toggle_fold">현재 블록 접기/펼치기</string>
+    <string name="workspace_editor_expand_all_folds">접힌 블록 모두 펼치기</string>
 </resources>

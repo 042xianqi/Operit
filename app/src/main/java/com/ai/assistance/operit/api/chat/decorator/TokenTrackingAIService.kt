@@ -27,6 +27,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import com.ai.assistance.operit.api.chat.AIService
+import com.ai.assistance.operit.api.chat.error.TokenRequestFailure
+import com.ai.assistance.operit.api.chat.request.RequestAttemptObserver
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** 请求日志与成功用量分离；只有提供商确认的成功用量进入原账本。 */
 class TokenTrackingAIService(
@@ -97,8 +100,15 @@ class TokenTrackingAIService(
                 Unit
             }
         }
+        val observer = if (recordTokenUsage) RequestAttemptObserver(
+            onStarted = request::onAttemptStarted,
+            onFailed = { attempt, error ->
+                request.failAttempt(attempt, error)?.let { persistCompletion(recordingSink, request, it) }
+            },
+        ) else null
         try {
-            val inner = delegate.sendMessage(
+            val inner = withContext(observer ?: EmptyCoroutineContext) {
+                delegate.sendMessage(
                     context = context,
                     chatHistory = chatHistory,
                     modelParameters = modelParameters,
@@ -124,13 +134,14 @@ class TokenTrackingAIService(
                         }
                     } else onUsageFinalized,
                 )
-            return wrapStream(inner, request, onStarted, onFinished)
+            }
+            return wrapStream(inner, request, observer, onStarted, onFinished)
         } catch (error: CancellationException) {
             request.cancel()
             persist(recordingSink, request, TokenRequestLogEntity.CANCELLED)
             throw error
         } catch (error: Exception) {
-            persist(recordingSink, request, TokenRequestLogEntity.FAILED)
+            persist(recordingSink, request, TokenRequestLogEntity.FAILED, error)
             throw error
         }
     }
@@ -169,19 +180,21 @@ class TokenTrackingAIService(
     private fun wrapStream(
         inner: Stream<String>,
         request: RequestTracker,
+        observer: RequestAttemptObserver?,
         onStarted: () -> Unit,
         onFinished: () -> Unit,
     ): Stream<String> =
         if (inner is TextStreamEventCarrier) {
-            TrackingRevisableStream(inner, inner.eventChannel, request, recordingSink, onStarted, onFinished)
+            TrackingRevisableStream(inner, inner.eventChannel, request, recordingSink, observer, onStarted, onFinished)
         } else {
-            TrackingStream(inner, request, recordingSink, onStarted, onFinished)
+            TrackingStream(inner, request, recordingSink, observer, onStarted, onFinished)
         }
 
     private class TrackingStream(
         private val inner: Stream<String>,
         private val request: RequestTracker,
         private val recordingSink: suspend (TokenRequestLogEntity, TokenUsageRecordEntity?, Long) -> Boolean,
+        private val observer: RequestAttemptObserver?,
         private val onStarted: () -> Unit,
         private val onFinished: () -> Unit,
     ) : Stream<String> {
@@ -192,7 +205,9 @@ class TokenTrackingAIService(
         override fun clearBuffer() = inner.clearBuffer()
 
         override suspend fun collect(collector: StreamCollector<String>) {
-            collectTracked(inner, collector, request, recordingSink, onStarted, onFinished)
+            withContext(observer ?: EmptyCoroutineContext) {
+                collectTracked(inner, collector, request, recordingSink, onStarted, onFinished)
+            }
         }
     }
 
@@ -201,6 +216,7 @@ class TokenTrackingAIService(
         override val eventChannel: SharedStream<TextStreamEvent>,
         private val request: RequestTracker,
         private val recordingSink: suspend (TokenRequestLogEntity, TokenUsageRecordEntity?, Long) -> Boolean,
+        private val observer: RequestAttemptObserver?,
         private val onStarted: () -> Unit,
         private val onFinished: () -> Unit,
     ) : RevisableTextStream {
@@ -211,7 +227,9 @@ class TokenTrackingAIService(
         override fun clearBuffer() = inner.clearBuffer()
 
         override suspend fun collect(collector: StreamCollector<String>) {
-            collectTracked(inner, collector, request, recordingSink, onStarted, onFinished)
+            withContext(observer ?: EmptyCoroutineContext) {
+                collectTracked(inner, collector, request, recordingSink, onStarted, onFinished)
+            }
         }
     }
 
@@ -232,12 +250,37 @@ class TokenTrackingAIService(
         private val finished = AtomicBoolean(false)
         private val cancelled = AtomicBoolean(false)
         private var successfulAttempt: Int? = null
+        private var activeAttempt: Int? = null
+        private val timings = linkedMapOf<Int, AttemptTiming>()
+        private val completedAttempts = mutableSetOf<Int>()
+
+        private class AttemptTiming(
+            val startedAtMs: Long = System.currentTimeMillis(),
+            val startedAtNs: Long = System.nanoTime(),
+            var firstTokenLatencyMs: Long? = null,
+        )
+
+        fun onAttemptStarted(attempt: Int) = synchronized(lock) {
+            require(attempt > 0)
+            if (finished.get() || attempt in completedAttempts) return@synchronized
+            timings.getOrPut(attempt) { AttemptTiming() }
+            activeAttempt = attempt
+            successFinalized = false
+            successfulAttempt = null
+        }
+
+        fun failAttempt(attempt: Int, error: Throwable): RequestCompletion? = synchronized(lock) {
+            if (finished.get() || attempt < 1 || !completedAttempts.add(attempt)) return@synchronized null
+            activeAttempt = attempt
+            completion(TokenRequestLogEntity.FAILED, attempt, error)
+        }
 
         fun onUsage(usage: ProviderUsageSnapshot, attempt: Int) {
             synchronized(lock) {
                 if (attempt < 1) return
                 val key = attempt
                 attempts[key] = merge(attempts[key], usage)
+                activeAttempt = attempt
             }
         }
 
@@ -245,6 +288,7 @@ class TokenTrackingAIService(
             synchronized(lock) {
                 successFinalized = true
                 successfulAttempt = attempt?.takeIf { it > 0 }
+                activeAttempt = successfulAttempt
             }
         }
 
@@ -256,7 +300,7 @@ class TokenTrackingAIService(
             if (cancelled.get()) throw CancellationException("AI request was cancelled")
         }
 
-        private fun successFact(): TokenUsageRecordEntity? {
+        private fun successFact(id: String, occurredAtMs: Long): TokenUsageRecordEntity? {
             if (cancelled.get()) return null
             val snapshot =
                 synchronized(lock) {
@@ -287,8 +331,8 @@ class TokenTrackingAIService(
                 return null
             }
             return TokenUsageRecordEntity(
-                requestId = requestId,
-                occurredAtMs = startedAtMs,
+                requestId = id,
+                occurredAtMs = occurredAtMs,
                 configId = configId,
                 provider = providerModel.substring(0, separator),
                 model = providerModel.substring(separator + 1),
@@ -305,45 +349,60 @@ class TokenTrackingAIService(
         fun onText(value: String) {
             if (value.isEmpty()) return
             synchronized(lock) {
-                if (firstTokenLatencyMs == null) firstTokenLatencyMs = elapsedMs()
+                val timing = activeAttempt?.let(timings::get)
+                if (timing != null) {
+                    if (timing.firstTokenLatencyMs == null) timing.firstTokenLatencyMs =
+                        (System.nanoTime() - timing.startedAtNs) / 1_000_000L
+                } else if (firstTokenLatencyMs == null) firstTokenLatencyMs = elapsedMs()
             }
         }
 
         private fun elapsedMs(): Long = (System.nanoTime() - startedAtNs) / 1_000_000L
 
-        fun finish(terminalStatus: String?): RequestCompletion? = synchronized(lock) {
+        fun finish(terminalStatus: String?, error: Throwable? = null): RequestCompletion? = synchronized(lock) {
             if (!finished.compareAndSet(false, true)) return@synchronized null
+            val attempt = activeAttempt
+            // 已逐次写入的失败不再额外生成“整个调用失败”或等待重试期间的取消行。
+            if (attempt != null && attempt in completedAttempts) return@synchronized null
             val status = when {
                 cancelled.get() -> TokenRequestLogEntity.CANCELLED
                 terminalStatus != null -> terminalStatus
                 successFinalized -> TokenRequestLogEntity.SUCCESS
                 else -> TokenRequestLogEntity.COMPLETED
             }
-            val usageAttempt = if (status == TokenRequestLogEntity.SUCCESS) successfulAttempt else attempts.keys.maxOrNull()
+            completion(status, attempt, error)
+        }
+
+        private fun completion(status: String, attempt: Int?, error: Throwable?): RequestCompletion {
+            val usageAttempt = if (status == TokenRequestLogEntity.SUCCESS) successfulAttempt else attempt
             val snapshot = usageAttempt?.let(attempts::get)
+            val timing = attempt?.let(timings::get)
+            val start = timing?.startedAtMs ?: startedAtMs
+            val id = if (attempt != null) "$requestId:$attempt" else requestId
             val separator = providerModel.indexOf(':')
             require(separator > 0 && separator < providerModel.lastIndex)
-            val fact = if (status == TokenRequestLogEntity.SUCCESS) successFact() else null
+            val fact = if (status == TokenRequestLogEntity.SUCCESS) successFact(id, start) else null
+            val failure = if (status == TokenRequestLogEntity.FAILED && error != null) TokenRequestFailure.from(error) else null
             val output = snapshot?.outputTokens?.let { reported ->
                 if (snapshot.reasoningIncludedInOutput == false)
                     snapshot.reasoningTokens?.let { saturatedAdd(reported, it) }
                 else reported
             }
-            RequestCompletion(
+            return RequestCompletion(
                 TokenRequestLogEntity(
-                    requestId = requestId,
-                    startedAtMs = startedAtMs,
+                    requestId = id,
+                    startedAtMs = start,
                     endedAtMs = System.currentTimeMillis(),
-                    durationMs = elapsedMs(),
-                    firstTokenLatencyMs = firstTokenLatencyMs,
+                    durationMs = if (timing != null) (System.nanoTime() - timing.startedAtNs) / 1_000_000L else elapsedMs(),
+                    firstTokenLatencyMs = if (timing != null) timing.firstTokenLatencyMs else firstTokenLatencyMs,
                     configId = configId,
                     provider = providerModel.substring(0, separator),
                     model = providerModel.substring(separator + 1),
                     functionType = source?.functionType?.name,
                     executionModel = source?.executionModel,
                     status = status,
-                    successfulAttempt = successfulAttempt,
-                    observedAttemptNumbers = (attempts.keys + listOfNotNull(successfulAttempt))
+                    successfulAttempt = if (status == TokenRequestLogEntity.SUCCESS) successfulAttempt else null,
+                    observedAttemptNumbers = (timings.keys + attempts.keys + listOfNotNull(successfulAttempt))
                         .distinct().sorted().takeIf { it.isNotEmpty() }?.joinToString(","),
                     usageAttempt = usageAttempt,
                     uncachedInputTokens = snapshot?.uncachedInputTokens,
@@ -355,6 +414,13 @@ class TokenTrackingAIService(
                     reasoningIncludedInOutput = snapshot?.reasoningIncludedInOutput,
                     cacheWriteSeparateBilling = snapshot?.cacheWriteSeparateBilling,
                     usageSource = snapshot?.source,
+                    callId = requestId,
+                    attemptNumber = attempt,
+                    errorDomain = failure?.domain,
+                    errorCode = failure?.code,
+                    errorType = failure?.type,
+                    errorMessage = failure?.message,
+                    httpStatus = failure?.httpStatus,
                 ),
                 fact,
             )
@@ -404,7 +470,7 @@ class TokenTrackingAIService(
                 persist(recordingSink, request, TokenRequestLogEntity.CANCELLED)
                 throw error
             } catch (error: Exception) {
-                persist(recordingSink, request, TokenRequestLogEntity.FAILED)
+                persist(recordingSink, request, TokenRequestLogEntity.FAILED, error)
                 throw error
             } finally {
                 onFinished()
@@ -415,9 +481,18 @@ class TokenTrackingAIService(
             recordingSink: suspend (TokenRequestLogEntity, TokenUsageRecordEntity?, Long) -> Boolean,
             request: RequestTracker,
             status: String?,
+            error: Throwable? = null,
         ) {
             if (!request.recordingEnabled) return
-            val completed = request.finish(status) ?: return
+            val completed = request.finish(status, error) ?: return
+            persistCompletion(recordingSink, request, completed)
+        }
+
+        private suspend fun persistCompletion(
+            recordingSink: suspend (TokenRequestLogEntity, TokenUsageRecordEntity?, Long) -> Boolean,
+            request: RequestTracker,
+            completed: RequestCompletion,
+        ) {
             withContext(Dispatchers.IO + NonCancellable) {
                 try {
                     recordingSink(completed.log, completed.fact, request.epoch)

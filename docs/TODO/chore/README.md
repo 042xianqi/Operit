@@ -8,6 +8,8 @@
 
 ## 计划索引
 
+- [2.0.0+2 发行准备](release-2.0.0-plus2/index.md)
+
 - [Operit Kong 2.0.0 正式更新历史](kong-2-release-history/index.md)
 - [按官方迁移指引修复构建警告](documented-build-warnings/index.md)
 

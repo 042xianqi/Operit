@@ -20,6 +20,9 @@ import com.ai.assistance.operit.ui.features.conversation.workspace.browser.FileB
 import com.ai.assistance.operit.ui.features.conversation.workspace.browser.WorkspaceLocation
 import com.ai.assistance.operit.ui.features.conversation.workspace.browser.isValidWorkspaceEntryName
 import com.ai.assistance.operit.ui.features.conversation.workspace.text.readWorkspaceTextWithinLimit
+import com.ai.assistance.operit.ui.features.conversation.workspace.text.readWorkspaceTextFile
+import com.ai.assistance.operit.ui.features.conversation.workspace.links.WorkspaceFileOpenReason
+import com.ai.assistance.operit.ui.features.conversation.workspace.links.workspaceFileOpenReason
 import com.ai.assistance.operit.util.logging.AppLogger
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptAlertDialog as AlertDialog
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptTextButton as TextButton
@@ -35,8 +38,18 @@ import kotlinx.coroutines.withContext
 internal data class EditorDiskContent(val exists: Boolean, val content: String = "")
 internal data class EditorExternalChange(val file: OpenFileInfo, val disk: EditorDiskContent)
 
-/** 与首次打开共用文件工具和文本大小限制，区分删除与读取失败。 */
+/** 与首次打开共用 Android 读取入口，远程文件保留原工具检查；区分删除与读取失败。 */
 internal suspend fun readEditorDisk(context: Context, file: OpenFileInfo): EditorDiskContent = withContext(Dispatchers.IO) {
+    if (file.environment.equals("android", ignoreCase = true)) {
+        return@withContext try {
+            EditorDiskContent(true, readWorkspaceTextFile(context, file.path, file.environment))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (workspaceFileOpenReason(failure) == WorkspaceFileOpenReason.MISSING) EditorDiskContent(false)
+            else throw failure
+        }
+    }
     val handler = AIToolHandler.getInstance(context.applicationContext)
     val parameters = listOf(ToolParameter("path", file.path), ToolParameter("environment", file.environment))
     val exists = handler.executeTool(AITool("file_exists", parameters))

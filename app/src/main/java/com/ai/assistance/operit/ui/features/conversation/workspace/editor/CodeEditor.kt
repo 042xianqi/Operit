@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -51,6 +52,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.layout.boundsInWindow
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.completion.CompletionProvider
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.completion.CompletionItem
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.completion.CompletionPopup
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.theme.EditorTheme
@@ -78,6 +81,8 @@ fun CodeEditor(
     initialLine: Int? = null,
     initialLineRequest: Int = 0,
     onDocumentChange: (() -> Unit)? = null,
+    completionProvider: CompletionProvider? = null,
+    diagnostics: EditorDiagnosticSnapshot? = null,
 ) {
     val context = LocalContext.current
     val preferences = remember(context) { WorkspaceBrowserPreferences(context) }
@@ -93,7 +98,7 @@ fun CodeEditor(
     val latestOnCodeChange = rememberUpdatedState(onCodeChange)
     val latestOnDocumentChange = rememberUpdatedState(onDocumentChange)
     val lastNotifiedRevision = remember(editorSession) { intArrayOf(editorSession.document.version) }
-    val lastExternalCode = remember(editorSession) { arrayOf(code) }
+    val lastExternalCode = remember(editorSession) { arrayOf<String?>(null) }
     val latestEditorRef = rememberUpdatedState(editorRef)
     val latestOnKeyCommand = rememberUpdatedState(onKeyCommand)
     val latestOnFind = rememberUpdatedState(onFind)
@@ -105,14 +110,20 @@ fun CodeEditor(
         if (imeBottomInsetPx > 0) 24.dp.roundToPx() else 0
     }
 
-    var completionItems by remember { mutableStateOf<List<CompletionItem>>(emptyList()) }
-    var showCompletions by remember { mutableStateOf(false) }
+    var completionItems by remember(fileKey) { mutableStateOf<List<CompletionItem>>(emptyList()) }
+    var selectedCompletion by remember(fileKey) { mutableStateOf(0) }
+    var cursorDiagnostic by remember(fileKey) { mutableStateOf<EditorDiagnostic?>(null) }
+    var dismissedDiagnostic by remember(fileKey, diagnostics) { mutableStateOf<Pair<EditorDiagnostic, Int>?>(null) }
+    var showCompletions by remember(fileKey) { mutableStateOf(false) }
     var popupOffset by remember { mutableStateOf(IntOffset.Zero) }
+    var popupBottomLimit by remember { mutableIntStateOf(Int.MAX_VALUE) }
+    var popupAboveOffset by remember { mutableIntStateOf(0) }
     var editorWindowOffset by remember { mutableStateOf(IntOffset.Zero) }
     val editorRefState = remember { mutableStateOf<NativeCodeEditor?>(null) }
 
     fun updatePopupAnchor(editor: NativeCodeEditor?) {
         val cursor = editor?.getCursorScreenPosition() ?: Point(0, 0)
+        popupAboveOffset = (editor?.getCursorLineHeight() ?: 0) + popupVerticalOffsetPx * 2
         popupOffset =
             IntOffset(
                 editorWindowOffset.x + cursor.x,
@@ -129,9 +140,9 @@ fun CodeEditor(
                             val position = coordinates.positionInWindow()
                             editorWindowOffset =
                                 IntOffset(position.x.roundToInt(), position.y.roundToInt())
-                            if (showCompletions) {
-                                updatePopupAnchor(editorRefState.value)
-                            }
+                            // 使用已避让键盘后的编辑区边界，避免弹窗再次扣除 IME 高度。
+                            popupBottomLimit = coordinates.boundsInWindow().bottom.roundToInt()
+                            updatePopupAnchor(editorRefState.value)
                         },
                     factory = { context ->
                         NativeCodeEditor(context).apply {
@@ -160,7 +171,12 @@ fun CodeEditor(
                         view.setLanguage(language)
                         view.setReadOnly(readOnly)
                         view.setShowLineNumbers(showLineNumbers && settings.lineNumbers)
+                        view.setCompletionProvider(completionProvider)
                         view.setCompletionEnabled(enableCompletion)
+                        view.setDiagnosticListener { item ->
+                            cursorDiagnostic = if (item != null && dismissedDiagnostic == (item to editorSession.document.selectionEnd)) null else item
+                        }
+                        view.setPopupAnchorListener { updatePopupAnchor(view) }
                         view.setViewportBottomPadding(keyboardAvoidancePaddingPx)
                         view.setOnTextChangedListener { snapshot ->
                             if (lastNotifiedRevision[0] != snapshot.version) {
@@ -190,6 +206,7 @@ fun CodeEditor(
                                     }
 
                                     override fun isCompletionVisible(): Boolean = showCompletions
+                                    override fun selectCompletion(index: Int) { selectedCompletion = index }
                                 }
                             } else {
                                 showCompletions = false
@@ -202,6 +219,7 @@ fun CodeEditor(
                             lastExternalCode[0] = latestCode.value
                             if (view.getText() != latestCode.value) view.setText(latestCode.value, fromUpdate = true)
                         }
+                        view.setDiagnostics(diagnostics)
                         view.setSearchMatches(searchMatches, activeSearchMatch)
                         if (revealedSearchRequest != searchNavigationRequest) {
                             view.revealActiveSearchMatch()
@@ -239,6 +257,12 @@ fun CodeEditor(
                     }
                 }
 
+                if (!showCompletions) cursorDiagnostic?.let { diagnostic ->
+                    EditorDiagnosticPopup(diagnostic, popupOffset, popupBottomLimit, popupAboveOffset) {
+                        dismissedDiagnostic = diagnostic to editorSession.document.selectionEnd
+                        cursorDiagnostic = null
+                    }
+                }
                 if (showCompletions && completionItems.isNotEmpty()) {
                     CompletionPopup(
                         completionItems = completionItems,
@@ -248,8 +272,12 @@ fun CodeEditor(
                             showCompletions = false
                         },
                         onDismissRequest = {
+                            editorRefState.value?.dismissCompletions()
                             showCompletions = false
                         },
+                        selectedIndex = selectedCompletion,
+                        bottomLimit = popupBottomLimit,
+                        aboveOffset = popupAboveOffset,
                         offset = popupOffset
                     )
                 }
@@ -394,6 +422,21 @@ class NativeCodeEditor @JvmOverloads constructor(
         }
         canvasEditorView.setCompletionCallback(callback)
     }
+
+    fun getCursorLineHeight(): Int = canvasEditorView.getCursorLineHeight()
+
+    fun setCompletionProvider(provider: CompletionProvider?) { if (!isReleased) canvasEditorView.setCompletionProvider(provider) }
+    fun setDiagnostics(snapshot: EditorDiagnosticSnapshot?) { if (!isReleased) canvasEditorView.setDiagnostics(snapshot) }
+    fun setDiagnosticListener(listener: ((EditorDiagnostic?) -> Unit)?) { if (!isReleased) canvasEditorView.setDiagnosticListener(listener) }
+    fun setPopupAnchorListener(listener: (() -> Unit)?) { if (!isReleased) canvasEditorView.setPopupAnchorListener(listener) }
+    internal fun ownsSnapshot(snapshot: EditorTextSnapshot): Boolean = !isReleased && canvasEditorView.ownsSnapshot(snapshot)
+    fun hasComposingText(): Boolean = !isReleased && canvasEditorView.hasComposingText()
+    fun finishComposingText() { if (!isReleased) canvasEditorView.finishComposingText() }
+    fun dismissCompletions() { if (!isReleased) canvasEditorView.dismissCompletions() }
+    fun revealRange(start: Int, end: Int) { if (!isReleased) canvasEditorView.revealRange(start, end) }
+    fun jumpToMatchingBracket(): Boolean = !isReleased && canvasEditorView.jumpToMatchingBracket()
+    fun toggleCurrentFold(): Boolean = !isReleased && canvasEditorView.toggleCurrentFold()
+    fun expandAllFolds() { if (!isReleased) canvasEditorView.expandAllFolds() }
 
     fun setKeyCommandListener(listener: ((EditorKeyCommand) -> Boolean)?) {
         if (isReleased) {

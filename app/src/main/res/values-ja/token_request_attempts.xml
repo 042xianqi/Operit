@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="token_attempt_label">試行番号</string>
+    <string name="token_attempt_number">%1$d 回目の試行</string>
+    <string name="token_attempt_call_id">呼び出し ID</string>
+    <string name="token_attempt_error_domain">エラーの発生元</string>
+    <string name="token_attempt_http_status">HTTP ステータス</string>
+    <string name="token_attempt_error_code">エラーコード</string>
+    <string name="token_attempt_error_type">エラーの種類</string>
+    <string name="token_attempt_error_reason">エラーの原因</string>
+    <string name="token_attempt_domain_http">HTTP 応答</string>
+    <string name="token_attempt_domain_transport">ネットワーク通信</string>
+    <string name="token_attempt_domain_client">クライアント</string>
+    <string name="token_attempt_domain_protocol">応答プロトコル</string>
+    <string name="token_attempt_domain_provider">プロバイダー</string>
+    <string name="token_attempt_domain_unclassified">未分類</string>
+    <string name="token_attempt_counting_note">新しいリクエストは再試行の失敗も含めて試行ごとに集計します。過去の記録は元の集計範囲を維持します。</string>
+</resources>

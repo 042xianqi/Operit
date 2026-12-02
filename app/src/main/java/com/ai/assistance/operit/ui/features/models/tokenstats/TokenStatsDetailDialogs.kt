@@ -124,6 +124,19 @@ internal fun TokenStatsRequestDialog(
             if (row.peakPeriod == TokenStatsPeakPeriod.PEAK || row.peakPeriod == TokenStatsPeakPeriod.OFF_PEAK) StatsDetailTag(insightsPeakName(row.peakPeriod), p.muted)
             if (row.longContext == true) StatsDetailTag(stringResource(R.string.token_insights_long_context), p.accent)
         }
+        row.callId?.let { StatsDetailLine(stringResource(R.string.token_attempt_call_id), it) }
+        row.attemptNumber?.let { StatsDetailLine(stringResource(R.string.token_attempt_label), it.toString()) }
+        if (row.status == "FAILED") {
+            StatsDetailLine(stringResource(R.string.token_attempt_error_domain), insightsErrorDomain(row.errorDomain))
+            row.httpStatus?.let { StatsDetailLine(stringResource(R.string.token_attempt_http_status), it.toString()) }
+            row.errorCode?.let { StatsDetailLine(stringResource(R.string.token_attempt_error_code), it) }
+            row.errorType?.let { StatsDetailLine(stringResource(R.string.token_attempt_error_type), it) }
+            Spacer(Modifier.height(12.dp))
+            StatsText(stringResource(R.string.token_attempt_error_reason), size = 11, color = p.muted)
+            Spacer(Modifier.height(6.dp))
+            StatsText(row.errorMessage?.takeIf { it.isNotBlank() } ?: unknown, size = 11, color = p.red)
+            Spacer(Modifier.height(12.dp))
+        }
         StatsDetailLine(stringResource(R.string.token_insights_models), row.model)
         StatsDetailLine(stringResource(R.string.token_insights_configurations), name)
         StatsDetailLine(stringResource(R.string.token_stats_design_provider), row.provider)

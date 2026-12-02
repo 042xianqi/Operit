@@ -42,6 +42,7 @@
     <string name="studio_discard">Descartar alterações</string>
     <string name="studio_done">Concluído</string>
     <string name="studio_draft_saved">Rascunho do projeto salvo. Reabra o estúdio para continuar editando.</string>
+    <string name="studio_source_draft_saved">Rascunho do código salvo. Corrija os erros antes de sincronizá-lo com o projeto ou aplicá-lo ao personagem.</string>
     <string name="studio_elevation">Elevação</string>
     <string name="studio_ellipse_layer">Elipse</string>
     <string name="studio_empty_resources">Esta pasta não tem recursos</string>

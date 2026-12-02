@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="token_attempt_label">Intento</string>
+    <string name="token_attempt_number">Intento %1$d</string>
+    <string name="token_attempt_call_id">ID de llamada</string>
+    <string name="token_attempt_error_domain">Origen del error</string>
+    <string name="token_attempt_http_status">Estado HTTP</string>
+    <string name="token_attempt_error_code">Código de error</string>
+    <string name="token_attempt_error_type">Tipo de error</string>
+    <string name="token_attempt_error_reason">Motivo del error</string>
+    <string name="token_attempt_domain_http">Respuesta HTTP</string>
+    <string name="token_attempt_domain_transport">Transporte de red</string>
+    <string name="token_attempt_domain_client">Cliente</string>
+    <string name="token_attempt_domain_protocol">Protocolo de respuesta</string>
+    <string name="token_attempt_domain_provider">Proveedor</string>
+    <string name="token_attempt_domain_unclassified">Sin clasificar</string>
+    <string name="token_attempt_counting_note">Las solicitudes nuevas cuentan cada intento, incluidos los reintentos fallidos. Los registros históricos conservan su alcance original.</string>
+</resources>

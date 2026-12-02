@@ -463,7 +463,11 @@ class RootShellExecutor(private val context: Context) : ShellExecutor {
             }
 
     /** 一次性工具独占 su 进程，避免长期任务占用共享 libsu 队列。 */
-    internal suspend fun executeIsolatedCommand(command: String, timeoutMs: Long): ShellExecutor.CommandResult {
+    internal suspend fun executeIsolatedCommand(
+        command: String,
+        timeoutMs: Long,
+        outputLimitBytes: Int = 256 * 1024,
+    ): ShellExecutor.CommandResult {
         applyExecutionModePreferenceOverride()
         val invocation = if (useExecMode) parseCommandTokens(suCommand) else
             listOf(AndroidPermissionPreferences.DEFAULT_SU_COMMAND)
@@ -475,7 +479,7 @@ class RootShellExecutor(private val context: Context) : ShellExecutor {
         val started = System.nanoTime()
         AppLogger.d(TAG, "开始独立 Root Shell 调用, runId=$runId, timeoutMs=$timeoutMs")
         try {
-            val result = IsolatedShellCommand().execute(extractActualCommand(command), timeoutMs, launcher)
+            val result = IsolatedShellCommand(outputLimit = outputLimitBytes).execute(extractActualCommand(command), timeoutMs, launcher)
             AppLogger.d(TAG, "独立 Root Shell 结果, runId=$runId, exitCode=${result.exitCode}, error=${result.error}")
             return ShellExecutor.CommandResult(
                 result.exitCode == 0 && result.error.isEmpty(), result.output, result.error, result.exitCode

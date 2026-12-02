@@ -333,7 +333,7 @@ public:
         }
     }
 
-    std::string Eval(const std::string& script, const std::string& file_name) {
+    std::string Eval(const std::string& script, const std::string& file_name, bool compile_only = false) {
         std::lock_guard<std::mutex> guard(lock_);
         BeginExecutionTrace(file_name, script.size(), script);
 
@@ -342,12 +342,17 @@ public:
             script.c_str(),
             script.size(),
             file_name.c_str(),
-            JS_EVAL_TYPE_GLOBAL
+            JS_EVAL_TYPE_GLOBAL | (compile_only ? JS_EVAL_FLAG_COMPILE_ONLY : 0)
         );
         if (JS_IsException(result)) {
             return TakeExceptionEnvelope();
         }
 
+        // 编译产物只检查语法并立即释放，不能执行模块、序列化函数或启动异步作业。
+        if (compile_only) {
+            JS_FreeValue(context_, result);
+            return BuildEvalEnvelope(true, std::nullopt, std::nullopt, std::nullopt);
+        }
         std::string value_json = SerializeValue(result);
         JS_FreeValue(context_, result);
         return BuildEvalEnvelope(true, value_json, std::nullopt, std::nullopt);
@@ -921,6 +926,39 @@ Java_com_ai_assistance_operit_core_tools_javascript_QuickJsNativeBridge_nativeEv
     }
 
     std::string result = vm->Eval(script_chars, file_name_chars);
+    env->ReleaseStringUTFChars(script, script_chars);
+    env->ReleaseStringUTFChars(file_name, file_name_chars);
+    return env->NewStringUTF(result.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_ai_assistance_operit_core_tools_javascript_QuickJsNativeBridge_nativeCompile(
+    JNIEnv* env,
+    jclass,
+    jlong handle,
+    jstring script,
+    jstring file_name
+) {
+    auto* vm = FromHandle(handle);
+    if (vm == nullptr || script == nullptr || file_name == nullptr) {
+        std::string error = BuildEvalEnvelope(false, std::nullopt, std::string("Invalid nativeCompile arguments"), std::nullopt);
+        return env->NewStringUTF(error.c_str());
+    }
+
+    const char* script_chars = env->GetStringUTFChars(script, nullptr);
+    const char* file_name_chars = env->GetStringUTFChars(file_name, nullptr);
+    if (script_chars == nullptr || file_name_chars == nullptr) {
+        if (script_chars != nullptr) {
+            env->ReleaseStringUTFChars(script, script_chars);
+        }
+        if (file_name_chars != nullptr) {
+            env->ReleaseStringUTFChars(file_name, file_name_chars);
+        }
+        std::string error = BuildEvalEnvelope(false, std::nullopt, std::string("GetStringUTFChars failed"), std::nullopt);
+        return env->NewStringUTF(error.c_str());
+    }
+
+    std::string result = vm->Eval(script_chars, file_name_chars, true);
     env->ReleaseStringUTFChars(script, script_chars);
     env->ReleaseStringUTFChars(file_name, file_name_chars);
     return env->NewStringUTF(result.c_str());

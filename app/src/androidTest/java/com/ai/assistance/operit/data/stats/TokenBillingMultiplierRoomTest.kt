@@ -53,7 +53,7 @@ class TokenBillingMultiplierRoomTest {
                 val sqlite = fixture.openHelper.writableDatabase
                 sqlite.beginTransaction()
                 try {
-                    // 31 与 32 仅此表结构不同；重建旧表后由 Room 实际执行并校验升级。
+                    // 价格恢复为 v31、请求日志恢复为 v32 结构，交由 Room 校验完整升级链。
                     sqlite.execSQL("DROP TABLE token_stats_models")
                     sqlite.execSQL(
                         """
@@ -82,6 +82,7 @@ class TokenBillingMultiplierRoomTest {
                         ) VALUES ('', 'OPENAI', 'test-model', 'TOKEN', 'USD', 2.0, 0.1, 10.0, 1, 1.5, 1, 128000)
                         """.trimIndent(),
                     )
+                    recreateV32RequestLogTable(sqlite)
                     sqlite.execSQL("DROP TABLE room_master_table")
                     sqlite.version = 31
                     sqlite.setTransactionSuccessful()
@@ -92,11 +93,11 @@ class TokenBillingMultiplierRoomTest {
                 fixture.close()
             }
             val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(AppDatabase.MIGRATION_31_32).build()
+                .addMigrations(AppDatabase.MIGRATION_31_32, AppDatabase.MIGRATION_32_33).build()
             try {
                 val dao = migrated.tokenUsageDao()
                 val manager = TokenStatsSettingsManager(TokenUsageRepository(context, migrated, preferences))
-                assertEquals(32, migrated.openHelper.readableDatabase.version)
+                assertEquals(AppDatabase.DATABASE_VERSION, migrated.openHelper.readableDatabase.version)
                 assertEquals(legacyPrice, dao.getStatsModel("", "OPENAI", "test-model"))
                 assertEquals(1.0, manager.allPriceSettings().single().billingMultiplier, 0.0)
 

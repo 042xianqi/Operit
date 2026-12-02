@@ -28,6 +28,7 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.theme.script.ThemeScriptAppearance
 import com.ai.assistance.operit.data.theme.script.ThemeScriptContext
 import com.ai.assistance.operit.data.theme.script.ThemeScriptSettings
+import com.ai.assistance.operit.data.theme.script.ThemeScriptViewport
 import com.ai.assistance.operit.data.preferences.ThemePreferenceSnapshot
 import com.ai.assistance.operit.data.preferences.ThemePreferenceValues
 import com.ai.assistance.operit.data.resources.theme.ThemeScriptBundle
@@ -54,12 +55,13 @@ internal val LocalThemeScriptState = compositionLocalOf<ThemeScriptState> { Them
 fun ThemeScriptHost(
     snapshot: ThemePreferenceSnapshot = LocalThemePreferenceSnapshot.current,
     draft: ThemeScriptBundle? = null,
+    viewport: ThemeScriptViewport,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val dark = if (snapshot.useSystemTheme) isSystemInDarkTheme() else snapshot.themeMode == "dark"
-    val input = remember(snapshot.values, colors, dark) { themeScriptContext(snapshot.values, colors, dark) }
+    val input = remember(snapshot.values, colors, dark, viewport) { themeScriptContext(snapshot.values, colors, dark, viewport) }
     val uri = snapshot.values.string(ThemePreferenceValues.SCRIPT_URI_KEY)
     val prepared = remember(uri) { ScriptPreparation() }
     var state by remember(uri, input, draft) {
@@ -124,11 +126,13 @@ fun themeScriptContext(
     values: ThemePreferenceValues,
     colors: ColorScheme,
     dark: Boolean,
+    viewport: ThemeScriptViewport,
     appearance: ThemeScriptAppearance = ThemeScriptAppearance(1),
 ): ThemeScriptContext {
     return ThemeScriptContext(
         mode = if (dark) "dark" else "light",
         appearance = appearance,
+        viewport = viewport,
         colors = themeColorTokens(applyThemePalette(colors, appearance.palette, dark)),
         settings = ThemeScriptSettings(
             strings = values.strings.filterKeys { !it.endsWith("_uri") && !it.endsWith("_path") && it != "custom_chat_title" },

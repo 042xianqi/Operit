@@ -9,9 +9,9 @@ import org.eclipse.tm4e.core.registry.IGrammarSource
 import org.eclipse.tm4e.core.registry.IRegistryOptions
 import org.eclipse.tm4e.core.registry.Registry
 
-/** 每个后台分析器独占注册表和规则栈，配置重载使用全新实例。 */
+/** 每个后台分析器独占注册表和规则栈，配置内容改变后创建新实例。 */
 internal class TextMateGrammarRegistry(
-    private val configuration: EditorHighlightConfiguration = EditorHighlightConfiguration.Empty,
+    val configuration: EditorHighlightConfiguration = EditorHighlightConfiguration.Empty,
     private val openGrammar: (String) -> Reader,
 ) {
     private val registry = Registry(object : IRegistryOptions {

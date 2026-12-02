@@ -492,7 +492,7 @@ tools\adb\execute_js.bat examples\operit_editor.js debug_install_toolpkg @params
 
 ## Script Mode 注意事项
 
-当你使用 `run_sandbox_script.sh` / `run_sandbox_script.bat`，或者在包工具里走 `debug_run_sandbox_script` 的 `source_code` 路径时，代码会按 **顶层脚本** 执行，而不是按 `function(params) { ... }` 执行。
+当你使用 `run_sandbox_script.sh` / `run_sandbox_script.bat`，或者通过 `operit_editor:operit_editor` 的 `script run` 命令传入含 `source_code` 的 JSON 正文时，代码会按 **顶层脚本** 执行，而不是按 `function(params) { ... }` 执行。
 
 这意味着：
 
