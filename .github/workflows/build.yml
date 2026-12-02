@@ -40,6 +40,16 @@ on:
         required: false
         default: ''
         type: string
+      resource_extension:
+        description: 独立更新的沙箱脚本名；留空沿用固定资源产物
+        default: ''
+        required: false
+        type: string
+      resource_base_tag:
+        description: 独立脚本更新使用的已公开 resources-v3 基线标签
+        default: ''
+        required: false
+        type: string
       release_notes:
         description: '发布说明；2.0.0 留空并使用仓内正式更新日志，其他版本可填写'
         required: false
@@ -473,7 +483,60 @@ jobs:
           GH_TOKEN: ${{ secrets.OPERIT_DISTRIBUTION_TOKEN }}
         run: python3 ci/distribution/repositories/check_publish_access.py --mode resources
       - name: Prepare, verify and publish resources
+        if: inputs.resource_extension == ''
         env:
           GH_TOKEN: ${{ secrets.OPERIT_DISTRIBUTION_TOKEN }}
           SOURCE_ARTIFACT_ID: ${{ inputs.resource_artifact_id }}
         run: python3 ci/distribution/resources/publish_resources.py --source-artifact-id "${SOURCE_ARTIFACT_ID:-0}"
+      - name: Validate standalone script publication inputs
+        if: inputs.resource_extension != ''
+        env:
+          SOURCE_ARTIFACT_ID: ${{ inputs.resource_artifact_id }}
+          PUBLISH_RELEASE: ${{ inputs.publish_release }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ] || [ "$PUBLISH_RELEASE" != false ] || [ -n "$SOURCE_ARTIFACT_ID" ]; then
+            echo '独立脚本资源更新仅允许 main，publish_release=false，resource_artifact_id 留空' >&2
+            exit 1
+          fi
+      - name: Set up Node.js for script regression checks
+        if: inputs.resource_extension == 'code_runner.js'
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22'
+      - name: Verify Code Runner public entrypoints
+        if: inputs.resource_extension == 'code_runner.js'
+        run: node --test ci/test/code_runner.test.cjs
+      - name: Prepare a single script resource update
+        if: inputs.resource_extension != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESOURCE_EXTENSION: ${{ inputs.resource_extension }}
+          RESOURCE_BASE_TAG: ${{ inputs.resource_base_tag }}
+        run: |
+          python3 ci/distribution/resources/prepare_script_update.py \
+            --source "$RESOURCE_EXTENSION" \
+            --base-tag "$RESOURCE_BASE_TAG" \
+            --work .ci-script-resources
+      - name: Publish verified script resources
+        if: inputs.resource_extension != ''
+        env:
+          GH_TOKEN: ${{ secrets.OPERIT_DISTRIBUTION_TOKEN }}
+        run: |
+          python3 ci/distribution/resources/publish_hub.py \
+            --assets .ci-script-resources/assets \
+            --repository 3316891527/Operit-Kong-resources \
+            --commit "$GITHUB_SHA"
+      - name: Upload standalone resource publication evidence
+        if: always() && inputs.resource_extension != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: operit-script-resource-reports-${{ github.run_number }}
+          path: |
+            .ci-script-resources/preparation.json
+            .ci-script-resources/offline-pack-sources.json
+            .ci-script-resources/assets/offline-packs.json
+            .ci-script-resources/assets/builtin-extensions.json
+            .ci-script-resources/assets/SHA256SUMS.txt
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
