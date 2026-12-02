@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="token_attempt_label">尝试序号</string>
+    <string name="token_attempt_number">第 %1$d 次尝试</string>
+    <string name="token_attempt_call_id">调用关联 ID</string>
+    <string name="token_attempt_error_domain">错误来源</string>
+    <string name="token_attempt_http_status">HTTP 状态码</string>
+    <string name="token_attempt_error_code">错误码</string>
+    <string name="token_attempt_error_type">错误类型</string>
+    <string name="token_attempt_error_reason">错误原因</string>
+    <string name="token_attempt_domain_http">服务响应</string>
+    <string name="token_attempt_domain_transport">网络传输</string>
+    <string name="token_attempt_domain_client">客户端</string>
+    <string name="token_attempt_domain_protocol">响应协议</string>
+    <string name="token_attempt_domain_provider">服务端业务</string>
+    <string name="token_attempt_domain_unclassified">未分类</string>
+    <string name="token_attempt_counting_note">新请求按每次尝试统计，重试失败也计入失败；历史记录保持原口径。</string>
+</resources>

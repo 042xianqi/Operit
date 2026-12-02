@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="token_attempt_label">Percubaan</string>
+    <string name="token_attempt_number">Percubaan %1$d</string>
+    <string name="token_attempt_call_id">ID panggilan</string>
+    <string name="token_attempt_error_domain">Sumber ralat</string>
+    <string name="token_attempt_http_status">Status HTTP</string>
+    <string name="token_attempt_error_code">Kod ralat</string>
+    <string name="token_attempt_error_type">Jenis ralat</string>
+    <string name="token_attempt_error_reason">Sebab ralat</string>
+    <string name="token_attempt_domain_http">Respons HTTP</string>
+    <string name="token_attempt_domain_transport">Pengangkutan rangkaian</string>
+    <string name="token_attempt_domain_client">Klien</string>
+    <string name="token_attempt_domain_protocol">Protokol respons</string>
+    <string name="token_attempt_domain_provider">Penyedia</string>
+    <string name="token_attempt_domain_unclassified">Tidak dikelaskan</string>
+    <string name="token_attempt_counting_note">Permintaan baharu mengira setiap percubaan, termasuk percubaan semula yang gagal. Rekod lama mengekalkan skop asalnya.</string>
+</resources>

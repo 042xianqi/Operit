@@ -67,6 +67,10 @@ class TokenUsageRepositoryEpochTest {
             assertEquals(123456L, preferences.importedAtMs())
             assertEquals(6.8, preferences.loadRateWithEstimate().first, 0.0)
 
+            assertFalse(repository.recordRequest(log("old-call:1").copy(
+                status = TokenRequestLogEntity.FAILED, callId = "old-call", attemptNumber = 1,
+                errorDomain = "HTTP", errorMessage = "Service unavailable", httpStatus = 503,
+            ), null, oldEpoch))
             assertFalse(repository.recordRequest(log("late-old"), fact("late-old"), oldEpoch))
             assertFalse(repository.recordRequest(log("late-cancelled").copy(status = TokenRequestLogEntity.CANCELLED), null, oldEpoch))
             assertEquals(0L, count(database, "token_usage_records"))
@@ -75,6 +79,14 @@ class TokenUsageRepositoryEpochTest {
             assertFalse(repository.recordRequest(log("after-clear"), fact("after-clear"), newEpoch))
             assertEquals(1L, count(database, "token_usage_records"))
             assertEquals(1L, count(database, "token_request_logs"))
+            val failure = log("new-call:1").copy(
+                status = TokenRequestLogEntity.FAILED, callId = "new-call", attemptNumber = 1,
+                errorDomain = "TRANSPORT", errorCode = "5000", errorMessage = "Host resolution failed",
+            )
+            assertTrue(repository.recordRequest(failure, null, newEpoch))
+            assertFalse(repository.recordRequest(failure, null, newEpoch))
+            assertEquals(2L, count(database, "token_request_logs"))
+            assertEquals(1L, count(database, "token_usage_records"))
 
             repository.clearUsageRecords()
             val finalEpoch = repository.beginRequest()

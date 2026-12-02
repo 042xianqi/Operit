@@ -174,6 +174,7 @@ private fun StatsOverviewMetrics(totals: TokenStatsInsightsTotals, unit: TokenSt
             StatsOverviewMetric("check", stringResource(R.string.token_stats_design_success_rate), overviewRatioText(successRate),
                 successNote, Modifier.weight(1f).fillMaxHeight(), tokenStatsRatioLevel(successRate, TokenStatsRatioKind.REQUEST_SUCCESS))
         }
+        StatsText(stringResource(R.string.token_attempt_counting_note), size = 10, color = LocalTokenStatsPalette.current.muted)
     }
 }
 

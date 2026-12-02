@@ -187,3 +187,5 @@
 - [工具执行中的实时耗时](live-tool-execution-timing/index.md)
 
 - [工具调用 XML 转义收口与代理参数规范化](tool-call-xml-and-proxy-params/index.md) · `fix/tool-call-xml-and-proxy-params`
+
+- [请求逐次结果与错误明细](token-request-attempt-outcomes/index.md)：重试失败单列、已有本地错误分类、持久化迁移与请求详情。
