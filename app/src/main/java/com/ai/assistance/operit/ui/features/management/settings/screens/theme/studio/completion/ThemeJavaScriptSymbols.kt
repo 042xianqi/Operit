@@ -174,7 +174,8 @@ internal class ThemeJavaScriptSymbols(val tokens: List<JsToken>, val source: Str
         while (index < tokens.size) {
             if (index > start && lineBreakBefore(index) && tokens[index].kind == JsTokenKind.IDENTIFIER &&
                 tokens[index - 1].let { it.kind != JsTokenKind.SYMBOL || it.text in setOf(")", "]", "}") }) return tokens[index].start
-            if (tokens[index].text in setOf(",", ";", ")", "]", "}")) return tokens[index].start
+            // 分隔符前仍是表达式内的插入位置，跨过分隔符后才离开参数作用域。
+            if (tokens[index].text in setOf(",", ";", ")", "]", "}")) return tokens[index].end
             index = pairs[index]?.takeIf { it > index }?.plus(1) ?: (index + 1)
         }
         return sourceLength + 1

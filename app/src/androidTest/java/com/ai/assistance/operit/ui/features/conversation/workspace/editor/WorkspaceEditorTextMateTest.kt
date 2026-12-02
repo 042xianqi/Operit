@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.ui.features.conversation.workspace.editor
 
 import android.os.Looper
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.textmate.TextMateGrammarRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.Collections
@@ -77,6 +78,51 @@ class WorkspaceEditorTextMateTest {
             instrumentation.runOnMainSync { highlighter.release() }
         }
     }
+
+    // 文档使用 Android 文本容器，粘贴和组合输入断言必须在真实运行环境执行。
+    @Test fun javascriptPasteAndFollowingEditProduceColorsForTheirActualSnapshots() {
+        val document = EditorDocument()
+        val rules = javascriptRules()
+        checkNotNull(EditorTextMateHighlighter.highlight(document.snapshot(), rules))
+        val pasted = "const greeting = \"你好👋\";\nfunction read() {\n    return 42;\n}\n"
+        assertTrue(document.pasteText(pasted, language = "javascript", smartIndent = false))
+        val pastedSnapshot = document.snapshot()
+        val afterPaste = checkNotNull(EditorTextMateHighlighter.highlight(pastedSnapshot, rules))
+        assertSame(pastedSnapshot, afterPaste.text)
+        assertEquals(EditorTokenKind.KEYWORD, afterPaste.kindAt(0))
+        assertEquals(EditorTokenKind.STRING, afterPaste.kindAt(pasted.indexOf("你好")))
+        assertEquals(EditorTokenKind.NUMBER, afterPaste.kindAt(pasted.indexOf("42")))
+        val number = pasted.indexOf("42")
+        document.replaceRange(number, number + 2, "100")
+        val editedSnapshot = document.snapshot()
+        val afterEdit = checkNotNull(EditorTextMateHighlighter.highlight(editedSnapshot, rules))
+        assertSame(editedSnapshot, afterEdit.text)
+        assertTrue(afterEdit.version > afterPaste.version)
+        assertEquals(EditorTokenKind.NUMBER, afterEdit.kindAt(number + 2))
+        assertEquals(pasted, afterPaste.text.toString())
+    }
+
+    @Test fun javascriptComposingEditsCanBeHighlightedBeforeFinishingComposition() {
+        val document = EditorDocument()
+        val rules = javascriptRules()
+        document.setComposingText("const value = 42;")
+        val composing = document.snapshot()
+        val first = checkNotNull(EditorTextMateHighlighter.highlight(composing, rules))
+        assertTrue(document.hasComposingRegion())
+        assertEquals(EditorTokenKind.KEYWORD, first.kindAt(0))
+        document.setComposingText("const value = \"输入中\";")
+        val latest = document.snapshot()
+        val updated = checkNotNull(EditorTextMateHighlighter.highlight(latest, rules))
+        assertTrue(updated.version > first.version)
+        assertEquals(EditorTokenKind.STRING, updated.kindAt(latest.toString().indexOf("输入中")))
+        document.finishComposingText()
+        assertSame(latest, document.snapshot())
+        assertFalse(document.hasComposingRegion())
+    }
+
+    private fun javascriptRules(): EditorTextMateRules = TextMateGrammarRegistry { path ->
+        assets.open("workspace-textmate/$path").bufferedReader(Charsets.UTF_8)
+    }.rulesFor("javascript")
 
     @Test fun explicitlyResettingTheSameContentCanForceANewPublication() {
         val text = "const value = 42;"

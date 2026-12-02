@@ -98,6 +98,35 @@ class ThemeStudioJavaScriptCompletionTest {
         assertTrue(items("try {} catch (failure) {} fai|").none { it.label == "failure" })
     }
 
+    @Test fun arrowParametersRemainAvailableImmediatelyBeforeExpressionTerminators() {
+        for (marked in listOf(
+            "const run = accent => ac|;",
+            "const first = accent => ac|, second = 1;",
+            "accept(accent => ac|)",
+            "const runs = [accent => ac|]",
+            "const options = {run: accent => ac|}",
+            "const run = accent => ac|",
+        )) {
+            val candidate = items(marked).single { it.label == "accent" }
+            val edit = requireNotNull(candidate.edit)
+            assertEquals(marked, "ac", edit.source.substring(edit.start, edit.end))
+            assertEquals(marked, "accent", candidate.insertText)
+        }
+    }
+
+    @Test fun arrowParametersDoNotEscapePastTerminatorsOrIntoANewStatement() {
+        for (marked in listOf(
+            "const run = accent => accent; ac|",
+            "const runs = [accent => accent, ac|]",
+            "accept(accent => accent); ac|",
+            "const runs = [accent => accent]; ac|",
+            "const options = {run: accent => accent}; ac|",
+            "const run = accent => accent\nac|",
+            "const run = accent => accent\r\nac|",
+        )) assertTrue(marked, items(marked).none { it.label == "accent" })
+        assertTrue(items("const outer = accent => inner => ac|;").any { it.label == "accent" })
+    }
+
     @Test fun loopBindingsAreAvailableOnlyInTheirLoop() {
         assertTrue(items("for (let index = 0; index < 2; index++) { ind| }").any { it.label == "index" })
         assertTrue(items("for (let index = 0; index < 2; index++) {} ind|").none { it.label == "index" })

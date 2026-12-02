@@ -121,21 +121,23 @@ class EditorTextMateIncrementalTest {
         }
     }
 
-    @Test fun javascriptPasteAndFollowingEditProduceColorsForTheirActualSnapshots() {
-        val document = EditorDocument()
+    @Test fun javascriptInsertedTextAndFollowingEditProduceColorsForTheirActualSnapshots() {
+        // JVM 只验证真实分词和不可变快照；Android 文档输入在设备测试中保留原断言。
+        val owner = Any()
+        val empty = EditorLineIndex.fromText("")
         val rules = resources.rules("javascript")
-        checkNotNull(EditorTextMateHighlighter.highlight(document.snapshot(), rules))
+        checkNotNull(EditorTextMateHighlighter.highlight(EditorTextSnapshot(empty, 0, owner), rules))
         val pasted = "const greeting = \"你好👋\";\nfunction read() {\n    return 42;\n}\n"
-        assertTrue(document.pasteText(pasted, language = "javascript", smartIndent = false))
-        val pastedSnapshot = document.snapshot()
+        val pastedIndex = empty.replace(0, 0, pasted)
+        val pastedSnapshot = EditorTextSnapshot(pastedIndex, 1, owner)
         val afterPaste = checkNotNull(EditorTextMateHighlighter.highlight(pastedSnapshot, rules))
         assertSame(pastedSnapshot, afterPaste.text)
         assertEquals(EditorTokenKind.KEYWORD, afterPaste.kindAt(0))
         assertEquals(EditorTokenKind.STRING, afterPaste.kindAt(pasted.indexOf("你好")))
         assertEquals(EditorTokenKind.NUMBER, afterPaste.kindAt(pasted.indexOf("42")))
         val number = pasted.indexOf("42")
-        document.replaceRange(number, number + 2, "100")
-        val editedSnapshot = document.snapshot()
+        val editedIndex = pastedIndex.replace(number, number + 2, "100")
+        val editedSnapshot = EditorTextSnapshot(editedIndex, 2, owner)
         val afterEdit = checkNotNull(EditorTextMateHighlighter.highlight(editedSnapshot, rules))
         assertSame(editedSnapshot, afterEdit.text)
         assertTrue(afterEdit.version > afterPaste.version)
@@ -143,22 +145,23 @@ class EditorTextMateIncrementalTest {
         assertEquals(pasted, afterPaste.text.toString())
     }
 
-    @Test fun javascriptComposingEditsCanBeHighlightedBeforeFinishingComposition() {
-        val document = EditorDocument()
+    @Test fun successiveJavascriptSnapshotsKeepTheirOwnVersionsAndColors() {
+        val owner = Any()
         val rules = resources.rules("javascript")
-        document.setComposingText("const value = 42;")
-        val composing = document.snapshot()
+        val original = "const value = 42;"
+        val composing = EditorTextSnapshot(EditorLineIndex.fromText(original), 1, owner)
         val first = checkNotNull(EditorTextMateHighlighter.highlight(composing, rules))
-        assertTrue(document.hasComposingRegion())
+        assertSame(composing, first.text)
         assertEquals(EditorTokenKind.KEYWORD, first.kindAt(0))
-        document.setComposingText("const value = \"输入中\";")
-        val latest = document.snapshot()
+        val updatedText = "const value = \"输入中\";"
+        val updatedIndex = composing.lines.replace(0, composing.length, updatedText)
+        val latest = EditorTextSnapshot(updatedIndex, 2, owner)
         val updated = checkNotNull(EditorTextMateHighlighter.highlight(latest, rules))
+        assertSame(latest, updated.text)
         assertTrue(updated.version > first.version)
-        assertEquals(EditorTokenKind.STRING, updated.kindAt(latest.toString().indexOf("输入中")))
-        document.finishComposingText()
-        assertSame(latest, document.snapshot())
-        assertFalse(document.hasComposingRegion())
+        assertEquals(EditorTokenKind.STRING, updated.kindAt(updatedText.indexOf("输入中")))
+        assertEquals(original, first.text.toString())
+        assertEquals(EditorTokenKind.NUMBER, first.kindAt(original.indexOf("42")))
     }
 
     @Test fun repeatedRequestsDuringJavascriptTokenizationKeepTheCurrentVersionPublishable() {
