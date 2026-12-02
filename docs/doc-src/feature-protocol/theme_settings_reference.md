@@ -1,6 +1,6 @@
 # 主题设置只读参数目录
 
-本目录与 [制作手册](theme_authoring_guide.md) 配套，依据 `3005a7d7` 的主题快照、默认值、玻璃参数与分享白名单核对。它列出当前主题设置中可供脚本读取的已知键，不给 JS 增加写配置能力。
+本目录与 [制作手册](theme_authoring_guide.md) 配套，按 `dev@0a7e31d849375f6620f26798824be1e030e3094b` 的主题快照、默认值、玻璃参数与分享白名单核对。它列出当前主题设置中可供脚本读取的已知键，不给 JS 增加写配置能力。
 
 `context.settings` 分为 `strings/booleans/ints/floats` 四张递归冻结的映射。下面的键写在对应映射中读取，例如 `context.settings.strings.input_style`；不要把这些键直接加进 `theme.json`。改变这些选项使用原主题页，脚本只根据它们计算并返回 Appearance。
 

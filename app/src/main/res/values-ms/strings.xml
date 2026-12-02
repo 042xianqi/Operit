@@ -6352,8 +6352,8 @@
     <string name="quick_plugin_creator_title">Cipta Plugin Anda Dengan Pantas</string>
     <string name="quick_plugin_creator_desc">Tidak jumpa plugin yang diingini di dalam terbina atau pasaran? Cipta sendiri!</string>
     <string name="quick_plugin_creator_step1_title">1. Kemas kini atau muat turun pakej cipta Skill</string>
-    <string name="quick_plugin_creator_step1_desc">Selepas mengklik butang, `install_or_update.js` akan dimuat turun secara automatik, dan operit_editor akan memanggil debug_run_sandbox_script untuk melaksanakan pemasangan atau kemas kini.</string>
-    <string name="quick_plugin_creator_run_setup">Muat turun dan laksana secara automatik</string>
+    <string name="quick_plugin_creator_step1_desc">Pasang atau kemas kini kemahiran penciptaan pakej. Kejayaan hanya dipaparkan selepas dokumentasi lengkap, pengisytiharan jenis dan contoh disahkan.</string>
+    <string name="quick_plugin_creator_run_setup">Pasang atau kemas kini</string>
     <string name="quick_plugin_creator_setup_success">Pemasangan atau kemas kini pakej cipta Skill selesai</string>
     <string name="quick_plugin_creator_step2_title">2. Masukkan keperluan untuk mula mencipta</string>
     <string name="quick_plugin_creator_requirement_hint">Contoh: Buat alat yang boleh menyusun gambar dalam direktori muat turun secara pukal dan menjana indeks</string>
@@ -8627,4 +8627,8 @@
     <string name="voice_message_finishing">Menamatkan rakaman…</string>
     <string name="studio_background_blur_hint">Hanya latar belakang dikaburkan; teks dan kawalan kekal jelas.</string>
     <string name="studio_background_blur_inherit_hint">Tambah isian atau lapisan latar belakang tersendiri untuk melaraskan kekaburan. Latar belakang yang diwarisi menggunakan tetapan sumber.</string>
+    <string name="workspace_editor_format_json">Format</string>
+    <string name="workspace_editor_matching_bracket">Pergi ke kurungan sepadan</string>
+    <string name="studio_project_options">Pilihan projek</string>
+    <string name="studio_source_problem">Butiran masalah</string>
 </resources>

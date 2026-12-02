@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="token_attempt_label">Attempt</string>
+    <string name="token_attempt_number">Attempt %1$d</string>
+    <string name="token_attempt_call_id">Call ID</string>
+    <string name="token_attempt_error_domain">Error source</string>
+    <string name="token_attempt_http_status">HTTP status</string>
+    <string name="token_attempt_error_code">Error code</string>
+    <string name="token_attempt_error_type">Error type</string>
+    <string name="token_attempt_error_reason">Error reason</string>
+    <string name="token_attempt_domain_http">HTTP response</string>
+    <string name="token_attempt_domain_transport">Network transport</string>
+    <string name="token_attempt_domain_client">Client</string>
+    <string name="token_attempt_domain_protocol">Response protocol</string>
+    <string name="token_attempt_domain_provider">Provider</string>
+    <string name="token_attempt_domain_unclassified">Unclassified</string>
+    <string name="token_attempt_counting_note">New requests count each attempt, including failed retries. Historical records keep their original scope.</string>
+</resources>

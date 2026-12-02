@@ -82,7 +82,7 @@ Linux/macOS:
 
 补充说明：
 - `@params.json` 是当前最稳的传参方式，尤其适合 Windows / PowerShell
-- 如果使用 `run_sandbox_script.*` 或包内的 `debug_run_sandbox_script` 并传 `source_code`，代码会按“顶层脚本”执行
+- 如果使用 `run_sandbox_script.*` 或通过 `operit_editor:operit_editor` 的 `script run` 命令传入含 `source_code` 的 JSON 正文，代码会按“顶层脚本”执行
 - 这类内联脚本里应使用 `console.log(...)`、`emit(...)`、`complete(...)`
 - 不要直接写 `params.xxx` 或 `intermediate(...)`
 

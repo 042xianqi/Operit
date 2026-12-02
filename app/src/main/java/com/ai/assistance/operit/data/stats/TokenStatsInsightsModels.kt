@@ -44,6 +44,13 @@ data class TokenStatsRequestRow(
     val cost: TokenStatsCostSummary,
     val peakPeriod: TokenStatsPeakPeriod,
     val longContext: Boolean?,
+    val callId: String? = null,
+    val attemptNumber: Int? = null,
+    val errorDomain: String? = null,
+    val errorCode: String? = null,
+    val errorType: String? = null,
+    val errorMessage: String? = null,
+    val httpStatus: Int? = null,
 )
 
 data class TokenStatsRequestPage(

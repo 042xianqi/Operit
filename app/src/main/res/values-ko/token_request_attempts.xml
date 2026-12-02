@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="token_attempt_label">시도 번호</string>
+    <string name="token_attempt_number">%1$d번째 시도</string>
+    <string name="token_attempt_call_id">호출 ID</string>
+    <string name="token_attempt_error_domain">오류 출처</string>
+    <string name="token_attempt_http_status">HTTP 상태</string>
+    <string name="token_attempt_error_code">오류 코드</string>
+    <string name="token_attempt_error_type">오류 유형</string>
+    <string name="token_attempt_error_reason">오류 원인</string>
+    <string name="token_attempt_domain_http">HTTP 응답</string>
+    <string name="token_attempt_domain_transport">네트워크 전송</string>
+    <string name="token_attempt_domain_client">클라이언트</string>
+    <string name="token_attempt_domain_protocol">응답 프로토콜</string>
+    <string name="token_attempt_domain_provider">공급자</string>
+    <string name="token_attempt_domain_unclassified">미분류</string>
+    <string name="token_attempt_counting_note">새 요청은 실패한 재시도를 포함하여 각 시도를 집계합니다. 이전 기록은 기존 집계 범위를 유지합니다.</string>
+</resources>

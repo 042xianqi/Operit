@@ -24,10 +24,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.data.theme.script.ThemeScriptViewport
 import com.ai.assistance.operit.data.theme.script.ThemeScriptContract
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.LocalThemePreviewUserName
 import com.ai.assistance.operit.ui.features.management.settings.screens.theme.workbench.ThemePreviewBackground
@@ -42,6 +44,10 @@ import io.github.fletchmckee.liquid.rememberLiquidState
 @Composable
 internal fun StudioPreview(state: ThemeStudioState, viewport: IntSize, modifier: Modifier = Modifier, fullScreen: Boolean = false) {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val scriptViewport = remember(viewport, density.density, density.fontScale) {
+        ThemeScriptViewport.fromPixels(viewport.width, viewport.height, density.density, density.fontScale)
+    }
     val values by state.session.values.collectAsState()
     val userName by state.session.globalUserNameFlow.collectAsState()
     val current = LocalThemePreferenceSnapshot.current
@@ -56,7 +62,7 @@ internal fun StudioPreview(state: ThemeStudioState, viewport: IntSize, modifier:
     StudioPreviewCanvas(viewport, modifier.padding(horizontal = 12.dp, vertical = 8.dp), fitWidth = !fullScreen, focusTarget = state.target.id) {
         CompositionLocalProvider(LocalIsThemePagePreview provides true, LocalThemePreferenceSnapshot provides snapshot, LocalLiquidGlassBackdrop provides backdrop, LocalWaterGlassState provides water) {
             MaterialTheme(colorScheme = colors, typography = typography) {
-                ThemeScriptHost(snapshot, draft = state.bundle) {
+                ThemeScriptHost(snapshot, draft = state.bundle, viewport = scriptViewport) {
                     val previewStates = if (state.target.kind == StudioKind.Surface && state.property == StudioProperty.States) {
                         val ids = if (state.target.id == "iconButton") ThemeScriptContract.actionButtonIds + "iconButton" else setOf(state.target.id)
                         ids.associateWith { state.previewState }

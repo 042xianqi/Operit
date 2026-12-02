@@ -1639,8 +1639,8 @@
     <string name="quick_plugin_creator_title">プラグインをすばやく作成する</string>
     <string name="quick_plugin_creator_desc">必要なプラグインが組み込みまたは市販で見つかりませんか?欲しいものを作りましょう！</string>
     <string name="quick_plugin_creator_step1_title">1. パッケージ作成スキルを更新またはダウンロードします</string>
-    <string name="quick_plugin_creator_step1_desc">ボタンをクリックすると、「install_or_update.js」が自動的にダウンロードされ、operit_editor の debug_run_sandbox_script が呼び出され、インストールまたはアップデートが実行されます。</string>
-    <string name="quick_plugin_creator_run_setup">自動的にダウンロードして実行する</string>
+    <string name="quick_plugin_creator_step1_desc">パッケージ作成スキルをインストールまたは更新します。開発ドキュメント、型定義、サンプルがすべて検証されると成功が表示されます。</string>
+    <string name="quick_plugin_creator_run_setup">インストールまたは更新</string>
     <string name="quick_plugin_creator_pull_skill_update">プルスキルのアップデート</string>
     <string name="quick_plugin_creator_setup_success">パッケージ作成スキルのインストールまたはアップデートが完了しました</string>
     <string name="quick_plugin_creator_setup_failed">パッケージオーサリングスキルのインストールまたは更新に失敗しました</string>
@@ -8465,4 +8465,8 @@
     <string name="voice_message_finishing">録音を終了中…</string>
     <string name="studio_background_blur_hint">背景だけをぼかし、文字やコントロールは鮮明に保ちます。</string>
     <string name="studio_background_blur_inherit_hint">独立した背景の塗りつぶしまたはレイヤーを追加すると調整できます。継承した背景は継承元のぼかし設定を使用します。</string>
+    <string name="workspace_editor_format_json">整形</string>
+    <string name="workspace_editor_matching_bracket">対応する括弧へ移動</string>
+    <string name="studio_project_options">プロジェクトのオプション</string>
+    <string name="studio_source_problem">問題の詳細</string>
 </resources>

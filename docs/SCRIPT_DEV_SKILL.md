@@ -7,96 +7,57 @@ description: 用于 Operit Sandbox Package 开发。
 
 ## 第一部分：安装与更新
 
-这个 skill 的安装与更新脚本只同步完整 ToolPkg 开发文档、最新类型声明和内置示例，不再下载旧版 guide。
+使用带完整安装器的新 APK，在“包管理 → 脚本 → 快速创作你的插件”点击“安装或更新”。安装器、技能说明和类型声明随 APK 提供，界面通过宿主的结构化 `script run` 命令执行，明确等待最多 600000 ms。
 
-安装与更新都走同一个脚本：
+安装器不依赖旧的枚举工具。完整开发文档来自 `3316891527/OperitAI-Toolpkg-Dev-Docs`，示例包来自 `3316891527/Operit` 的 `app/src/main/assets/packages/`。每次安装先固定各仓库 `main` 的提交，再按完整目录树下载；正文、README、LICENSE、嵌套目录和配套素材均保留。类型声明来自当前 APK，以便对照当前宿主。
 
-- 先把安装脚本下载到本地
-- 再通过 `operit_editor` 这个 package 里的 `debug_run_sandbox_script` 工具运行它
-- 脚本会自动创建目录，并更新 `SKILL.md`、完整 `references/toolpkg_developer_documentation/`、`types/*.d.ts` 和示例包
+已经安装后，也可以先激活 `operit_editor` 包，再调用 `operit_editor:operit_editor` 手动更新。参数示例：
 
-完整开发文档现在直接来自独立文档仓库 `3316891527/OperitAI-Toolpkg-Dev-Docs` 的 `main` 分支，以 `references/toolpkg_developer_documentation/index.md` 为入口；`types` 目录继续保留，供快速定位声明使用。重跑脚本时也会清理本地残留的旧 guide 文件。
-
-这里说的“执行”，指的是：
-
-- 不是用 shell 执行
-- 不是直接打开这个 `.js` 文件
-- 而是调用 `operit_editor:debug_run_sandbox_script`
-
-也就是先确保 `operit_editor` 这个 package 可用，再让它执行 `/sdcard/Download/Operit/skills/SandboxPackage_DEV/scripts/install_or_update.js`
-
-最终目录应当长这样：
-
-```text
-/sdcard/Download/Operit/skills/SandboxPackage_DEV/
-  SKILL.md
-  examples/
-    packages/
-      12306.js
-      operit_editor.js
-      ...
-  references/
-    toolpkg_developer_documentation/
-      index.md
-      01_getting_started/
-        quick_start.md
-      02_package_model/
-        ...
-      03_runtime/
-        ...
-      04_modules/
-        ...
-      05_hooks/
-        ...
-      06_ui_and_compose/
-        ...
-      07_types_and_libraries/
-        ...
-      08_examples/
-        ...
-      09_compatibility/
-        ...
-  types/
-    index.d.ts
-    core.d.ts
-    ...
-  scripts/
-    install_or_update.js
+```json
+{
+  "args": [
+    "script",
+    "run",
+    "{\"source_path\":\"/sdcard/Download/Operit/skills/SandboxPackage_DEV/scripts/install_or_update.js\",\"wait_ms\":600000}"
+  ]
+}
 ```
 
-首次安装时，按下面顺序做：
+`args` 是字符串数组，最后一项是完整 JSON 正文。不要按 shell 命令拼接；只传 `source_path` 而不提供 `wait_ms` 会采用宿主的短默认等待，不适合完整资料安装。该安装器需要同版本 APK 中的安装资产和文件校验接口，单独从稳定分支下载旧脚本不能补齐宿主能力。
 
-1. 先创建 `/sdcard/Download/Operit/skills/SandboxPackage_DEV/scripts/`
-2. 用 `download_file` 下载 `https://cdn.jsdelivr.net/gh/3316891527/Operit@main/tools/sandboxpackage_dev_install_or_update.js`
-3. 保存为 `/sdcard/Download/Operit/skills/SandboxPackage_DEV/scripts/install_or_update.js`
-4. 调用 `operit_editor` 的 `debug_run_sandbox_script`
-5. 把 `source_path` 设为 `/sdcard/Download/Operit/skills/SandboxPackage_DEV/scripts/install_or_update.js`
-6. 等脚本执行完成
+最终目录如下：
 
-如果当前环境里没有直接暴露这个工具名，就先使用 `use_package` 调用 `operit_editor`，再执行 `debug_run_sandbox_script`。
+```text
+SandboxPackage_DEV/
+	SKILL.md
+	install-manifest.json
+	examples/
+		packages/
+			operit_editor.js
+			...
+	references/
+		toolpkg_developer_documentation/
+			index.md
+			README.md
+			LICENSE
+			01_getting_started/
+				quick_start.md
+			...
+	types/
+		index.d.ts
+		core.d.ts
+		...
+	scripts/
+		install_or_update.js
+```
 
-这个安装脚本会自动处理下面这些内容：
+完整文档以 `references/toolpkg_developer_documentation/index.md` 为入口，不再固定为某个篇数。当前候选调查时，文档仓库有 47 个文件；实际数量与来源提交记录在 `install-manifest.json`，安装时以实时完整目录为准。
 
-- 创建 `SandboxPackage_DEV` 目录
-- 下载并更新 `SKILL.md`
-- 同步并更新 `examples/packages/` 下的示范文件
-- 下载并更新 `references/toolpkg_developer_documentation/` 下的完整开发文档（根目录 `index.md` 加 9 个章节目录，共 45 个 Markdown 文件）
-- 下载并更新 `types/` 下全部类型文件
-- 清理 `references/` 下残留的旧版 guide 文件
+每个远端文件下载后均校验原始字节数及 Git blob SHA-1。下载失败、文件内容不符、目录树截断或入口缺失都会报告失败；返回“脚本正常完成”不能代替业务安装成功。界面只有收到全部资料校验通过的安装回执才显示成功。
 
-其中 `examples/packages/` 里的内容是 Operit 当前内置的包和脚本示范文件。
+完整资料先准备在 `/sdcard/Download/Operit/.skill-install/SandboxPackage_DEV/<安装标识>/`。完成后切换正式技能目录，旧版本保存在 `/sdcard/Download/Operit/.skill-backups/SandboxPackage_DEV/<安装标识>/`，路径同时记录在回执中。已有自定义脚本和其他非安装器管理的文件会保留。失败时正式资料不由半成品替换，已启动的并行下载也要全部结束后才返回错误。
 
-- 它们主要用于参考写法，不是让你直接在这里改线上生效
-- 当你要自定义自己的 Sandbox Package 时，可以把这些文件当作示例来对照结构、元数据、工具实现方式和返回格式
-- 如果内置包更新了，重新运行安装脚本即可把这些示范文件同步到本地 skill 里
-
-更新时按下面规则处理：
-
-1. 每次正式开始新的 Sandbox Package 开发任务前，必须优先重新下载一次安装脚本，再重新运行本地脚本
-   - 安装脚本下载地址：`https://cdn.jsdelivr.net/gh/3316891527/Operit@main/tools/sandboxpackage_dev_install_or_update.js`
-   - 安装脚本保存位置：`/sdcard/Download/Operit/skills/SandboxPackage_DEV/scripts/install_or_update.js`
-2. 如果怀疑完整开发文档、types 或 `SKILL.md` 已经过旧，也重新运行这个脚本
-3. 如果本地 skill 目录缺文件、文件名不对、或者内容明显陈旧，不要手动零散修补，直接重跑安装脚本
+开始新的 Sandbox Package 开发任务前，先从应用更新技能，或重新执行当前本地安装器。若怀疑资料陈旧或缺失，统一重跑并核对清单，不要用零散文件掩盖一次失败的安装。当前 APK 的类型声明、在线文档来源和示例来源分别记录，不应将安装成功理解为示例已在设备启用。
 
 下载完以后，查资料时默认这样做：
 
@@ -182,7 +143,7 @@ description: 用于 Operit Sandbox Package 开发。
 9. 用 `types/` 里的定义约束参数、返回值、可调用能力和结果结构
    - 查阅路径是 `/sdcard/Download/Operit/dev_package/types/`
    - 项目源码中引用类型模块时按相对路径写 `../types/...`、`../../types/...` 等实际层级
-10. 如果对代码片段或接口行为不确定，先用 `operit_editor` 的 `debug_run_sandbox_script` 做最小片段验证，再并回正式脚本或 ToolPkg
+10. 如果对代码片段或接口行为不确定，先用 `operit_editor:operit_editor` 的 `script run` 命令 做最小片段验证，再并回正式脚本或 ToolPkg
 11. 开始写包时，优先遵循最新本地 types 和完整开发文档，不要依赖旧记忆
 12. 如果最终产物是普通 JS 包脚本，需要根据需求撰写 `main` 函数，并在交付前自行完成测试
 

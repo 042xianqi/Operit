@@ -6193,8 +6193,8 @@
     <string name="quick_plugin_creator_title">Crie seu plugin rapidamente</string>
     <string name="quick_plugin_creator_desc">Não encontrou o plugin que deseja no sistema ou na loja? Crie o seu próprio!</string>
     <string name="quick_plugin_creator_step1_title">1. Atualize ou baixe o pacote para criar a Skill</string>
-    <string name="quick_plugin_creator_step1_desc">Ao clicar no botão, o `install_or_update.js` será baixado automaticamente e o debug_run_sandbox_script do operit_editor será chamado para executar a instalação ou atualização.</string>
-    <string name="quick_plugin_creator_run_setup">Baixar e executar automaticamente</string>
+    <string name="quick_plugin_creator_step1_desc">Instale ou atualize a habilidade de criação de pacotes. O sucesso só é exibido após verificar toda a documentação, as declarações de tipos e os exemplos.</string>
+    <string name="quick_plugin_creator_run_setup">Instalar ou atualizar</string>
     <string name="quick_plugin_creator_setup_success">Instalação ou atualização da Skill de criação de pacotes concluída</string>
     <string name="quick_plugin_creator_step2_title">2. Insira os requisitos para começar a criar</string>
     <string name="quick_plugin_creator_requirement_hint">Exemplo: crie uma ferramenta para organizar em lote imagens do diretório de download e gerar um índice</string>
@@ -8468,4 +8468,8 @@
     <string name="voice_message_finishing">Finalizando gravação…</string>
     <string name="studio_background_blur_hint">Apenas o fundo fica desfocado; o texto e os controles permanecem nítidos.</string>
     <string name="studio_background_blur_inherit_hint">Adicione um preenchimento ou uma camada de fundo independente para ajustar o desfoque. Fundos herdados usam a configuração de origem.</string>
+    <string name="workspace_editor_format_json">Formatar</string>
+    <string name="workspace_editor_matching_bracket">Ir para o delimitador correspondente</string>
+    <string name="studio_project_options">Opções do projeto</string>
+    <string name="studio_source_problem">Detalhes do problema</string>
 </resources>

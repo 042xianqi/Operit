@@ -20,6 +20,8 @@ on:
       - ci/script/download_android_dependencies.sh
       - ci/script/prepare_android_dependencies.py
       - ci/test/code_runner.test.cjs
+      - ci/test/sandbox_package_installer.test.cjs
+      - tools/sandboxpackage_dev_install_or_update.js
       - ci/test/workspace_change_context.test.cjs
       - ci/mermaid-native/**
       - ci/markdown-native/**
@@ -92,7 +94,7 @@ jobs:
           node-version: '22'
 
       - name: Run Code Runner regression tests
-        run: node --test ci/test/code_runner.test.cjs ci/test/test_openai_draw_optional_frames.cjs ci/test/shell_command_bridge.test.cjs ci/test/workspace_change_context.test.cjs ci/test/web_visit_blocking.test.cjs
+        run: node --test ci/test/code_runner.test.cjs ci/test/test_openai_draw_optional_frames.cjs ci/test/shell_command_bridge.test.cjs ci/test/workspace_change_context.test.cjs ci/test/web_visit_blocking.test.cjs ci/test/sandbox_package_installer.test.cjs
 
   mermaid-native:
     name: Markdown and Mermaid native core

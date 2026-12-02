@@ -1855,7 +1855,11 @@
       "sha": "210541906e5a96ab39f9c753f921b1bd35f4138b",
       "source": "https://github.com/microsoft/vscode/blob/210541906e5a96ab39f9c753f921b1bd35f4138b/extensions/javascript/syntaxes/JavaScript.tmLanguage.json",
       "isLanguage": true,
-      "sha256": "a30cb0504491961b3d1bc99971daa5c2aedc7387f4782b567e1f0ac47aa83cba"
+      "sha256": "8db76dccce5c6aac7c81702531093fa696b26ccebd39e3f3d281404878816d56",
+      "upstreamSha256": "a30cb0504491961b3d1bc99971daa5c2aedc7387f4782b567e1f0ac47aa83cba",
+      "localChanges": [
+        "将 import、const 和 using 的结束规则改写为 Joni 支持的顶层后向断言分支，保留词边界和跨行声明终止语义。"
+      ]
     },
     {
       "byteSize": 4769,
@@ -1994,7 +1998,11 @@
       "sha": "210541906e5a96ab39f9c753f921b1bd35f4138b",
       "source": "https://github.com/microsoft/vscode/blob/210541906e5a96ab39f9c753f921b1bd35f4138b/extensions/javascript/syntaxes/JavaScriptReact.tmLanguage.json",
       "isLanguage": true,
-      "sha256": "e1a2dadc98b5750946aca0a754a974216fb0d7d5d0c9bdb9d9ad19450a56322b"
+      "sha256": "eaecbc76bc1b32e725afc45c64effc54a194f28b58569edde49317b0b68739b9",
+      "upstreamSha256": "e1a2dadc98b5750946aca0a754a974216fb0d7d5d0c9bdb9d9ad19450a56322b",
+      "localChanges": [
+        "将 import、const 和 using 的结束规则改写为 Joni 支持的顶层后向断言分支，保留词边界和跨行声明终止语义。"
+      ]
     },
     {
       "aliases": [
@@ -3933,7 +3941,11 @@
       "sha": "210541906e5a96ab39f9c753f921b1bd35f4138b",
       "source": "https://github.com/microsoft/vscode/blob/210541906e5a96ab39f9c753f921b1bd35f4138b/extensions/typescript-basics/syntaxes/TypeScriptReact.tmLanguage.json",
       "isLanguage": true,
-      "sha256": "367120b5adb2fe51f4c4b3edcab86e569e5a1e2a6c3652e318ba52281033fddd"
+      "sha256": "28eb8bc63a61c942ec51d1a3eb64718852b9a358493baf38b74232cbebf4e510",
+      "upstreamSha256": "367120b5adb2fe51f4c4b3edcab86e569e5a1e2a6c3652e318ba52281033fddd",
+      "localChanges": [
+        "将 import、const 和 using 的结束规则改写为 Joni 支持的顶层后向断言分支，保留词边界和跨行声明终止语义。"
+      ]
     },
     {
       "byteSize": 3578,
@@ -3986,7 +3998,11 @@
       "sha": "210541906e5a96ab39f9c753f921b1bd35f4138b",
       "source": "https://github.com/microsoft/vscode/blob/210541906e5a96ab39f9c753f921b1bd35f4138b/extensions/typescript-basics/syntaxes/TypeScript.tmLanguage.json",
       "isLanguage": true,
-      "sha256": "e86e45f551919f50ac5e5cf89990c3520877305b35708294de5ae83c9b6ca559"
+      "sha256": "d12cf5273ed2f56a3b06d104baacaaf7cff654b113f2e0a3797acf2f3303c9a9",
+      "upstreamSha256": "e86e45f551919f50ac5e5cf89990c3520877305b35708294de5ae83c9b6ca559",
+      "localChanges": [
+        "将 import、const 和 using 的结束规则改写为 Joni 支持的顶层后向断言分支，保留词边界和跨行声明终止语义。"
+      ]
     },
     {
       "aliases": [

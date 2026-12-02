@@ -24,7 +24,7 @@ interface TextStreamEventCarrier {
     val eventChannel: SharedStream<TextStreamEvent>
 }
 
-/** Marks a replacement stream with content already rendered before a rollback. */
+/** 为回滚或重订阅恢复标记已经投影完成的可见前缀。 */
 internal interface StreamRollbackPrefix {
     val rollbackPrefix: String
 }
@@ -153,7 +153,7 @@ fun Stream<Char>.withTextEventChannel(eventChannel: SharedStream<TextStreamEvent
     return DelegatingRevisableCharStream(this, eventChannel)
 }
 
-/** 回滚前缀只标记恢复位置，包装后保留字符流或文本块流的元素类型。 */
+/** 可见前缀只标记恢复位置，包装后保留字符流或文本块流的元素类型。 */
 internal fun <T> Stream<T>.withRollbackPrefix(rollbackPrefix: String): Stream<T> {
     if (this is StreamRollbackPrefix && this.rollbackPrefix == rollbackPrefix) {
         return this

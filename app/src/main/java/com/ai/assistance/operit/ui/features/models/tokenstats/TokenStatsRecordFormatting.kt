@@ -71,3 +71,26 @@ internal fun insightsConfigurationName(configId: String, state: TokenStatsUiStat
 
 internal fun insightsDate(timestamp: Long, zone: ZoneId, pattern: String = "MM/dd HH:mm"): String =
     Instant.ofEpochMilli(timestamp).atZone(zone).format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
+
+@Composable
+internal fun insightsErrorDomain(domain: String?): String = stringResource(when (domain) {
+    "HTTP" -> R.string.token_attempt_domain_http
+    "TRANSPORT" -> R.string.token_attempt_domain_transport
+    "CLIENT" -> R.string.token_attempt_domain_client
+    "PROTOCOL" -> R.string.token_attempt_domain_protocol
+    "PROVIDER" -> R.string.token_attempt_domain_provider
+    "UNCLASSIFIED" -> R.string.token_attempt_domain_unclassified
+    else -> R.string.token_insights_not_recorded
+})
+
+@Composable
+internal fun insightsRequestError(row: TokenStatsRequestRow): String {
+    val parts = listOfNotNull(
+        row.httpStatus?.let { "HTTP $it" },
+        row.errorCode,
+        row.errorType,
+        row.errorMessage?.takeIf { it.isNotBlank() },
+    )
+    return if (parts.isEmpty()) stringResource(R.string.token_insights_not_recorded)
+        else parts.joinToString(" · ")
+}

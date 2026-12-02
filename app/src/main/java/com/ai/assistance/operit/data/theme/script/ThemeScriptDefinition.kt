@@ -19,6 +19,7 @@ data class ThemeScriptContext(
     val mode: String,
     val colors: Map<String, String>,
     val settings: ThemeScriptSettings,
+    val viewport: ThemeScriptViewport,
     val appearance: ThemeScriptAppearance = ThemeScriptAppearance(1),
 )
 

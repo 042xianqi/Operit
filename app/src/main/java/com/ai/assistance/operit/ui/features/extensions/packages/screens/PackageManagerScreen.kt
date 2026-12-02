@@ -116,7 +116,6 @@ private data class PackageManagerSnapshot(
 
 private suspend fun runQuickPluginCreatorSetupAndPublishResult(
     context: android.content.Context,
-    packageManager: PackageManager,
     toolHandler: AIToolHandler,
     onRunningChange: (Boolean) -> Unit,
     onResult: (ToolResult?) -> Unit,
@@ -128,7 +127,6 @@ private suspend fun runQuickPluginCreatorSetupAndPublishResult(
         withContext(Dispatchers.IO) {
             runQuickPluginCreatorSetup(
                 context = context,
-                packageManager = packageManager,
                 toolHandler = toolHandler
             )
         }
@@ -1218,7 +1216,6 @@ fun PackageManagerScreen(
                         scope.launch {
                             runQuickPluginCreatorSetupAndPublishResult(
                                 context = context,
-                                packageManager = packageManager,
                                 toolHandler = toolHandler,
                                 onRunningChange = { quickPluginSetupRunning = it },
                                 onResult = { quickPluginSetupResult = it },

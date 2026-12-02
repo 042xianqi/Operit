@@ -151,8 +151,8 @@ object TokenStatsInsightsService {
         selection("status", filter.statuses)
         selection("(provider || ':' || model)", params.providerModels)
         if (filter.search.isNotBlank()) {
-            clauses += "(instr(lower(model), lower(?)) > 0 OR instr(lower(configId), lower(?)) > 0 OR instr(lower(id), lower(?)) > 0)"
-            repeat(3) { args += filter.search.trim() }
+            clauses += "(instr(lower(model), lower(?)) > 0 OR instr(lower(configId), lower(?)) > 0 OR instr(lower(id), lower(?)) > 0 OR instr(lower(callId), lower(?)) > 0 OR instr(lower(errorDomain), lower(?)) > 0 OR instr(lower(errorCode), lower(?)) > 0 OR instr(lower(errorType), lower(?)) > 0 OR instr(lower(errorMessage), lower(?)) > 0 OR instr(CAST(httpStatus AS TEXT), ?) > 0)"
+            repeat(9) { args += filter.search.trim() }
         }
         return Query(UNIFIED + " SELECT * FROM unified WHERE " + clauses.joinToString(" AND "), args)
     }
@@ -387,6 +387,9 @@ object TokenStatsInsightsService {
         val cost = if (fact) insightsCost(record, pricing, params) else TokenStatsCostSummary(params.targetCurrency, 0.0, record.requestCount, record.requestCount, params.manualRate, emptyMap())
         return TokenStatsRequestRow(
             id = requireNotNull(cursor.text("id")), requestId = cursor.text("requestId"), occurredAtMs = record.occurredAtMs, configId = record.configId, provider = record.provider, model = record.model, requestCount = record.requestCount, hasUsageFact = fact, isLegacyAggregate = cursor.number("isLegacyAggregate") == 1L,
+            callId = cursor.text("callId"), attemptNumber = cursor.number("attemptNumber")?.toInt(),
+            errorDomain = cursor.text("errorDomain"), errorCode = cursor.text("errorCode"),
+            errorType = cursor.text("errorType"), errorMessage = cursor.text("errorMessage"), httpStatus = cursor.number("httpStatus")?.toInt(),
             status = cursor.text("status"), functionType = cursor.text("functionType"), executionModel = cursor.text("executionModel"), firstTokenLatencyMs = cursor.number("firstTokenLatencyMs"), durationMs = cursor.number("durationMs"), successfulAttempt = cursor.number("successfulAttempt")?.toInt(), observedAttemptNumbers = cursor.text("observedAttemptNumbers"),
             uncachedInputTokens = record.uncachedInputTokens, cachedInputTokens = record.cachedInputTokens, cacheWriteTokens = record.cacheWriteTokens, totalInputTokens = totalInput, outputTokens = record.outputTokens, totalTokens = insightsKnownSum(totalInput, record.outputTokens), cost = cost, peakPeriod = insightsPeak(record, pricing), longContext = if (fact) insightsLongContext(record, pricing) else null,
         )
@@ -407,13 +410,15 @@ object TokenStatsInsightsService {
                 CASE WHEN f.id IS NOT NULL THEN f.cachedInputTokens ELSE l.cachedInputTokens END AS cachedInputTokens,
                 CASE WHEN f.id IS NOT NULL THEN f.cacheWriteTokens ELSE l.cacheWriteTokens END AS cacheWriteTokens,
                 CASE WHEN f.id IS NOT NULL THEN f.totalInputTokens ELSE l.totalInputTokens END AS totalInputTokens,
-                CASE WHEN f.id IS NOT NULL THEN f.outputTokens ELSE l.outputTokens END AS outputTokens
+                CASE WHEN f.id IS NOT NULL THEN f.outputTokens ELSE l.outputTokens END AS outputTokens,
+                l.callId, l.attemptNumber, l.errorDomain, l.errorCode, l.errorType, l.errorMessage, l.httpStatus
             FROM token_request_logs l LEFT JOIN token_usage_records f ON f.requestId = l.requestId
             UNION ALL
             SELECT 'history:' || f.id, f.requestId, f.occurredAtMs, f.configId, f.provider, f.model, f.requestCount, 1,
                 CASE WHEN f.importKey IS NOT NULL OR f.requestCount != 1 OR f.occurredAtMs IS NULL THEN 1 ELSE 0 END,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                f.uncachedInputTokens, f.cachedInputTokens, f.cacheWriteTokens, f.totalInputTokens, f.outputTokens
+                f.uncachedInputTokens, f.cachedInputTokens, f.cacheWriteTokens, f.totalInputTokens, f.outputTokens,
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL
             FROM token_usage_records f WHERE NOT EXISTS (SELECT 1 FROM token_request_logs l WHERE l.requestId = f.requestId)
         ), unified AS (
             SELECT raw.*,

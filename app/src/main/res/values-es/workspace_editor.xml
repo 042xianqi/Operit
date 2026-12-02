@@ -61,4 +61,6 @@
     <string name="workspace_editor_section_tools">Sintaxis y herramientas</string>
     <string name="workspace_editor_section_files">Detección de archivos</string>
     <string name="workspace_editor_highlight_failed">No se pudo resaltar la sintaxis de %1$s: %2$s</string>
+    <string name="workspace_editor_toggle_fold">Plegar/desplegar el bloque actual</string>
+    <string name="workspace_editor_expand_all_folds">Desplegar todos los bloques</string>
 </resources>

@@ -222,7 +222,7 @@ OPERIT_RESULT_WAIT_SECONDS=30 ./execute_js.sh path/to/your/script.js functionNam
 
 ## Sandbox Script Debug Notes
 
-When you use `run_sandbox_script.sh` / `run_sandbox_script.bat`, or call package tools such as `operit_editor:debug_run_sandbox_script` with `source_code`, the code is executed as a **top-level script snippet**, not as `function(params) { ... }`.
+When you use `run_sandbox_script.sh` / `run_sandbox_script.bat`, or call `operit_editor:operit_editor` using `script run` and a JSON body containing `source_code`, the code is executed as a **top-level script snippet**, not as `function(params) { ... }`.
 
 That means:
 
@@ -246,7 +246,7 @@ complete({
 If you need parameter-driven logic, prefer one of these approaches:
 
 - Use `execute_js.*` and call an exported function like `function myFunc(params) { ... }`
-- Use `debug_run_sandbox_script` with `source_path` and put the logic in a real script file
+- Use `script run` with a JSON body containing `source_path` and put the logic in a real script file
 - Keep `source_code` for quick top-level smoke tests, logging, and minimal one-off checks
 
 ## Purpose And Invocation
