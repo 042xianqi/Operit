@@ -10,16 +10,20 @@ import android.os.Looper
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.textmate.TextMateGrammarRegistry
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.textmate.EditorTextMateRequests
 import java.io.File
+import java.io.Reader
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 internal class EditorSyntaxHighlighter(
-    private val assets: AssetManager,
+    assets: AssetManager,
     initialLanguage: String,
     private val onFailure: (EditorTextSnapshot, String, Exception) -> Unit,
     private val configurationDirectory: File? = null,
+    private val openGrammar: (String) -> Reader = { path ->
+        assets.open("workspace-textmate/$path").bufferedReader(Charsets.UTF_8)
+    },
     private val onResult: (HighlightSnapshot) -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -109,7 +113,7 @@ internal class EditorSyntaxHighlighter(
                 }
                 // 获焦或重复保存配置可以重读文件。同一组输入继续使用已有的分词规则。
                 if (previous != null && previous.configuration == configuration) previous
-                else TextMateGrammarRegistry(configuration) { assets.open("workspace-textmate/$it").bufferedReader(Charsets.UTF_8) }
+                else TextMateGrammarRegistry(configuration, openGrammar)
             }
         }
         return checkNotNull(loadedRegistry).getOrThrow()
@@ -165,6 +169,7 @@ internal class EditorSyntaxHighlighter(
         latestText = null
         mainHandler.removeCallbacksAndMessages(null)
         synchronized(observerLock) { observer?.stopWatching(); observer = null }
-        executor.shutdownNow()
+        // released 已使待处理请求和回调失效。让当前读取自然结束，保护首次打开 APK 的类加载器。
+        executor.shutdown()
     }
 }

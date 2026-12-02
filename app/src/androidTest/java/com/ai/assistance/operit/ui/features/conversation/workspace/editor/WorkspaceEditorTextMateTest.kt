@@ -7,6 +7,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -160,6 +162,58 @@ class WorkspaceEditorTextMateTest {
             instrumentation.runOnMainSync { highlighter.release() }
         }
     }
+    @Test fun releaseDuringResourceLoadingLetsTheReadFinishAndTheNextEditorHighlight() {
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val worker = AtomicReference<Thread>()
+        val tableBytes = AtomicInteger(0)
+        val obsoleteCallbacks = AtomicInteger(0)
+        val ready = CountDownLatch(1)
+        val freshResult = AtomicReference<HighlightSnapshot>()
+        val freshError = AtomicReference<Exception>()
+        lateinit var first: EditorSyntaxHighlighter
+        var next: EditorSyntaxHighlighter? = null
+        instrumentation.runOnMainSync {
+            first = EditorSyntaxHighlighter(assets, "json", onFailure = { _, _, _ -> obsoleteCallbacks.incrementAndGet() },
+                openGrammar = { path ->
+                    if (worker.compareAndSet(null, Thread.currentThread())) {
+                        // 固定释放时刻，让同一个工作线程在释放之后继续走真实的 APK 资源读取。
+                        entered.countDown()
+                        check(resume.await(30, TimeUnit.SECONDS))
+                        val stream = checkNotNull(EditorSyntaxHighlighter::class.java.getResourceAsStream("/tables/CR_Space.bin"))
+                        tableBytes.set(stream.use { it.readBytes().size })
+                    }
+                    assets.open("workspace-textmate/$path").bufferedReader(Charsets.UTF_8)
+                },
+            ) { obsoleteCallbacks.incrementAndGet() }
+            first.requestHighlight(EditorTextSnapshot(EditorLineIndex.fromText("{}"), 0, Any()))
+        }
+        try {
+            assertTrue("首个编辑器已进入资源加载", entered.await(30, TimeUnit.SECONDS))
+            instrumentation.runOnMainSync { first.release() }
+            resume.countDown()
+            val thread = requireNotNull(worker.get())
+            thread.join(30_000L)
+            assertFalse("释放后工作线程应退出", thread.isAlive)
+            assertTrue("正在读取的资源应能完整打开", tableBytes.get() > 0)
+            instrumentation.runOnMainSync {
+                next = EditorSyntaxHighlighter(assets, "kotlin", onFailure = { _, _, error ->
+                    freshError.set(error)
+                    ready.countDown()
+                }) { result -> freshResult.set(result); ready.countDown() }
+                next!!.requestHighlight(EditorTextSnapshot(EditorLineIndex.fromText("val value = 42"), 0, Any()))
+            }
+            assertTrue(ready.await(30, TimeUnit.SECONDS))
+            instrumentation.waitForIdleSync()
+            assertEquals(0, obsoleteCallbacks.get())
+            assertNull(freshError.get())
+            assertEquals(EditorTokenKind.KEYWORD, requireNotNull(freshResult.get()).kindAt(0))
+        } finally {
+            resume.countDown()
+            instrumentation.runOnMainSync { first.release(); next?.release() }
+        }
+    }
+
     @Test fun releasingAnEditorRemovesQueuedPublications() {
         var callbacks = 0
         instrumentation.runOnMainSync {
