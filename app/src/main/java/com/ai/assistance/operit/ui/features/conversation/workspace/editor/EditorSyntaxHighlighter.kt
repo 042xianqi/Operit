@@ -8,11 +8,11 @@ import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.textmate.TextMateGrammarRegistry
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.textmate.EditorTextMateRequests
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 internal class EditorSyntaxHighlighter(
@@ -22,11 +22,10 @@ internal class EditorSyntaxHighlighter(
     private val configurationDirectory: File? = null,
     private val onResult: (HighlightSnapshot) -> Unit,
 ) {
-    private data class Request(val text: EditorTextSnapshot, val language: String, val fileName: String, val sequence: Int)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
-    private val sequence = AtomicInteger()
-    private val pending = AtomicReference<Request?>()
+    private val requests = EditorTextMateRequests()
+    private val pending = AtomicReference<EditorTextMateRequests.Request?>()
     private val scheduled = AtomicBoolean()
     private val reload = AtomicBoolean(true)
     private val observerLock = Any()
@@ -40,7 +39,8 @@ internal class EditorSyntaxHighlighter(
     private val reloadRunnable = Runnable {
         if (!released) {
             reload.set(true)
-            latestText?.let(::requestHighlight)
+            requests.invalidate()
+            latestText?.let { requestHighlight(it) }
         }
     }
 
@@ -48,16 +48,16 @@ internal class EditorSyntaxHighlighter(
         if (this.language.equals(language, ignoreCase = true)) return
         this.language = language
         reportedFailure = null
-        sequence.incrementAndGet()
+        requests.invalidate()
         pending.set(null)
     }
 
     fun setFileName(fileName: String) {
         if (this.fileName == fileName) return
         this.fileName = fileName
-        sequence.incrementAndGet()
+        requests.invalidate()
         pending.set(null)
-        latestText?.let(::requestHighlight)
+        latestText?.let { requestHighlight(it) }
     }
 
     fun reloadConfiguration() {
@@ -66,10 +66,13 @@ internal class EditorSyntaxHighlighter(
         mainHandler.postDelayed(reloadRunnable, 150L)
     }
 
-    fun requestHighlight(text: EditorTextSnapshot) {
+    fun requestHighlight(text: EditorTextSnapshot, force: Boolean = false) {
         if (released) return
         latestText = text
-        pending.set(Request(text, language, fileName, sequence.incrementAndGet()))
+        // 绑定会话或显式设置相同文本会清空显示快照，需要重新发布当前版本。
+        if (force) requests.invalidate()
+        val request = requests.request(text, language, fileName) ?: return
+        pending.set(request)
         schedule()
     }
 
@@ -106,20 +109,21 @@ internal class EditorSyntaxHighlighter(
                 try {
                     while (!released) {
                         val request = pending.getAndSet(null) ?: break
-                        fun current(): Boolean = !released && sequence.get() == request.sequence && !Thread.currentThread().isInterrupted
+                        fun current(): Boolean = !released && requests.isCurrent(request) && !Thread.currentThread().isInterrupted
                         if (!current()) continue
                         try {
                             val rules = registry().rulesFor(request.language, request.fileName)
                             val result = EditorTextMateHighlighter.highlight(request.text, rules, ::current)
                             if (result != null) mainHandler.post {
-                                if (!released && sequence.get() == request.sequence) {
+                                if (!released && requests.isCurrent(request)) {
                                     reportedFailure = null
                                     onResult(result)
                                 }
                             }
                         } catch (failure: Exception) {
                             if (current()) mainHandler.post {
-                                if (!released && sequence.get() == request.sequence) {
+                                if (!released && requests.isCurrent(request)) {
+                                    requests.failed(request)
                                     val identity = request.language to failure.toString()
                                     if (reportedFailure != identity) {
                                         reportedFailure = identity
@@ -142,7 +146,7 @@ internal class EditorSyntaxHighlighter(
 
     fun release() {
         released = true
-        sequence.incrementAndGet()
+        requests.invalidate()
         pending.set(null)
         latestText = null
         mainHandler.removeCallbacksAndMessages(null)

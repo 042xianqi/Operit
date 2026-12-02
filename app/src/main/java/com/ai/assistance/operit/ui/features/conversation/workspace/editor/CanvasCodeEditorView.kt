@@ -9,6 +9,7 @@ import com.ai.assistance.operit.ui.features.conversation.workspace.editor.foldin
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.folding.editorFoldsToReveal
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.folding.scanEditorFoldRegions
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.motion.EditorEdgeBounceController
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.motion.EditorCaretBlinkController
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.overview.EditorDiagnosticOverviewMarker
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.overview.editorDiagnosticOverviewMarkers
 import android.animation.ValueAnimator
@@ -275,6 +276,15 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     @Volatile private var isDirty = true
     private var renderThread: RenderThread? = null
     private var completionPrefix = ""
+    private data class CaretAnchor(val owner: Any, val version: Int, val start: Int, val end: Int)
+    private data class ImeSelection(val start: Int, val end: Int, val composingStart: Int, val composingEnd: Int)
+    private var caretAnchor: CaretAnchor? = null
+    private var lastImeSelection: ImeSelection? = null
+    private val caretBlink = EditorCaretBlinkController(
+        schedule = { runnable, delayMs -> postDelayed(runnable, delayMs) },
+        cancel = { runnable -> removeCallbacks(runnable) },
+        onVisibilityChanged = { requestRender() },
+    )
     private var preferredColumnCells: Int? = null
     private var editorTypeface: Typeface = Typeface.MONOSPACE
 
@@ -421,6 +431,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (isReleased) {
             return
         }
+        caretBlink.dispose()
         clearFolding()
         edgeBounce.dispose()
         document.cancelBraceCompletion()
@@ -446,6 +457,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     fun bindSession(session: EditorSession) {
         if (boundSession === session) return
+        lastImeSelection = null
+        caretAnchor = null
         completionEnterKeyCode = null
         clearFolding()
         edgeBounce.cancel()
@@ -470,7 +483,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         currentScale = session.scale
         visualSnapshot = EditorVisualLayout("", Int.MAX_VALUE, -1)
         refreshPaints()
-        requestHighlight()
+        requestHighlight(force = true)
         notifySelectionChanged()
         requestRender()
     }
@@ -574,6 +587,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     fun setShowLineNumbers(showLineNumbers: Boolean) {
+        if (this.showLineNumbers == showLineNumbers) return
         this.showLineNumbers = showLineNumbers
         requestRender()
     }
@@ -677,7 +691,18 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     fun setPopupAnchorListener(listener: (() -> Unit)?) { popupAnchorListener = listener }
     fun hasComposingText(): Boolean = document.composingStart >= 0 && document.composingEnd > document.composingStart
-    fun finishComposingText() { document.finishComposingText(); requestHighlight(); notifySelectionChanged(); hideCompletions() }
+    fun finishComposingText() { finishEditorComposition(); hideCompletions() }
+
+    private fun finishEditorComposition() {
+        // 无组合状态的重复结束通知不能回传选区或启动新词法任务，避免输入法通知环。
+        if (!document.hasComposingRegion()) return
+        document.finishComposingText()
+        requestHighlight()
+        notifySelectionChanged()
+        completionRequest = null
+        updateCompletion()
+        requestRender()
+    }
     fun dismissCompletions() { hideCompletions() }
     fun revealRange(start: Int, end: Int) {
         hideCompletions()
@@ -725,7 +750,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         scrollOffsetY = 0f
         dismissSelectionMenu()
         hideCompletions()
-        requestHighlight()
+        requestHighlight(force = true)
         notifySelectionChanged()
         inputMethodManager?.restartInput(this)
         requestRender()
@@ -808,8 +833,10 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         insertTypedText(symbol)
     }
 
-    private fun insertTypedText(text: String) {
+    private fun insertTypedText(text: String, finishComposition: Boolean = false) {
         val changed = document.insertTypedText(text, currentLanguage, CommentSyntaxRegistry.forLanguage(currentLanguage))
+        // commitText 的最终选区与高亮请求应在组合状态结束后发布。
+        if (finishComposition) document.finishComposingText()
         if (changed) onDocumentMutated() else {
             ensureCursorVisible()
             notifySelectionChanged()
@@ -880,6 +907,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             completionEnterKeyCode = null
             hideCompletions()
         }
+        updateCaretBlink(restart = hasWindowFocus)
         notifyDiagnostic()
     }
 
@@ -908,12 +936,18 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         requestRender()
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (isAttachedToWindow) updateCaretBlink()
+    }
+
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         if (gainFocus) { completionRequest = null; updateCompletion() } else {
             completionEnterKeyCode = null
             hideCompletions()
         }
+        updateCaretBlink(restart = gainFocus)
         notifyDiagnostic()
     }
 
@@ -951,6 +985,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo?): InputConnection {
+        lastImeSelection = null
         outAttrs?.apply {
             inputType = EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE
             imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_ACTION_NONE
@@ -1469,10 +1504,12 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         renderThread = RenderThread().also {
             it.start()
         }
+        updateCaretBlink()
         requestRender()
     }
 
     private fun stopRenderThread() {
+        caretBlink.update(false)
         val activeThread = renderThread ?: return
         renderThread = null
         activeThread.finish()
@@ -1503,28 +1540,50 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         textChangedListener?.invoke(document.snapshot())
     }
 
-    private fun requestHighlight() {
+    private fun requestHighlight(force: Boolean = false) {
         if (isReleased) {
             return
         }
-        highlighter.requestHighlight(document.snapshot())
+        highlighter.requestHighlight(document.snapshot(), force)
+    }
+
+    private fun updateCaretBlink(restart: Boolean = false) {
+        val snapshot = document.snapshot()
+        val anchor = CaretAnchor(snapshot.owner, snapshot.version, document.selectionStart, document.selectionEnd)
+        val changed = caretAnchor != anchor
+        caretAnchor = anchor
+        caretBlink.update(!isReleased && isAttachedToWindow && isShown && holder.surface.isValid &&
+            hasFocus() && hasWindowFocus() && !readOnly && !document.hasSelection(), restart || changed)
+    }
+
+    private fun publishEditorStatus() {
+        val fold = currentFoldRegion()
+        foldControlRegions = (collapsedRegions + listOfNotNull(fold)).distinct()
+        boundSession?.let { session ->
+            session.searchScope = document.searchScope
+            val status = EditorStatus(document.canUndo(), document.canRedo(), document.selectionStart,
+                document.selectionEnd, document.lineCount(), document.length(), document.version,
+                hasComposingText(), bracketSnapshot?.match?.partner, fold != null, collapsedRegions.size)
+            if (session.status != status) session.status = status
+        }
     }
 
     private fun notifySelectionChanged() {
         revealFoldedRange(document.selectionStart, document.selectionEnd)
-        foldControlRegions = (collapsedRegions + listOfNotNull(currentFoldRegion())).distinct()
+        if (!document.hasComposingRegion() && bracketHighlight === highlightSnapshot && ownsSnapshot(highlightSnapshot.text)) {
+            updateFoldRegions(highlightSnapshot)
+        }
         updateBracketMatching()
+        publishEditorStatus()
+        updateCaretBlink()
         notifyDiagnostic()
-        boundSession?.searchScope = document.searchScope
         updateSelectionMenu()
-        boundSession?.status = EditorStatus(document.canUndo(), document.canRedo(), document.selectionStart, document.selectionEnd, document.lineCount(), document.length(), document.version, hasComposingText(), bracketSnapshot?.match?.partner, currentFoldRegion() != null, collapsedRegions.size)
-        inputMethodManager?.updateSelection(
-            this,
-            document.selectionStart,
-            document.selectionEnd,
-            document.composingStart,
-            document.composingEnd
-        )
+        val selection = ImeSelection(document.selectionStart, document.selectionEnd, document.composingStart, document.composingEnd)
+        if (lastImeSelection != selection) {
+            // 先记录再回调，输入法同步回传相同选区时不会重新触发通知。
+            lastImeSelection = selection
+            inputMethodManager?.updateSelection(this, selection.start, selection.end, selection.composingStart, selection.composingEnd)
+        }
     }
 
     private fun clearBracketMatching() {
@@ -1603,7 +1662,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     private fun updateFoldRegions(highlight: HighlightSnapshot) {
-        if (isReleased || foldScanRequest === highlight) return
+        if (isReleased || document.hasComposingRegion() || foldScanRequest === highlight) return
         foldScanJob?.cancel()
         foldScanRequest = highlight
         foldScanJob = assistanceScope.launch {
@@ -1619,12 +1678,12 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                 if (!ownsSnapshot(highlight.text) || foldScanRequest !== highlight || bracketHighlight !== highlight) return@launch
                 foldRegions = regions
                 collapsedRegions = collapsedRegions.filter { it in regions }
-                notifySelectionChanged()
+                publishEditorStatus()
                 requestRender()
             } catch (cancel: CancellationException) { throw cancel } catch (failure: Exception) {
                 AppLogger.e("WorkspaceEditor", "计算折叠范围失败", failure)
                 clearFolding()
-                notifySelectionChanged()
+                publishEditorStatus()
                 requestRender()
             }
         }
@@ -2319,7 +2378,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         cursorLine: Int,
         textRegionLeft: Float
     ) {
-        if (document.hasSelection() || line != cursorLine) {
+        if (!caretBlink.visible || document.hasSelection() || line != cursorLine) {
             return
         }
         val x = textRegionLeft + (layout.columnForOffset(document.selectionEnd, line) * metrics.charWidth) - scrollOffsetX
@@ -2688,8 +2747,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             val wasComposing = document.hasComposingRegion()
             if (normalized.length > 1 && '\n' in normalized && !wasComposing) {
                 pasteEditorText(normalized)
-            } else insertTypedText(normalized)
-            document.finishComposingText()
+            } else insertTypedText(normalized, finishComposition = true)
             return true
         }
 
@@ -2712,6 +2770,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             diagnosticDrawing = null
             diagnosticSnapshot = null
             document.setComposingText(normalized)
+            requestHighlight()
             preferredColumnCells = null
             ensureCursorVisible()
             notifySelectionChanged()
@@ -2722,14 +2781,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         }
 
         override fun finishComposingText(): Boolean {
-            val wasComposing = hasComposingText()
-            document.finishComposingText()
-            requestHighlight()
-            notifySelectionChanged()
-            // 输入法会在回车前重复结束通知；文本与光标未变时保留当前候选及选择项。
-            if (wasComposing) completionRequest = null
-            updateCompletion()
-            requestRender()
+            finishEditorComposition()
             return true
         }
 
@@ -2762,6 +2814,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         }
 
         override fun setSelection(start: Int, end: Int): Boolean {
+            if (!document.hasComposingRegion() && start == document.selectionStart && end == document.selectionEnd) return true
             document.setSelection(start, end)
             preferredColumnCells = null
             ensureCursorVisible()

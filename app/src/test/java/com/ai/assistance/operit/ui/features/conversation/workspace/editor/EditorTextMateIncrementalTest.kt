@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.ui.features.conversation.workspace.editor
 
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.highlight.EditorHighlightStyle
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.textmate.EditorTextMateRequests
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -120,6 +121,61 @@ class EditorTextMateIncrementalTest {
         }
     }
 
+    @Test fun javascriptPasteAndFollowingEditProduceColorsForTheirActualSnapshots() {
+        val document = EditorDocument()
+        val rules = resources.rules("javascript")
+        checkNotNull(EditorTextMateHighlighter.highlight(document.snapshot(), rules))
+        val pasted = "const greeting = \"你好👋\";\nfunction read() {\n    return 42;\n}\n"
+        assertTrue(document.pasteText(pasted, language = "javascript", smartIndent = false))
+        val pastedSnapshot = document.snapshot()
+        val afterPaste = checkNotNull(EditorTextMateHighlighter.highlight(pastedSnapshot, rules))
+        assertSame(pastedSnapshot, afterPaste.text)
+        assertEquals(EditorTokenKind.KEYWORD, afterPaste.kindAt(0))
+        assertEquals(EditorTokenKind.STRING, afterPaste.kindAt(pasted.indexOf("你好")))
+        assertEquals(EditorTokenKind.NUMBER, afterPaste.kindAt(pasted.indexOf("42")))
+        val number = pasted.indexOf("42")
+        document.replaceRange(number, number + 2, "100")
+        val editedSnapshot = document.snapshot()
+        val afterEdit = checkNotNull(EditorTextMateHighlighter.highlight(editedSnapshot, rules))
+        assertSame(editedSnapshot, afterEdit.text)
+        assertTrue(afterEdit.version > afterPaste.version)
+        assertEquals(EditorTokenKind.NUMBER, afterEdit.kindAt(number + 2))
+        assertEquals(pasted, afterPaste.text.toString())
+    }
+
+    @Test fun javascriptComposingEditsCanBeHighlightedBeforeFinishingComposition() {
+        val document = EditorDocument()
+        val rules = resources.rules("javascript")
+        document.setComposingText("const value = 42;")
+        val composing = document.snapshot()
+        val first = checkNotNull(EditorTextMateHighlighter.highlight(composing, rules))
+        assertTrue(document.hasComposingRegion())
+        assertEquals(EditorTokenKind.KEYWORD, first.kindAt(0))
+        document.setComposingText("const value = \"输入中\";")
+        val latest = document.snapshot()
+        val updated = checkNotNull(EditorTextMateHighlighter.highlight(latest, rules))
+        assertTrue(updated.version > first.version)
+        assertEquals(EditorTokenKind.STRING, updated.kindAt(latest.toString().indexOf("输入中")))
+        document.finishComposingText()
+        assertSame(latest, document.snapshot())
+        assertFalse(document.hasComposingRegion())
+    }
+
+    @Test fun repeatedRequestsDuringJavascriptTokenizationKeepTheCurrentVersionPublishable() {
+        val text = (0 until 100).joinToString("\n") { "const value$it = 42;" }
+        val snapshot = EditorTextSnapshot(EditorLineIndex.fromText(text), 7, Any())
+        val requests = EditorTextMateRequests()
+        val request = checkNotNull(requests.request(snapshot, "javascript", "script.js"))
+        val result = checkNotNull(EditorTextMateHighlighter.highlight(snapshot, resources.rules("javascript")) {
+            assertNull(requests.request(snapshot, "javascript", "script.js"))
+            requests.isCurrent(request)
+        })
+        assertSame(snapshot, result.text)
+        assertEquals(EditorTokenKind.KEYWORD, result.kindAt(snapshot.lines.start(99)))
+        assertEquals(EditorTokenKind.NUMBER, result.kindAt(text.lastIndexOf("42")))
+        assertNull(requests.request(snapshot, "javascript", "script.js"))
+        assertTrue(requests.isCurrent(request))
+    }
     private fun highlight(index: EditorLineIndex, version: Int, owner: Any): HighlightSnapshot =
         checkNotNull(EditorTextMateHighlighter.highlight(EditorTextSnapshot(index, version, owner), resources.rules("kotlin")))
 }

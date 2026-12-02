@@ -78,6 +78,42 @@ class WorkspaceEditorTextMateTest {
         }
     }
 
+    @Test fun explicitlyResettingTheSameContentCanForceANewPublication() {
+        val text = "const value = 42;"
+        val document = EditorDocument(text)
+        val published = Collections.synchronizedList(mutableListOf<HighlightSnapshot>())
+        val failures = Collections.synchronizedList(mutableListOf<Exception>())
+        val completed = CountDownLatch(2)
+        lateinit var highlighter: EditorSyntaxHighlighter
+        instrumentation.runOnMainSync {
+            highlighter = EditorSyntaxHighlighter(assets, "javascript", onFailure = { _, _, failure ->
+                failures += failure
+                while (completed.count > 0) completed.countDown()
+            }) { result ->
+                published += result
+                completed.countDown()
+                if (published.size == 1) {
+                    // 相同内容重置不会增加文档版本，显示端清空快照后需要明确强制发布。
+                    document.setText(text, clearHistory = true)
+                    highlighter.requestHighlight(document.snapshot(), force = true)
+                }
+            }
+            highlighter.requestHighlight(document.snapshot())
+        }
+        try {
+            assertTrue(completed.await(30, TimeUnit.SECONDS))
+            instrumentation.waitForIdleSync()
+            assertTrue(failures.toString(), failures.isEmpty())
+            assertEquals(2, published.size)
+            assertNotSame(published[0], published[1])
+            assertSame(published[0].text, published[1].text)
+            assertEquals(0, published[1].version)
+            assertEquals(EditorTokenKind.KEYWORD, published[1].kindAt(0))
+            assertEquals(EditorTokenKind.NUMBER, published[1].kindAt(text.indexOf("42")))
+        } finally {
+            instrumentation.runOnMainSync { highlighter.release() }
+        }
+    }
     @Test fun releasingAnEditorRemovesQueuedPublications() {
         var callbacks = 0
         instrumentation.runOnMainSync {
