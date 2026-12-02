@@ -37,6 +37,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import com.ai.assistance.operit.ui.common.oktoast.OKToast
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -108,6 +110,12 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
     var editorFocusManager by remember { mutableStateOf<FocusManager?>(null) }
     // 工作室有独立窗口，必须清除该窗口的焦点，才能在持久化前提交当前数值草稿。
     fun finishEditing() { sourceEditor?.finishComposingText(); editorFocusManager?.clearFocus(force = true) }
+    fun saveDraft() {
+        finishEditing()
+        scope.launch {
+            if (state.saveProjectDraft()) OKToast.success(context, R.string.save_successful).show()
+        }
+    }
     fun close() { if (!state.busy) { finishEditing(); if (state.hasChanges) leaving = true else onClose() } }
     LaunchedEffect(state) { state.load() }
     // 工程加载和位置恢复完成后才开始记忆，避免初始值覆盖上次选择。
@@ -140,7 +148,7 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
     }
     val projectOptions: @Composable (() -> Unit) -> Unit = { dismiss ->
         ActionSheetItem(label = stringResource(R.string.studio_project_info), icon = Icons.Default.Settings, onClick = { dismiss(); finishEditing(); if (!state.sourceDirty || state.synchronizeSource()) info = true })
-        ActionSheetItem(label = stringResource(R.string.studio_save_draft), icon = Icons.Default.Save, onClick = { dismiss(); finishEditing(); scope.launch { if (state.saveProjectDraft()) notice = R.string.studio_draft_saved } })
+        ActionSheetItem(label = stringResource(R.string.studio_save_draft), icon = Icons.Default.Save, onClick = { dismiss(); saveDraft() })
         ActionSheetItem(label = stringResource(R.string.studio_import_project), icon = Icons.Default.Upload, onClick = { dismiss(); finishEditing(); if (!state.sourceDirty || state.synchronizeSource()) importProject.launch(arrayOf("*/*")) })
         ActionSheetItem(label = stringResource(R.string.studio_export_project), icon = Icons.Default.Download, onClick = {
             dismiss()
@@ -157,6 +165,11 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
         })
     }
     Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val toastView = LocalView.current
+        DisposableEffect(toastView) {
+            val unregister = OKToast.registerWindow(toastView)
+            onDispose { unregister() }
+        }
         StudioTheme(edgeToEdgeDialog = true) {
             val focusManager = LocalFocusManager.current
             DisposableEffect(focusManager) {
@@ -205,7 +218,7 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
                             when (state.workspace) {
                                 StudioWorkspace.Design -> StudioDesign(state, viewport, previewCovered = expandedPreview || state.pagePreview.selectingPage != null, onPickTarget = { finishEditing(); picker = true }, onFullPreview = { finishEditing(); expandedPreview = true })
                                 StudioWorkspace.Source -> StudioSource(state, scriptViewport, sourceEditors,
-                                    onSave = { finishEditing(); scope.launch { if (state.saveProjectDraft()) notice = R.string.studio_draft_saved } },
+                                    onSave = ::saveDraft,
                                     onClose = ::close, onEditor = { sourceEditor = it }, projectOptions = projectOptions)
                                 StudioWorkspace.Resources -> StudioResources(state, onImport = { importAsset.launch(arrayOf("*/*")) })
                             }
@@ -217,7 +230,7 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
                                 Text(targetName, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(stringResource(R.string.studio_role_draft_hint), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            IconButton(onClick = { finishEditing(); scope.launch { if (state.saveProjectDraft()) notice = R.string.studio_draft_saved } }, enabled = !state.busy) { Icon(Icons.Default.Save, stringResource(R.string.studio_save_draft)) }
+                            IconButton(onClick = ::saveDraft, enabled = !state.busy) { Icon(Icons.Default.Save, stringResource(R.string.studio_save_draft)) }
                             Button(onClick = { finishEditing(); scope.launch { if (state.applyToRole(snapshot, scriptViewport)) onClose() } }, enabled = !state.busy) { Text(stringResource(R.string.studio_apply_to_role)) }
                         }
                         }

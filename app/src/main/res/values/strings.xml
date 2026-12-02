@@ -9610,7 +9610,8 @@
     <string name="studio_source_close">关闭</string>
     <string name="studio_source_error_open">查看诊断</string>
     <string name="studio_capability_viewport">预览画布：%1$.1f × %2$.1f dp · %3$s · density %4$.2f · fontScale %5$.2f。context.viewport 为只读环境。</string>
-    <string name="workspace_editor_format_json">格式化 JSON</string>
+    <string name="workspace_editor_format_json">格式化</string>
+    <string name="workspace_editor_matching_bracket">跳转到匹配括号</string>
     <string name="studio_project_options">工程选项</string>
     <string name="studio_source_problem">问题详情</string>
 </resources>

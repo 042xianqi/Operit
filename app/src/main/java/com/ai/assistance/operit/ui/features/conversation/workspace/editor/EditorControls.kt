@@ -107,6 +107,8 @@ internal fun EditorToolbar(session: EditorSession, editor: NativeCodeEditor?, se
                         EditorMenuItem(R.string.studio_project_options, Icons.Default.FolderOpen) { menu = "project" }
                         HorizontalDivider()
                     }
+                    EditorMenuItem(R.string.workspace_editor_matching_bracket, Icons.Default.Code,
+                        enabled = ready && session.status.matchingBracket != null) { menu = null; editor?.jumpToMatchingBracket() }
                     val actions = listOf(
                         EditorAction.COPY_LINE to R.string.workspace_editor_copy_line,
                         EditorAction.CUT_LINE to R.string.workspace_editor_cut_line,

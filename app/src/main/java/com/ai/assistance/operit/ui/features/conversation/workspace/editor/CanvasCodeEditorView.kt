@@ -50,6 +50,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -173,6 +175,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     private var highlighter = EditorSyntaxHighlighter(context.applicationContext.assets, "text", configurationDirectory = EditorHighlightFiles.directory(context.applicationContext), onFailure = { text, language, failure ->
         if (text.version == document.version && text.owner === document.snapshot().owner) {
             highlightSnapshot = HighlightSnapshot(text, null)
+            bracketHighlight = null
+            updateBracketMatching()
             AppLogger.e("WorkspaceEditor", "语法高亮失败: $language", failure)
             val reason = (failure.localizedMessage ?: failure.javaClass.simpleName).take(300)
             OKToast.error(context, context.getString(R.string.workspace_editor_highlight_failed, language, reason), OKToast.LENGTH_LONG).show()
@@ -181,6 +185,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }) { snapshot ->
         if (snapshot.version == document.version && snapshot.text.owner === document.snapshot().owner) {
             highlightSnapshot = snapshot
+            bracketHighlight = snapshot
+            updateBracketMatching()
             requestRender()
         }
     }
@@ -193,6 +199,19 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     private var completionRequest: Triple<Any, Int, Int>? = null
     private var completionItems = emptyList<CompletionItem>()
     private var selectedCompletion = 0
+    private data class BracketRequest(val owner: Any, val version: Int, val cursor: Int, val highlight: HighlightSnapshot)
+    private data class BracketSnapshot(val request: BracketRequest, val match: EditorBracketMatch)
+    private var bracketJob: Job? = null
+    private var bracketHighlight: HighlightSnapshot? = null
+    private var highlightFileName = ""
+    private var bracketRequest: BracketRequest? = null
+    @Volatile private var bracketSnapshot: BracketSnapshot? = null
+    private val bracketFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bracketBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = density
+    }
+    private val unmatchedBracketPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(80, 239, 83, 80) }
     @Volatile private var diagnostics = emptyList<EditorDiagnostic>()
     private var diagnosticSnapshot: EditorDiagnosticSnapshot? = null
     private var diagnosticListener: ((EditorDiagnostic?) -> Unit)? = null
@@ -368,6 +387,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         document.finishComposingText()
         textChangedListener?.invoke(document.snapshot())
         saveViewport()
+        clearBracketMatching()
+        bracketHighlight = null
         isReleased = true
         fontSizeListener = null
         removeCallbacks(flingRunnable)
@@ -388,6 +409,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         scroller.forceFinished(true)
         removeCallbacks(flingRunnable)
         saveViewport()
+        clearBracketMatching()
+        bracketHighlight = null
         boundSession = session
         hideCompletions()
         completionRequest = null
@@ -459,7 +482,14 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         requestRender()
     }
 
-    fun setHighlightFileName(fileName: String) { highlighter.setFileName(fileName) }
+    fun setHighlightFileName(fileName: String) {
+        if (isReleased || highlightFileName == fileName) return
+        highlightFileName = fileName
+        bracketHighlight = null
+        clearBracketMatching()
+        highlighter.setFileName(fileName)
+        requestRender()
+    }
 
     fun setLanguage(language: String) {
         if (currentLanguage.equals(language, ignoreCase = true)) {
@@ -470,6 +500,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         completionRequest = null
         highlighter.setLanguage(language)
         highlightSnapshot = HighlightSnapshot(document.snapshot(), null)
+        bracketHighlight = null
+        clearBracketMatching()
         requestHighlight()
         requestRender()
         updateCompletion()
@@ -479,6 +511,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (this.readOnly == readOnly) return
         document.finishComposingText()
         this.readOnly = readOnly
+        requestHighlight()
         notifySelectionChanged()
         isFocusable = !readOnly
         isFocusableInTouchMode = !readOnly
@@ -567,7 +600,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     fun setPopupAnchorListener(listener: (() -> Unit)?) { popupAnchorListener = listener }
     fun hasComposingText(): Boolean = document.composingStart >= 0 && document.composingEnd > document.composingStart
-    fun finishComposingText() { document.finishComposingText(); notifySelectionChanged(); hideCompletions() }
+    fun finishComposingText() { document.finishComposingText(); requestHighlight(); notifySelectionChanged(); hideCompletions() }
     fun dismissCompletions() { hideCompletions() }
     fun revealRange(start: Int, end: Int) {
         hideCompletions()
@@ -605,6 +638,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         diagnostics = emptyList()
         diagnosticSnapshot = null
         highlightSnapshot = HighlightSnapshot(document.snapshot(), null)
+        bracketHighlight = null
         completionPrefix = ""
         preferredColumnCells = null
         scrollOffsetX = 0f
@@ -696,19 +730,19 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         onDocumentMutated()
     }
 
-    fun applyCompletion(item: CompletionItem) {
+    fun applyCompletion(item: CompletionItem): Boolean {
         if (readOnly) {
-            return
+            return false
         }
         val request = completionRequest
         if (item !in completionItems || request == null || request.first !== document.snapshot().owner ||
             request.second != document.version || request.third != document.selectionEnd ||
-            document.hasSelection() || hasComposingText()) { hideCompletions(); return }
+            document.hasSelection() || hasComposingText()) { hideCompletions(); return false }
         val edit = item.edit
         if (edit != null) {
-            if (!edit.matches(document.textString()) || hasComposingText()) { hideCompletions(); return }
+            if (!edit.matches(document.textString()) || hasComposingText()) { hideCompletions(); return false }
             val length = document.length() - (edit.end - edit.start) + item.insertText.length
-            if (edit.selectionStart !in 0..length || edit.selectionEnd !in 0..length) { hideCompletions(); return }
+            if (edit.selectionStart !in 0..length || edit.selectionEnd !in 0..length) { hideCompletions(); return false }
             document.replaceRange(edit.start, edit.end, item.insertText)
             document.setSelection(edit.selectionStart, edit.selectionEnd)
         } else {
@@ -718,6 +752,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         hideCompletions()
         onDocumentMutated()
         hideCompletions()
+        return true
     }
 
     internal fun ownsSnapshot(snapshot: EditorTextSnapshot): Boolean =
@@ -902,6 +937,20 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         return super.performClick()
     }
 
+    private fun acceptSelectedCompletion(): Boolean {
+        if (completionCallback?.isCompletionVisible() != true) return false
+        val item = completionItems.getOrNull(selectedCompletion) ?: return false
+        return applyCompletion(item)
+    }
+
+    private fun insertEditorNewline(acceptCompletion: Boolean = true): Boolean {
+        if (readOnly) return true
+        if (acceptCompletion && acceptSelectedCompletion()) return true
+        document.insertNewlineWithIndent(options.autoIndent, options.indent)
+        onDocumentMutated()
+        return true
+    }
+
     private fun handleKeyEvent(event: KeyEvent): Boolean {
         val ctrlPressed = event.isCtrlPressed
         if (!ctrlPressed && !event.isAltPressed && completionItems.isNotEmpty() && !hasComposingText()) {
@@ -912,9 +961,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                     completionCallback?.selectCompletion(selectedCompletion)
                     return true
                 }
-                KeyEvent.KEYCODE_TAB -> if (!event.isShiftPressed) {
-                    applyCompletion(completionItems[selectedCompletion])
-                    return true
+                KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (!event.isShiftPressed && acceptSelectedCompletion()) return true
                 }
                 KeyEvent.KEYCODE_ESCAPE -> { hideCompletions(); return true }
             }
@@ -962,9 +1010,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                 if (readOnly) {
                     return true
                 }
-                document.insertNewlineWithIndent(options.autoIndent, options.indent)
-                onDocumentMutated()
-                return true
+                if (hasComposingText()) return false
+                return insertEditorNewline(acceptCompletion = !event.isShiftPressed && !ctrlPressed && !event.isAltPressed)
             }
 
             KeyEvent.KEYCODE_TAB -> {
@@ -1039,6 +1086,10 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
         if (ctrlPressed) {
             when (event.keyCode) {
+                KeyEvent.KEYCODE_BACKSLASH -> if (event.isShiftPressed) {
+                    jumpToMatchingBracket()
+                    return true
+                }
                 KeyEvent.KEYCODE_S -> {
                     keyCommandListener?.invoke(
                         if (event.isShiftPressed) EditorKeyCommand.SAVE_AS else EditorKeyCommand.SAVE
@@ -1323,10 +1374,11 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     private fun notifySelectionChanged() {
+        updateBracketMatching()
         notifyDiagnostic()
         boundSession?.searchScope = document.searchScope
         updateSelectionMenu()
-        boundSession?.status = EditorStatus(document.canUndo(), document.canRedo(), document.selectionStart, document.selectionEnd, document.lineCount(), document.length(), document.version, hasComposingText())
+        boundSession?.status = EditorStatus(document.canUndo(), document.canRedo(), document.selectionStart, document.selectionEnd, document.lineCount(), document.length(), document.version, hasComposingText(), bracketSnapshot?.match?.partner)
         inputMethodManager?.updateSelection(
             this,
             document.selectionStart,
@@ -1334,6 +1386,70 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             document.composingStart,
             document.composingEnd
         )
+    }
+
+    private fun clearBracketMatching() {
+        bracketJob?.cancel()
+        bracketJob = null
+        bracketRequest = null
+        bracketSnapshot = null
+        boundSession?.let { it.status = it.status.copy(matchingBracket = null) }
+    }
+
+    private fun updateBracketMatching() {
+        if (isReleased) return
+        val text = document.snapshot()
+        val highlight = bracketHighlight
+        // 等待本修订的词法结果，避免短暂把字符串内的括号当成结构匹配。
+        if (highlight == null || highlight !== highlightSnapshot || document.hasSelection() || hasComposingText() ||
+            highlight.version != text.version || highlight.text.owner !== text.owner) {
+            clearBracketMatching()
+            return
+        }
+        val request = BracketRequest(text.owner, text.version, document.selectionEnd, highlight)
+        if (request == bracketRequest) return
+        clearBracketMatching()
+        bracketRequest = request
+        fun ignored(offset: Int): Boolean = when (highlight.kindAt(offset)) {
+            EditorTokenKind.STRING, EditorTokenKind.COMMENT -> true
+            else -> false
+        }
+        if (editorBracketAnchor(text, request.cursor, ::ignored) == null) { requestRender(); return }
+        bracketJob = assistanceScope.launch {
+            try {
+                delay(40L)
+                val match = withContext(Dispatchers.Default) {
+                    val computation = currentCoroutineContext()
+                    findEditorBracketMatch(text, request.cursor, ::ignored) { computation.ensureActive() }
+                }
+                if (bracketRequest != request || !ownsSnapshot(text) || document.selectionEnd != request.cursor ||
+                    document.hasSelection() || hasComposingText() || highlightSnapshot !== highlight) return@launch
+                bracketSnapshot = match?.let { BracketSnapshot(request, it) }
+                boundSession?.let { it.status = it.status.copy(matchingBracket = match?.partner) }
+                requestRender()
+            } catch (cancel: CancellationException) { throw cancel } catch (failure: Exception) {
+                AppLogger.e("WorkspaceEditor", "括号匹配计算失败", failure)
+                clearBracketMatching()
+                requestRender()
+            }
+        }
+        requestRender()
+    }
+
+    fun jumpToMatchingBracket(): Boolean {
+        val snapshot = bracketSnapshot ?: return false
+        val request = snapshot.request
+        if (isReleased || request.owner !== document.snapshot().owner || request.version != document.version ||
+            request.cursor != document.selectionEnd || document.hasSelection() || hasComposingText()) return false
+        val target = snapshot.match.partner ?: return false
+        hideCompletions()
+        dismissSelectionMenu()
+        document.collapseSelection(target)
+        preferredColumnCells = null
+        ensureCursorVisible()
+        notifySelectionChanged()
+        requestRender()
+        return true
     }
 
     private fun updateCompletion(force: Boolean = false) {
@@ -1399,6 +1515,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         val gutterBorderColor = theme.gutterBorder.toArgb()
         val selectionColor = theme.selectionColor.toArgb()
         val cursorColor = theme.cursorColor.toArgb()
+        bracketFillPaint.color = theme.cursorColor.copy(alpha = 0.22f).toArgb()
+        bracketBorderPaint.color = theme.cursorColor.copy(alpha = 0.85f).toArgb()
 
 
         lineNumberPaint.apply {
@@ -1523,6 +1641,10 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             options.syntaxHighlight && drawnText != null &&
                 it.version == drawnText.version && it.text.owner === drawnText.owner
         }
+        val brackets = bracketSnapshot?.takeIf {
+            drawnText != null && it.request.owner === drawnText.owner && it.request.version == drawnText.version &&
+                it.request.cursor == document.selectionEnd && !document.hasSelection() && !hasComposingText()
+        }?.match
         val rendering = highlightRendering
         canvas.save()
         canvas.clipRect(textClipLeft(), 0f, canvas.width.toFloat(), canvas.height.toFloat())
@@ -1530,6 +1652,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             val lineTop = verticalPaddingPx + line * metrics.lineHeight - scrollOffsetY
             drawIndentGuides(canvas, layout, line, lineTop, textRegionLeft)
             drawSearchForLine(canvas, layout, line, lineTop, textRegionLeft)
+            drawBracketMatch(canvas, layout, line, lineTop, textRegionLeft, brackets)
             drawTextForLine(canvas, layout, line, lineTop, textRegionLeft, highlight, rendering)
             drawWhitespace(canvas, layout, line, lineTop, textRegionLeft)
             drawSelectionForLine(canvas, layout, line, lineTop, textRegionLeft)
@@ -1543,6 +1666,22 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             drawSelectionHandles(canvas, layout)
         }
         drawVerticalScrollIndicator(canvas, lineCount)
+    }
+
+    private fun drawBracketMatch(canvas: Canvas, layout: EditorVisualLayout, line: Int, top: Float, textLeft: Float, match: EditorBracketMatch?) {
+        if (match == null) return
+        val row = layout.rows[line]
+        fun drawBracket(offset: Int) {
+            if (offset !in row.start until row.end) return
+            val left = textLeft + layout.columnForOffset(offset, line) * metrics.charWidth - scrollOffsetX
+            val right = textLeft + layout.columnForOffset(offset + 1, line) * metrics.charWidth - scrollOffsetX
+            val bottom = top + metrics.lineHeight
+            canvas.drawRoundRect(left, top, right, bottom, density * 2f, density * 2f,
+                if (match.partner == null) unmatchedBracketPaint else bracketFillPaint)
+            if (match.partner != null) canvas.drawRoundRect(left, top, right, bottom, density * 2f, density * 2f, bracketBorderPaint)
+        }
+        drawBracket(match.anchor)
+        match.partner?.let(::drawBracket)
     }
 
     private fun drawDiagnosticUnderline(canvas: Canvas, layout: EditorVisualLayout, line: Int, top: Float, textLeft: Float) {
@@ -2253,10 +2392,19 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                 return true
             }
             val normalized = text?.toString()?.replace("\r\n", "\n")?.replace('\r', '\n') ?: ""
+            // 软键盘可能直接提交换行，必须与实体回车接受同一候选，且不再额外插入换行。
+            if (normalized == "\n" && acceptSelectedCompletion()) return true
             if (normalized == "\n") document.insertNewlineWithIndent(options.autoIndent, options.indent) else document.replaceSelection(normalized, recordHistory = true)
             document.finishComposingText()
             onDocumentMutated()
             return true
+        }
+
+        override fun performEditorAction(actionCode: Int): Boolean {
+            if (actionCode != EditorInfo.IME_ACTION_UNSPECIFIED && actionCode != EditorInfo.IME_ACTION_NONE &&
+                actionCode != EditorInfo.IME_ACTION_DONE) return super.performEditorAction(actionCode)
+            if (hasComposingText()) return false
+            return insertEditorNewline()
         }
 
         override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
@@ -2276,6 +2424,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
         override fun finishComposingText(): Boolean {
             document.finishComposingText()
+            requestHighlight()
             notifySelectionChanged()
             completionRequest = null
             updateCompletion()

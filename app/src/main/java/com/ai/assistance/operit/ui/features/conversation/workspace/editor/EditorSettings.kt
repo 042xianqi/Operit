@@ -53,7 +53,7 @@ internal fun editorSettingsFromJson(json: JSONObject): EditorSettings = EditorSe
 )
 
 data class EditorStatus(val canUndo: Boolean = false, val canRedo: Boolean = false, val selectionStart: Int = 0,
-    val selectionEnd: Int = 0, val lines: Int = 1, val characters: Int = 0, val revision: Int = 0, val composing: Boolean = false) {
+    val selectionEnd: Int = 0, val lines: Int = 1, val characters: Int = 0, val revision: Int = 0, val composing: Boolean = false, val matchingBracket: Int? = null) {
     val hasSelection: Boolean get() = selectionStart != selectionEnd
 }
 

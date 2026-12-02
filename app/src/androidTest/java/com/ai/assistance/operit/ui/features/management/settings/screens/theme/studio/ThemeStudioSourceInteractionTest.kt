@@ -1,6 +1,8 @@
 package com.ai.assistance.operit.ui.features.management.settings.screens.theme.studio
 
 import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -45,7 +47,8 @@ class ThemeStudioSourceInteractionTest {
         return state
     }
     private fun menu() = compose.onNodeWithContentDescription(context.getString(R.string.workspace_editor_edit)).performClick()
-    private fun key(code: Int) { editor.getChildAt(0).onKeyDown(code, KeyEvent(KeyEvent.ACTION_DOWN, code)) }
+    private fun key(code: Int, modifiers: Int = 0) { editor.getChildAt(0).onKeyDown(code, KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, modifiers)) }
+    private fun input(): InputConnection = requireNotNull(editor.getChildAt(0).onCreateInputConnection(EditorInfo()))
     private fun startCompletion() {
         compose.runOnIdle {
             val text = "{\"apiVersion\":1,\"surfaces\":{\"composer\":{\"f\"}}}"
@@ -169,6 +172,85 @@ class ThemeStudioSourceInteractionTest {
         compose.runOnIdle {
             assertEquals(state.sourceText, editor.getText())
             assertFalse(state.sourceDirty)
+        }
+    }
+
+    @Test fun hardwareReturnAndNumpadReturnAcceptTheSelectedCompletionWithoutANewline() {
+        val state = studio()
+        for (code in listOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+            startCompletion()
+            val before = state.sourceText
+            compose.runOnIdle {
+                key(code)
+                assertTrue(state.sourceText.contains("\"fillColor\": null"))
+                assertFalse(state.sourceText.contains('\n'))
+                editor.undo()
+                assertEquals(before, state.sourceText)
+            }
+        }
+    }
+
+    @Test fun imeNewlineAndCrLfAcceptCompletionAsOneUndoableEdit() {
+        val state = studio()
+        for (newline in listOf("\n", "\r\n")) {
+            startCompletion()
+            val before = state.sourceText
+            compose.runOnIdle {
+                assertTrue(input().commitText(newline, 1))
+                assertTrue(state.sourceText.contains("\"fillColor\": null"))
+                assertFalse(state.sourceText.contains('\n'))
+                editor.undo()
+                assertEquals(before, state.sourceText)
+            }
+        }
+    }
+
+    @Test fun imeDoneAcceptsCompletionAndEscapeRestoresNormalNewlines() {
+        val state = studio()
+        startCompletion()
+        compose.runOnIdle {
+            assertTrue(input().performEditorAction(EditorInfo.IME_ACTION_DONE))
+            assertTrue(state.sourceText.contains("\"fillColor\": null"))
+            assertFalse(state.sourceText.contains('\n'))
+        }
+        startCompletion()
+        compose.runOnIdle {
+            key(KeyEvent.KEYCODE_ESCAPE)
+            input().commitText("\n", 1)
+            assertTrue(state.sourceText.contains('\n'))
+            assertFalse(state.sourceText.contains("fillColor"))
+        }
+    }
+
+    @Test fun shiftReturnAndMultilinePasteKeepTheirEditingMeaning() {
+        val state = studio()
+        startCompletion()
+        compose.runOnIdle {
+            key(KeyEvent.KEYCODE_ENTER, KeyEvent.META_SHIFT_ON)
+            assertTrue(state.sourceText.contains('\n'))
+            assertFalse(state.sourceText.contains("fillColor"))
+        }
+        startCompletion()
+        compose.runOnIdle {
+            input().commitText("alpha\nbeta", 1)
+            assertTrue(state.sourceText.contains("alpha\nbeta"))
+            assertFalse(state.sourceText.contains("fillColor"))
+        }
+    }
+
+    @Test fun composingChineseDoesNotAcceptAnEditorCompletion() {
+        val state = studio()
+        startCompletion()
+        compose.runOnIdle {
+            val connection = input()
+            connection.setComposingText("中", 1)
+            assertFalse(connection.performEditorAction(EditorInfo.IME_ACTION_DONE))
+            assertTrue(state.sourceText.contains("中"))
+            val composingText = state.sourceText
+            key(KeyEvent.KEYCODE_ENTER)
+            assertEquals(composingText, state.sourceText)
+            assertFalse(state.sourceText.contains("fillColor"))
+            connection.finishComposingText()
         }
     }
 }

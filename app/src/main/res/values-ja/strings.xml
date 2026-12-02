@@ -8465,7 +8465,8 @@
     <string name="voice_message_finishing">録音を終了中…</string>
     <string name="studio_background_blur_hint">背景だけをぼかし、文字やコントロールは鮮明に保ちます。</string>
     <string name="studio_background_blur_inherit_hint">独立した背景の塗りつぶしまたはレイヤーを追加すると調整できます。継承した背景は継承元のぼかし設定を使用します。</string>
-    <string name="workspace_editor_format_json">JSON を整形</string>
+    <string name="workspace_editor_format_json">整形</string>
+    <string name="workspace_editor_matching_bracket">対応する括弧へ移動</string>
     <string name="studio_project_options">プロジェクトのオプション</string>
     <string name="studio_source_problem">問題の詳細</string>
 </resources>

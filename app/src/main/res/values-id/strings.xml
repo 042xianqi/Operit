@@ -8628,7 +8628,8 @@
     <string name="voice_message_finishing">Menyelesaikan rekaman…</string>
     <string name="studio_background_blur_hint">Hanya latar belakang yang diburamkan; teks dan kontrol tetap tajam.</string>
     <string name="studio_background_blur_inherit_hint">Tambahkan isian atau lapisan latar belakang tersendiri untuk mengatur blur. Latar belakang yang diwarisi memakai pengaturan sumber.</string>
-    <string name="workspace_editor_format_json">Format JSON</string>
+    <string name="workspace_editor_format_json">Format</string>
+    <string name="workspace_editor_matching_bracket">Ke tanda kurung pasangan</string>
     <string name="studio_project_options">Opsi proyek</string>
     <string name="studio_source_problem">Detail masalah</string>
 </resources>

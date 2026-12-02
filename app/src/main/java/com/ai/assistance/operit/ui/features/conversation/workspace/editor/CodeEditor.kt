@@ -434,6 +434,7 @@ class NativeCodeEditor @JvmOverloads constructor(
     fun finishComposingText() { if (!isReleased) canvasEditorView.finishComposingText() }
     fun dismissCompletions() { if (!isReleased) canvasEditorView.dismissCompletions() }
     fun revealRange(start: Int, end: Int) { if (!isReleased) canvasEditorView.revealRange(start, end) }
+    fun jumpToMatchingBracket(): Boolean = !isReleased && canvasEditorView.jumpToMatchingBracket()
 
     fun setKeyCommandListener(listener: ((EditorKeyCommand) -> Boolean)?) {
         if (isReleased) {

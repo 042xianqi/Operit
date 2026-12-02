@@ -9634,7 +9634,8 @@
     <string name="studio_source_close">Close</string>
     <string name="studio_source_error_open">View diagnostic</string>
     <string name="studio_capability_viewport">Preview canvas: %1$.1f × %2$.1f dp · %3$s · density %4$.2f · fontScale %5$.2f. context.viewport is read-only.</string>
-    <string name="workspace_editor_format_json">Format JSON</string>
+    <string name="workspace_editor_format_json">Format</string>
+    <string name="workspace_editor_matching_bracket">Go to matching bracket</string>
     <string name="studio_project_options">Project options</string>
     <string name="studio_source_problem">Problem details</string>
 </resources>
