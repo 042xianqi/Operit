@@ -33,6 +33,13 @@ data class TokenRequestLogEntity(
     val reasoningIncludedInOutput: Boolean?,
     val cacheWriteSeparateBilling: Boolean?,
     val usageSource: String?,
+    val callId: String? = null,
+    val attemptNumber: Int? = null,
+    val errorDomain: String? = null,
+    val errorCode: String? = null,
+    val errorType: String? = null,
+    val errorMessage: String? = null,
+    val httpStatus: Int? = null,
 ) {
     companion object {
         const val SUCCESS = "SUCCESS"

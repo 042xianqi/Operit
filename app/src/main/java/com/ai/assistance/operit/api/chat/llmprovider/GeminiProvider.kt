@@ -70,6 +70,8 @@ import com.ai.assistance.operit.api.chat.keypool.currentApiKeySession
 import com.ai.assistance.operit.api.chat.keypool.handleKeyAwareRetry
 import com.ai.assistance.operit.api.chat.keypool.parseRetryAfterMs
 import com.ai.assistance.operit.api.chat.keypool.reportKeyAwareFailure
+import com.ai.assistance.operit.api.chat.request.reportRequestAttemptStarted
+import com.ai.assistance.operit.api.chat.request.reportRequestAttemptFailed
 import com.ai.assistance.operit.api.chat.model.ModelListFetcher
 import com.ai.assistance.operit.api.chat.model.ThinkingConfigurationApplier
 import com.ai.assistance.operit.api.chat.model.ThinkingQualityMapping
@@ -1092,6 +1094,7 @@ open class GeminiProvider(
             throw UserCancellationException(context.getString(R.string.gemini_error_request_cancelled), exception)
         }
         watchdog?.cancel()
+        reportRequestAttemptFailed(attemptNumber, exception)
         reportKeyAwareFailure(
             exception = exception,
             model = modelName,
@@ -1216,6 +1219,7 @@ open class GeminiProvider(
             }
             
             var attemptCall: okhttp3.Call? = null
+            reportRequestAttemptStarted(retryCount + 1)
             try {
                 outputStoppedByLimit = false
                 if (retryCount > 0) {

@@ -36,6 +36,7 @@ class IntegratedDatabaseMigrationTest {
                 AppDatabase.MIGRATION_29_30,
                 AppDatabase.MIGRATION_30_31,
                 AppDatabase.MIGRATION_31_32,
+                AppDatabase.MIGRATION_32_33,
             )
             var version = startVersion
             for (migration in migrations.filter { it.startVersion >= startVersion }) {
@@ -44,7 +45,23 @@ class IntegratedDatabaseMigrationTest {
                 version = migration.endVersion
             }
             assertEquals(AppDatabase.DATABASE_VERSION, version)
-            assertEquals(32, version)
+            val errorColumns = mapOf(
+                "callId" to "TEXT", "attemptNumber" to "INTEGER", "errorDomain" to "TEXT",
+                "errorCode" to "TEXT", "errorType" to "TEXT", "errorMessage" to "TEXT", "httpStatus" to "INTEGER",
+            )
+            val foundErrorColumns = mutableSetOf<String>()
+            db.query("PRAGMA table_info(token_request_logs)").use { cursor ->
+                while (cursor.moveToNext()) {
+                    val column = cursor.getString(1)
+                    if (column in errorColumns) {
+                        assertEquals(errorColumns.getValue(column), cursor.getString(2))
+                        assertEquals(0, cursor.getInt(3))
+                        assertTrue(cursor.isNull(4))
+                        foundErrorColumns += column
+                    }
+                }
+            }
+            assertEquals(errorColumns.keys, foundErrorColumns)
 
             db.query("SELECT title, folderId, lastUsedAt, displayOrder, locked, pinned, archived, chatKind, parentChatId FROM chats WHERE id = 'chat'").use { cursor ->
                 assertTrue(cursor.moveToFirst())

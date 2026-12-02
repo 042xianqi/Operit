@@ -85,7 +85,7 @@ class TokenStatsInsightsCostSummaryTest {
                 .callback(object : SupportSQLiteOpenHelper.Callback(1) {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         db.execSQL("CREATE TABLE token_usage_records (id INTEGER PRIMARY KEY, requestId TEXT UNIQUE, importKey TEXT, occurredAtMs INTEGER, configId TEXT, provider TEXT, model TEXT, requestCount INTEGER, uncachedInputTokens INTEGER, cachedInputTokens INTEGER, cacheWriteTokens INTEGER, totalInputTokens INTEGER, outputTokens INTEGER)")
-                        db.execSQL("CREATE TABLE token_request_logs (requestId TEXT PRIMARY KEY, startedAtMs INTEGER, configId TEXT, provider TEXT, model TEXT, status TEXT, functionType TEXT, executionModel TEXT, firstTokenLatencyMs INTEGER, durationMs INTEGER, successfulAttempt INTEGER, observedAttemptNumbers TEXT, uncachedInputTokens INTEGER, cachedInputTokens INTEGER, cacheWriteTokens INTEGER, totalInputTokens INTEGER, outputTokens INTEGER)")
+                        db.execSQL("CREATE TABLE token_request_logs (requestId TEXT PRIMARY KEY, startedAtMs INTEGER, configId TEXT, provider TEXT, model TEXT, status TEXT, functionType TEXT, executionModel TEXT, firstTokenLatencyMs INTEGER, durationMs INTEGER, successfulAttempt INTEGER, observedAttemptNumbers TEXT, uncachedInputTokens INTEGER, cachedInputTokens INTEGER, cacheWriteTokens INTEGER, totalInputTokens INTEGER, outputTokens INTEGER, callId TEXT, attemptNumber INTEGER, errorDomain TEXT, errorCode TEXT, errorType TEXT, errorMessage TEXT, httpStatus INTEGER)")
                         fact(db, 1, peakTime, "token-config", "perf-model")
                         fact(db, 2, offPeakTime, "count-config", "perf-model")
                         fact(db, 3, null, "", "perf-model", 5L)
@@ -94,7 +94,7 @@ class TokenStatsInsightsCostSummaryTest {
                         // 已发布旧数据缓存写入可空，必须沿用归一化口径。
                         db.execSQL("INSERT INTO token_usage_records VALUES (6,NULL,NULL,?,'','OPENAI','perf-model',1,100,20,NULL,NULL,10)", arrayOf(offPeakTime))
                         // 失败日志只有诊断用量，不得变成预算中的成功费用。
-                        db.execSQL("INSERT INTO token_request_logs VALUES ('failed',?,'token-config','OPENAI','perf-model','FAILED','CHAT',NULL,NULL,40,NULL,'1',900,100,0,1000,200)", arrayOf(peakTime))
+                        db.execSQL("INSERT INTO token_request_logs (requestId, startedAtMs, configId, provider, model, status, functionType, executionModel, firstTokenLatencyMs, durationMs, successfulAttempt, observedAttemptNumbers, uncachedInputTokens, cachedInputTokens, cacheWriteTokens, totalInputTokens, outputTokens) VALUES ('failed',?,'token-config','OPENAI','perf-model','FAILED','CHAT',NULL,NULL,40,NULL,'1',900,100,0,1000,200)", arrayOf(peakTime))
                     }
                     override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
                 })

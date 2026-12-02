@@ -72,6 +72,8 @@ import com.ai.assistance.operit.api.chat.keypool.currentApiKeySession
 import com.ai.assistance.operit.api.chat.keypool.handleKeyAwareRetry
 import com.ai.assistance.operit.api.chat.keypool.parseRetryAfterMs
 import com.ai.assistance.operit.api.chat.keypool.reportKeyAwareFailure
+import com.ai.assistance.operit.api.chat.request.reportRequestAttemptStarted
+import com.ai.assistance.operit.api.chat.request.reportRequestAttemptFailed
 import com.ai.assistance.operit.api.chat.model.ModelListFetcher
 import com.ai.assistance.operit.api.chat.model.ThinkingConfigurationApplier
 import com.ai.assistance.operit.api.chat.protocol.StructuredToolCallBridge
@@ -1702,6 +1704,7 @@ open class OpenAIProvider(
         }
         checkCancellation(context, exception)
         watchdog?.cancel()
+        reportRequestAttemptFailed(attemptNumber, exception)
         reportKeyAwareFailure(
             exception = exception,
             model = modelName,
@@ -3203,6 +3206,7 @@ open class OpenAIProvider(
                 // 在循环开始时检查是否已被取消
                 checkCancellation(context)
 
+                reportRequestAttemptStarted(retryCount + 1)
                 var attemptCall: okhttp3.Call? = null
                 try {
                     outputStoppedByLimit = false

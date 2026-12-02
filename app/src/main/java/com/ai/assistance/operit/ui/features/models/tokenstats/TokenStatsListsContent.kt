@@ -229,7 +229,7 @@ internal fun TokenStatsRequestsContent(
     val statuses = listOf(null, "SUCCESS", "FAILED", "CANCELLED", "COMPLETED")
     val currentStatus = statuses.indexOfFirst { status -> if (status == null) state.filter.statuses == null else state.filter.statuses == setOf(status) }
     Column(verticalArrangement = Arrangement.spacedBy(15.dp)) {
-        StatsListHeader(stringResource(R.string.token_stats_design_requests_title), stringResource(R.string.token_stats_design_requests_note), stringResource(R.string.token_stats_design_requests_count, page?.totalRows ?: 0L))
+        StatsListHeader(stringResource(R.string.token_stats_design_requests_title), stringResource(R.string.token_attempt_counting_note), stringResource(R.string.token_stats_design_requests_count, page?.totalRows ?: 0L))
         StatsListTools(query, { query = it }, stringResource(R.string.token_insights_search), listOf(stringResource(R.string.token_insights_sort_newest), stringResource(R.string.token_insights_sort_oldest), stringResource(R.string.token_insights_sort_tokens), stringResource(R.string.token_insights_sort_cost), stringResource(R.string.token_insights_sort_duration)), state.requestSort.ordinal, { onSort(TokenStatsRequestSort.entries[it]) }, { onFilter(state.filter.copy(search = query)) })
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatsSelect(if (currentStatus == 0) stringResource(R.string.token_stats_design_states_all) else if (currentStatus > 0) insightsStatus(statuses[currentStatus]) else stringResource(R.string.token_insights_status), listOf(stringResource(R.string.token_stats_design_states_all)) + statuses.drop(1).map { insightsStatus(it) }, currentStatus, { onFilter(state.filter.copy(statuses = statuses[it]?.let { value -> setOf(value) })) })
@@ -280,6 +280,12 @@ private fun StatsRequestRow(row: TokenStatsRequestRow, state: TokenStatsUiState,
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 StatsText((row.occurredAtMs?.let { insightsDate(it, zone) } ?: stringResource(R.string.token_insights_not_recorded)) + " · " + insightsConfigurationName(row.configId, state), size = 10, color = palette.muted, mono = true, maxLines = 1)
                 StatsText(row.model, size = 12, weight = FontWeight.Medium, mono = true, maxLines = 1)
+                row.attemptNumber?.let { attempt ->
+                    StatsText(stringResource(R.string.token_attempt_number, attempt), size = 9, color = palette.muted)
+                }
+                if (row.status == "FAILED") {
+                    StatsText(insightsRequestError(row), size = 9, color = palette.red, maxLines = 2)
+                }
                 val tokens = row.totalTokens?.let { formatTokenCount(it, state.tokenDisplayUnit) } ?: stringResource(R.string.token_insights_not_recorded)
                 val source = if (row.executionModel != null) stringResource(R.string.token_insights_execution_model) + " · " + row.executionModel else insightsFunction(row.functionType)
                 StatsText(tokens + " Token · " + source + " · " + insightsStatus(row.status), size = 9, color = palette.muted, maxLines = 2)
