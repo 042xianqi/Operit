@@ -741,7 +741,16 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (hasWindowFocus && !isReleased) highlighter.reloadConfiguration()
+        if (isReleased) return
+        // 配置重载与源码辅助共用窗口焦点回调，保留原有高亮刷新并避免重复覆写。
+        if (hasWindowFocus) {
+            highlighter.reloadConfiguration()
+            completionRequest = null
+            updateCompletion()
+        } else {
+            hideCompletions()
+        }
+        notifyDiagnostic()
     }
 
     override fun onAttachedToWindow() {
@@ -769,12 +778,6 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         if (gainFocus) { completionRequest = null; updateCompletion() } else hideCompletions()
-        notifyDiagnostic()
-    }
-
-    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        super.onWindowFocusChanged(hasWindowFocus)
-        if (hasWindowFocus) { completionRequest = null; updateCompletion() } else hideCompletions()
         notifyDiagnostic()
     }
 
