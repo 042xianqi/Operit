@@ -8696,4 +8696,7 @@
     <string name="voice_message_finishing">Finalizando grabación…</string>
     <string name="studio_background_blur_hint">Solo se desenfoca el fondo; el texto y los controles permanecen nítidos.</string>
     <string name="studio_background_blur_inherit_hint">Añade un relleno o una capa de fondo independiente para ajustar el desenfoque. Los fondos heredados usan el ajuste de origen.</string>
+    <string name="workspace_editor_format_json">Formatear JSON</string>
+    <string name="studio_project_options">Opciones del proyecto</string>
+    <string name="studio_source_problem">Detalles del problema</string>
 </resources>

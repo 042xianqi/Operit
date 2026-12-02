@@ -64,10 +64,14 @@ internal class ThemeStudioState(
     projectKey: String,
     val targetName: String,
 ) {
-    var project by mutableStateOf<ThemeScriptBundle?>(null); private set
-    var images by mutableStateOf<Map<String, ThemeScriptImage>>(emptyMap()); private set
-    var busy by mutableStateOf(true); private set
-    var error by mutableStateOf<String?>(null); private set
+    var project by mutableStateOf<ThemeScriptBundle?>(null)
+        private set
+    var images by mutableStateOf<Map<String, ThemeScriptImage>>(emptyMap())
+        private set
+    var busy by mutableStateOf(true)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
     var workspace by mutableStateOf(StudioWorkspace.Design)
     var scene by mutableStateOf(StudioScene.Chat)
     var previewInputStyle by mutableStateOf(session.currentValues.requiredString("input_style"))
@@ -82,13 +86,20 @@ internal class ThemeStudioState(
     var resourceFilter by mutableStateOf("all")
     var resourceQuery by mutableStateOf("")
     var resourceList by mutableStateOf(false)
-    var sourceFile by mutableStateOf("theme.json"); private set
-    var sourceText by mutableStateOf(""); private set
-    var sourceDirty by mutableStateOf(false); private set
-    var sourceDiagnostic by mutableStateOf<ThemeSourceDiagnostic?>(null); private set
-    var sourceChecked by mutableStateOf(false); private set
+    var sourceFile by mutableStateOf("theme.json")
+        private set
+    var sourceText by mutableStateOf("")
+        private set
+    var sourceDirty by mutableStateOf(false)
+        private set
+    var sourceDiagnostic by mutableStateOf<ThemeSourceDiagnostic?>(null)
+        private set
+    var sourceChecked by mutableStateOf(false)
+        private set
     private var reportedSourceDiagnostic = false
     private var baseline: ThemeScriptBundle? = null
+    private data class SourceBuffer(val canonical: String, val draft: String)
+    private val sourceBuffers = mutableMapOf<String, SourceBuffer>()
     private var gesture = false
     private var gestureSaved = false
     private data class Revision(val bundle: ThemeScriptBundle, val images: Map<String, ThemeScriptImage>)
@@ -334,7 +345,12 @@ internal class ThemeStudioState(
     fun addLayer(asset: String) = updateSurface { it.copy(layers = it.layers + ThemeScriptLayer("image", id = "layer_" + UUID.randomUUID().toString().replace("-", ""), asset = asset, fit = "crop")) }
     fun deleteLayer(index: Int) = updateSurface { it.copy(layers = it.layers.filterIndexed { i, _ -> i != index }) }
     fun moveLayer(index: Int, delta: Int) = updateSurface { value -> val layers = value.layers.toMutableList(); val other = index + delta; require(other in layers.indices); val item = layers.removeAt(index); layers.add(other, item); value.copy(layers = layers) }
-    fun metadata(value: ThemeStudioMetadata) = edit { it.copy(manifest = it.manifest.copy(studio = value)) }
+    fun metadata(value: ThemeStudioMetadata): Boolean {
+        if (sourceDirty && !synchronizeSource()) return false
+        val accepted = edit { it.copy(manifest = it.manifest.copy(studio = value)) }
+        if (accepted) refreshSource()
+        return accepted
+    }
     fun createFolder(name: String) {
         edit { current ->
             val path = currentFolder + "/" + name.trim()
@@ -447,8 +463,7 @@ internal class ThemeStudioState(
                     else -> ThemeScriptResolver.checkSyntax(text, file)
                 }
                 null
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) {
+            } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) {
                 if (failure is ThemeScriptFailure) failure.diagnostic
                 else if (file.endsWith(".json")) ThemeJsonDocument.parse(text).diagnostic(file, failure)
                 else ThemeSourceDiagnostic(file, themeResourceErrorMessage(failure))
@@ -458,12 +473,16 @@ internal class ThemeStudioState(
             sourceDiagnostic = diagnostic; sourceChecked = true
         }
     }
-    fun refreshSource() {
-        sourceText = when (sourceFile) {
+    private fun canonicalSource(): String = when (sourceFile) {
             "theme.json" -> json.encodeToString(bundle.manifest.appearance)
             "manifest.json" -> json.encodeToString(bundle.manifest)
             else -> bundle.source
         }
+    fun refreshSource() {
+        val canonical = canonicalSource()
+        val saved = sourceBuffers[sourceFile]
+        sourceText = if (saved != null && saved.canonical == canonical) saved.draft else canonical
+        sourceBuffers[sourceFile] = SourceBuffer(canonical, sourceText)
         sourceDirty = false
         sourceDiagnostic = null; sourceChecked = false; reportedSourceDiagnostic = false
     }
@@ -490,17 +509,23 @@ internal class ThemeStudioState(
             ThemeScriptBundleStore.validate(updated)
             updated
         }
-        if (accepted) { refreshSource(); sourceChecked = true }
+        if (accepted) {
+            // 同步不格式化原文，保存后继续保留共享编辑器的撤销栈与光标。
+            sourceBuffers[sourceFile] = SourceBuffer(canonicalSource(), sourceText)
+            sourceDirty = false; sourceDiagnostic = null; sourceChecked = true; reportedSourceDiagnostic = false
+        }
         return accepted
     }
-    fun formatSource() {
-        try { setSource(json.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), ThemeJsonDocument.parse(sourceText).requireRoot())); error = null } catch (failure: Exception) { report(failure) }
-    }
-    fun enterWorkspace(next: StudioWorkspace) { if (sourceDirty && !synchronizeSource()) return; workspace = next; if (next == StudioWorkspace.Source) refreshSource() }
-    suspend fun loadPreset(id: String) = task {
-        val next = withContext(Dispatchers.IO) { ThemeScriptBundleStore.readPreset(context.assets, id) }
-        val prepared = withContext(Dispatchers.IO) { ThemeScriptAssets.prepare(next, fontDirectory, bundle, images) }
-        edit(decoded = prepared) { next }
+    fun enterWorkspace(next: StudioWorkspace) { if (next == workspace) return; if (sourceDirty && !synchronizeSource()) return; workspace = next; if (next == StudioWorkspace.Source) refreshSource() }
+    suspend fun loadPreset(id: String): Boolean {
+        if (sourceDirty && !synchronizeSource()) return false
+        return task {
+            val next = withContext(Dispatchers.IO) { ThemeScriptBundleStore.readPreset(context.assets, id) }
+            val prepared = withContext(Dispatchers.IO) { ThemeScriptAssets.prepare(next, fontDirectory, bundle, images) }
+            // 模板能从源码菜单载入，必须同步替换编辑内容，避免下一次保存写回旧稿。
+            check(edit(decoded = prepared) { next }) { error.orEmpty() }
+            refreshSource()
+        }
     }
     suspend fun saveProjectDraft(): Boolean {
         if (sourceDirty && !synchronizeSource()) return false
@@ -522,8 +547,7 @@ internal class ThemeStudioState(
             val values = session.currentValues.withBoolean("use_system_theme", false).withString("theme_mode", previewMode)
             val colors = resolveThemeColorScheme(context, snapshot.copy(values = values))
             val result = ThemeScriptResolver.resolve(current, themeScriptContext(values, colors, previewMode == "dark", viewport, current.manifest.appearance))
-            try { ThemeScriptAssets.validateAppearance(result, prepared) }
-            catch (failure: ThemeContractException) {
+            try { ThemeScriptAssets.validateAppearance(result, prepared) } catch (failure: ThemeContractException) {
                 throw ThemeScriptFailure(ThemeSourceDiagnostic("${current.manifest.entry} → render(context)", failure.reason, failure.path))
             }
         }

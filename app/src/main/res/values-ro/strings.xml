@@ -9220,4 +9220,7 @@
     <string name="voice_message_finishing">Se finalizează înregistrarea…</string>
     <string name="studio_background_blur_hint">Doar fundalul este estompat; textul și controalele rămân clare.</string>
     <string name="studio_background_blur_inherit_hint">Adaugă o umplere sau un strat de fundal separat pentru a regla estomparea. Fundalurile moștenite folosesc setarea sursei.</string>
+    <string name="workspace_editor_format_json">Formatează JSON</string>
+    <string name="studio_project_options">Opțiuni proiect</string>
+    <string name="studio_source_problem">Detaliile problemei</string>
 </resources>

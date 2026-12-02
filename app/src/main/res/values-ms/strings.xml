@@ -8627,4 +8627,7 @@
     <string name="voice_message_finishing">Menamatkan rakaman…</string>
     <string name="studio_background_blur_hint">Hanya latar belakang dikaburkan; teks dan kawalan kekal jelas.</string>
     <string name="studio_background_blur_inherit_hint">Tambah isian atau lapisan latar belakang tersendiri untuk melaraskan kekaburan. Latar belakang yang diwarisi menggunakan tetapan sumber.</string>
+    <string name="workspace_editor_format_json">Format JSON</string>
+    <string name="studio_project_options">Pilihan projek</string>
+    <string name="studio_source_problem">Butiran masalah</string>
 </resources>

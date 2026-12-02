@@ -9603,7 +9603,6 @@
     <string name="studio_capability_limits">素材 ID ≤ %1$d；JS ≤ %2$d KiB；输出 ≤ %3$d KiB；JSON ≤ %4$d 层。</string>
     <string name="studio_capability_scope">字段条目表示模型允许的结构；区域条目的设计控件列出已接入的属性。模式按整个目标替换。</string>
     <string name="studio_capability_search">搜索目标、字段、范围或平台要求</string>
-    <string name="studio_source_complete">补全</string>
     <string name="studio_source_no_candidates">当前位置没有匹配项</string>
     <string name="studio_source_locate">跳转位置</string>
     <string name="studio_source_checked">语法与字段检查通过；脚本未执行</string>
@@ -9611,4 +9610,7 @@
     <string name="studio_source_close">关闭</string>
     <string name="studio_source_error_open">查看诊断</string>
     <string name="studio_capability_viewport">预览画布：%1$.1f × %2$.1f dp · %3$s · density %4$.2f · fontScale %5$.2f。context.viewport 为只读环境。</string>
+    <string name="workspace_editor_format_json">格式化 JSON</string>
+    <string name="studio_project_options">工程选项</string>
+    <string name="studio_source_problem">问题详情</string>
 </resources>

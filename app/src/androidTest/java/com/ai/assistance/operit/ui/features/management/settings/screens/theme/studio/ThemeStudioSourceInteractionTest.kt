@@ -1,15 +1,21 @@
 package com.ai.assistance.operit.ui.features.management.settings.screens.theme.studio
 
+import android.view.KeyEvent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.data.preferences.ThemePreferenceValues
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
 import com.ai.assistance.operit.data.preferences.layout.ChatLayoutSettings
+import com.ai.assistance.operit.data.theme.script.ThemeScriptViewport
+import com.ai.assistance.operit.ui.components.ActionSheetItem
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.EditorSession
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.NativeCodeEditor
 import com.ai.assistance.operit.ui.features.management.settings.screens.theme.ThemeEditorSession
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -22,54 +28,147 @@ import java.util.UUID
 class ThemeStudioSourceInteractionTest {
     @get:Rule val compose = createComposeRule()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private lateinit var editor: NativeCodeEditor
     private fun studio(): ThemeStudioState {
-        val session = ThemeEditorSession(UserPreferencesManager.getInstance(context), ThemePreferenceValues.defaultVisual().withString("input_style", "classic"), "", ChatLayoutSettings())
-        return ThemeStudioState(context, session, "source-test-${UUID.randomUUID()}", "测试").also { state ->
-            runBlocking { state.load() }
-            state.enterWorkspace(StudioWorkspace.Source)
-            check(state.project != null)
-            compose.setContent { MaterialTheme { StudioSource(state, com.ai.assistance.operit.data.theme.script.ThemeScriptViewport.fromPixels(1080, 1920, 3f, 1f), {}) } }
+        val role = ThemeEditorSession(UserPreferencesManager.getInstance(context), ThemePreferenceValues.defaultVisual().withString("input_style", "classic"), "", ChatLayoutSettings())
+        val state = ThemeStudioState(context, role, "source-test-${UUID.randomUUID()}", "测试")
+        runBlocking { state.load() }
+        state.enterWorkspace(StudioWorkspace.Source)
+        val sessions = mutableMapOf<String, EditorSession>()
+        compose.setContent { MaterialTheme {
+            StudioSource(state, ThemeScriptViewport.fromPixels(1080, 1920, 3f, 1f), sessions,
+                onSave = { runBlocking { state.saveProjectDraft() } }, onClose = {},
+                onEditor = { if (it != null) editor = it },
+                projectOptions = { close -> ActionSheetItem(label = context.getString(R.string.studio_project_info), icon = Icons.Default.Info, onClick = close) })
+        } }
+        compose.waitUntil(10000) { ::editor.isInitialized }
+        return state
+    }
+    private fun menu() = compose.onNodeWithContentDescription(context.getString(R.string.workspace_editor_edit)).performClick()
+    private fun key(code: Int) { editor.getChildAt(0).onKeyDown(code, KeyEvent(KeyEvent.ACTION_DOWN, code)) }
+    private fun startCompletion() {
+        compose.runOnIdle {
+            val text = "{\"apiVersion\":1,\"surfaces\":{\"composer\":{\"f\"}}}"
+            editor.replaceAllText(text)
+            editor.revealRange(text.indexOf("\"f\"") + 2, text.indexOf("\"f\"") + 2)
+            editor.insertSymbol("i")
         }
+        compose.waitUntil(10000) { compose.onAllNodesWithText("fillColor").fetchSemanticsNodes().isNotEmpty() }
     }
 
-    @Test fun diagnosticNavigationKeepsInvalidDraftAndDoesNotCommitAppearance() {
+    @Test fun diagnosticAppearsAtTheCursorAndInvalidDraftNeverCommitsAppearance() {
         val state = studio()
         val original = state.bundle
         val text = "{\n\"apiVersion\":1,\n\"surfaces\":{\"composer\":{\"strokeWidth\":30}}\n}"
-        compose.onNodeWithTag("theme-source-editor").performTextReplacement(text)
+        compose.runOnIdle { editor.replaceAllText(text); editor.revealRange(0, 0) }
         compose.waitUntil(10000) { state.sourceDiagnostic?.path == listOf("surfaces", "composer", "strokeWidth") }
-        compose.onNodeWithText(context.getString(R.string.studio_source_locate)).performClick()
-        compose.onNodeWithTag("theme-source-editor").assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.TextSelectionRange, TextRange(text.indexOf("30"), text.indexOf("30") + 2)))
+        compose.onNodeWithTag("theme-source-diagnostic").assertDoesNotExist()
+        compose.runOnIdle { editor.revealRange(text.indexOf("30"), text.indexOf("30")) }
+        compose.waitUntil(10000) { compose.onAllNodes(hasText("0..16", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         compose.runOnIdle {
             assertFalse(state.synchronizeSource())
             assertEquals(text, state.sourceText)
             assertTrue(state.sourceDirty)
             assertEquals(original, state.bundle)
+            editor.revealRange(0, 0)
         }
+        compose.onAllNodes(hasText("0..16", substring = true)).assertCountEquals(0)
     }
 
-    @Test fun choosingCompletionCanBeUndoneAndRedoneWithoutSynchronizingTheProject() {
+    @Test fun typingShowsClickableCompletionsThatCanBeUndoneAndRedone() {
         val state = studio()
-        val text = """{"apiVersion":1,"surfaces":{"composer":{"fi"}}}"""
-        compose.onNodeWithTag("theme-source-editor").performTextReplacement(text)
-        compose.onNodeWithTag("theme-source-editor").performTextInputSelection(TextRange(text.indexOf("fi") + 2))
-        compose.onNodeWithText(context.getString(R.string.studio_source_complete)).performClick()
+        startCompletion()
+        val before = state.sourceText
         compose.onNodeWithText("fillColor").performClick()
         compose.runOnIdle { assertTrue(state.sourceText.contains("\"fillColor\": null")); assertTrue(state.sourceDirty) }
-        compose.onNodeWithContentDescription(context.getString(R.string.undo)).performClick()
-        compose.runOnIdle { assertEquals(text, state.sourceText) }
-        compose.onNodeWithContentDescription(context.getString(R.string.redo)).performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.workspace_editor_undo)).performClick()
+        compose.runOnIdle { assertEquals(before, state.sourceText) }
+        compose.onNodeWithContentDescription(context.getString(R.string.workspace_editor_redo)).performClick()
         compose.runOnIdle { assertTrue(state.sourceText.contains("\"fillColor\": null")) }
     }
 
-    @Test fun capabilitiesSearchFindsInstalledFieldRangesAndLeavesTheDraftIntact() {
+    @Test fun keyboardArrowsSelectAndTabAcceptsWhileEscapeLeavesTabForIndentation() {
+        val state = studio()
+        startCompletion()
+        compose.runOnIdle { key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_TAB) }
+        compose.runOnIdle { assertTrue(state.sourceText.contains("\"fillGradient\": null")) }
+        startCompletion()
+        val before = state.sourceText
+        compose.runOnIdle { key(KeyEvent.KEYCODE_ESCAPE); key(KeyEvent.KEYCODE_TAB) }
+        compose.runOnIdle {
+            assertFalse(state.sourceText.contains("fillColor"))
+            assertFalse(state.sourceText.contains("fillGradient"))
+            assertTrue(state.sourceText.length > before.length)
+        }
+    }
+
+    @Test fun openingTheEditMenuHidesCandidatesWithoutChangingTheDraft() {
+        val state = studio()
+        startCompletion()
+        val before = state.sourceText
+        menu()
+        compose.onNodeWithText("fillColor").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(before, state.sourceText) }
+    }
+
+    @Test fun formatJsonUsesTheSharedMenuAndOneUndoStep() {
+        val state = studio()
+        val raw = "{\"apiVersion\":1,\"surfaces\":{}}"
+        compose.runOnIdle { editor.replaceAllText(raw) }
+        menu()
+        compose.onNodeWithText(context.getString(R.string.workspace_editor_format_json)).performClick()
+        compose.waitUntil(10000) { state.sourceText.contains('\n') }
+        compose.onNodeWithContentDescription(context.getString(R.string.workspace_editor_undo)).performClick()
+        compose.runOnIdle { assertEquals(raw, state.sourceText) }
+    }
+
+    @Test fun capabilitiesAndProjectOptionsLiveInsideTheEditMenu() {
         val state = studio()
         val original = state.sourceText
+        menu()
         compose.onNodeWithText(context.getString(R.string.studio_capabilities)).performClick()
         compose.onNodeWithTag("theme-capability-search").performTextInput("strokeWidth")
         compose.onNodeWithTag("theme-capability-results").performScrollToNode(hasText("manifest.appearance.surfaces.*.strokeWidth"))
         compose.onNodeWithText("manifest.appearance.surfaces.*.strokeWidth").assertExists()
         compose.onNodeWithText(context.getString(R.string.studio_source_close)).performClick()
+        menu()
+        compose.onNodeWithText(context.getString(R.string.studio_project_options)).performClick()
+        compose.onNodeWithText(context.getString(R.string.studio_project_info)).assertExists()
         compose.runOnIdle { assertEquals(original, state.sourceText); assertFalse(state.sourceDirty) }
+    }
+
+    @Test fun synchronizingAndSwitchingFilesKeepTheSourceBufferAndUndoHistory() {
+        val state = studio()
+        val raw = "{\"apiVersion\": 1, \"surfaces\": {}}"
+        compose.runOnIdle {
+            editor.replaceAllText(raw)
+            assertTrue(state.synchronizeSource())
+            assertEquals(raw, state.sourceText)
+            assertTrue(state.selectFile("manifest.json"))
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue(state.selectFile("theme.json")) }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(raw, editor.getText())
+            editor.undo()
+            assertNotEquals(raw, state.sourceText)
+        }
+    }
+
+    @Test fun loadingPresetFromSourceReplacesTheVisibleBuffer() {
+        val state = studio()
+        val raw = "{\"apiVersion\":1,\"surfaces\":{}}"
+        compose.runOnIdle {
+            editor.replaceAllText(raw)
+            assertTrue(runBlocking { state.loadPreset("forest") })
+            assertFalse(state.sourceDirty)
+            assertNotEquals(raw, state.sourceText)
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(state.sourceText, editor.getText())
+            assertFalse(state.sourceDirty)
+        }
     }
 }

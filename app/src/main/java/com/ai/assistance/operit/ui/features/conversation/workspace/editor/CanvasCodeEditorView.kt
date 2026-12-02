@@ -44,6 +44,15 @@ import com.ai.assistance.operit.ui.features.conversation.workspace.editor.comple
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.completion.CompletionProviderFactory
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.theme.EditorTheme
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.theme.DarkTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.hypot
@@ -55,6 +64,7 @@ interface EditorCompletionCallback {
     fun showCompletions(items: List<CompletionItem>, prefix: String)
     fun hideCompletions()
     fun isCompletionVisible(): Boolean
+    fun selectCompletion(index: Int) {}
 }
 
 enum class EditorKeyCommand {
@@ -177,6 +187,21 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     @Volatile private var highlightSnapshot = HighlightSnapshot(document.snapshot(), null)
     private var completionProvider: CompletionProvider = CompletionProviderFactory.getProvider("text")
     private var completionCallback: EditorCompletionCallback? = null
+    private var customCompletionProvider: CompletionProvider? = null
+    private val assistanceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var completionJob: Job? = null
+    private var completionRequest: Triple<Any, Int, Int>? = null
+    private var completionItems = emptyList<CompletionItem>()
+    private var selectedCompletion = 0
+    @Volatile private var diagnostics = emptyList<EditorDiagnostic>()
+    private var diagnosticSnapshot: EditorDiagnosticSnapshot? = null
+    private var diagnosticListener: ((EditorDiagnostic?) -> Unit)? = null
+    private var popupAnchorListener: (() -> Unit)? = null
+    private val diagnosticPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = density * 1.4f
+        color = Color.rgb(239, 83, 80)
+    }
     private var keyCommandListener: ((EditorKeyCommand) -> Boolean)? = null
     private var currentLanguage = "text"
     private var currentScale = 1f
@@ -351,6 +376,9 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         selectionMenuListener = null
         textChangedListener = null
         completionCallback = null
+        diagnosticListener = null
+        popupAnchorListener = null
+        assistanceScope.cancel()
         highlighter.release()
     }
 
@@ -361,6 +389,10 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         removeCallbacks(flingRunnable)
         saveViewport()
         boundSession = session
+        hideCompletions()
+        completionRequest = null
+        diagnostics = emptyList()
+        diagnosticSnapshot = null
         document = session.document
         highlightSnapshot = HighlightSnapshot(document.snapshot(), null)
         scrollOffsetX = session.scrollX
@@ -434,7 +466,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             return
         }
         currentLanguage = language
-        completionProvider = CompletionProviderFactory.getProvider(language)
+        completionProvider = customCompletionProvider ?: CompletionProviderFactory.getProvider(language)
+        completionRequest = null
         highlighter.setLanguage(language)
         highlightSnapshot = HighlightSnapshot(document.snapshot(), null)
         requestHighlight()
@@ -484,6 +517,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     fun setCompletionEnabled(enabled: Boolean) {
+        if (completionEnabled == enabled) return
         completionEnabled = enabled
         if (!enabled) {
             hideCompletions()
@@ -507,6 +541,52 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         textChangedListener = listener
     }
 
+    fun setCompletionProvider(provider: CompletionProvider?) {
+        if (customCompletionProvider === provider) return
+        customCompletionProvider = provider
+        completionRequest = null
+        completionProvider = provider ?: CompletionProviderFactory.getProvider(currentLanguage)
+        hideCompletions()
+        updateCompletion()
+    }
+
+    fun setDiagnostics(snapshot: EditorDiagnosticSnapshot?) {
+        if (diagnosticSnapshot === snapshot) return
+        diagnosticSnapshot = snapshot
+        diagnostics = if (snapshot != null && snapshot.source == document.textString()) {
+            snapshot.diagnostics.filter { it.end <= document.length() }
+        } else emptyList()
+        notifyDiagnostic()
+        requestRender()
+    }
+
+    fun setDiagnosticListener(listener: ((EditorDiagnostic?) -> Unit)?) {
+        diagnosticListener = listener
+        notifyDiagnostic()
+    }
+
+    fun setPopupAnchorListener(listener: (() -> Unit)?) { popupAnchorListener = listener }
+    fun hasComposingText(): Boolean = document.composingStart >= 0 && document.composingEnd > document.composingStart
+    fun finishComposingText() { document.finishComposingText(); notifySelectionChanged(); hideCompletions() }
+    fun dismissCompletions() { hideCompletions() }
+    fun revealRange(start: Int, end: Int) {
+        hideCompletions()
+        document.setSelection(start.coerceIn(0, document.length()), end.coerceIn(0, document.length()))
+        notifySelectionChanged()
+        ensureCursorVisible()
+        requestFocus()
+        requestRender()
+    }
+
+    private fun notifyDiagnostic() {
+        val point = getCursorScreenPosition()
+        val visible = point.y in 0..height && point.x in 0..width
+        diagnosticListener?.invoke(if (visible && hasFocus() && hasWindowFocus() && !document.hasSelection() && !hasComposingText()) {
+            diagnostics.firstOrNull { it.contains(document.selectionEnd) }
+        } else null)
+        popupAnchorListener?.invoke()
+    }
+
     fun setCompletionCallback(callback: EditorCompletionCallback?) {
         completionCallback = callback
         if (callback == null) {
@@ -522,6 +602,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     fun setTextContent(text: String) {
         document.setText(text, clearHistory = true)
+        diagnostics = emptyList()
+        diagnosticSnapshot = null
         highlightSnapshot = HighlightSnapshot(document.snapshot(), null)
         completionPrefix = ""
         preferredColumnCells = null
@@ -539,6 +621,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     /** 行号链接按一基行号定位，等待布局完成后滚动到目标光标。 */
     fun goToLine(line: Int) {
+        hideCompletions()
         val targetLine = (line - 1).coerceIn(0, document.lineCount() - 1)
         document.collapseSelection(document.getLineStart(targetLine))
         preferredColumnCells = null
@@ -617,13 +700,31 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (readOnly) {
             return
         }
-        document.applyCompletion(completionPrefix.length, item.insertText)
+        val request = completionRequest
+        if (item !in completionItems || request == null || request.first !== document.snapshot().owner ||
+            request.second != document.version || request.third != document.selectionEnd ||
+            document.hasSelection() || hasComposingText()) { hideCompletions(); return }
+        val edit = item.edit
+        if (edit != null) {
+            if (!edit.matches(document.textString()) || hasComposingText()) { hideCompletions(); return }
+            val length = document.length() - (edit.end - edit.start) + item.insertText.length
+            if (edit.selectionStart !in 0..length || edit.selectionEnd !in 0..length) { hideCompletions(); return }
+            document.replaceRange(edit.start, edit.end, item.insertText)
+            document.setSelection(edit.selectionStart, edit.selectionEnd)
+        } else {
+            document.applyCompletion(completionPrefix.length, item.insertText)
+        }
         completionPrefix = ""
         hideCompletions()
         onDocumentMutated()
+        hideCompletions()
     }
 
+    internal fun ownsSnapshot(snapshot: EditorTextSnapshot): Boolean =
+        !isReleased && document.version == snapshot.version && document.snapshot().owner === snapshot.owner
+
     fun getCursorScreenPosition(): Point = offsetToPoint(document.selectionEnd)
+    fun getCursorLineHeight(): Int = ceil(metrics.lineHeight).toInt()
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         startRenderThread()
@@ -663,6 +764,18 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         clampScrollOffsets()
         if (followCursor) ensureCursorVisible()
         requestRender()
+    }
+
+    override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        if (gainFocus) { completionRequest = null; updateCompletion() } else hideCompletions()
+        notifyDiagnostic()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) { completionRequest = null; updateCompletion() } else hideCompletions()
+        notifyDiagnostic()
     }
 
     override fun onCheckIsTextEditor(): Boolean = !readOnly
@@ -788,6 +901,26 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     private fun handleKeyEvent(event: KeyEvent): Boolean {
         val ctrlPressed = event.isCtrlPressed
+        if (!ctrlPressed && !event.isAltPressed && completionItems.isNotEmpty() && !hasComposingText()) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    val delta = if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
+                    selectedCompletion = (selectedCompletion + delta + completionItems.size) % completionItems.size
+                    completionCallback?.selectCompletion(selectedCompletion)
+                    return true
+                }
+                KeyEvent.KEYCODE_TAB -> if (!event.isShiftPressed) {
+                    applyCompletion(completionItems[selectedCompletion])
+                    return true
+                }
+                KeyEvent.KEYCODE_ESCAPE -> { hideCompletions(); return true }
+            }
+        }
+        if (ctrlPressed && event.keyCode == KeyEvent.KEYCODE_SPACE) {
+            completionRequest = null
+            updateCompletion(force = true)
+            return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && !ctrlPressed) {
             if (selectionMenuVisible) { dismissSelectionMenu(); return true }
             if (keyCommandListener?.invoke(EditorKeyCommand.ESCAPE) == true) {
@@ -1122,6 +1255,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         scrollOffsetX = clampedX
         scrollOffsetY = clampedY
         updateSelectionMenu()
+        notifyDiagnostic()
         if (request) {
             requestRender()
         }
@@ -1167,6 +1301,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             return
         }
         dismissSelectionMenu()
+        diagnostics = emptyList()
+        diagnosticSnapshot = null
         preferredColumnCells = null
         ensureCursorVisible()
         notifySelectionChanged()
@@ -1184,9 +1320,10 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     private fun notifySelectionChanged() {
+        notifyDiagnostic()
         boundSession?.searchScope = document.searchScope
         updateSelectionMenu()
-        boundSession?.status = EditorStatus(document.canUndo(), document.canRedo(), document.selectionStart, document.selectionEnd, document.lineCount(), document.length(), document.version)
+        boundSession?.status = EditorStatus(document.canUndo(), document.canRedo(), document.selectionStart, document.selectionEnd, document.lineCount(), document.length(), document.version, hasComposingText())
         inputMethodManager?.updateSelection(
             this,
             document.selectionStart,
@@ -1196,30 +1333,47 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         )
     }
 
-    private fun updateCompletion() {
-        if (!completionEnabled || readOnly || document.hasSelection()) {
+    private fun updateCompletion(force: Boolean = false) {
+        if (!completionEnabled || readOnly || document.hasSelection() || hasComposingText() || !hasFocus() || !hasWindowFocus()) {
             hideCompletions()
             return
         }
-
+        val snapshot = document.snapshot()
         val cursor = document.selectionEnd
-        val text = document.text()
-        if (!completionProvider.shouldShowCompletion(text, cursor)) {
-            hideCompletions()
-            return
+        val request = Triple(snapshot.owner, snapshot.version, cursor)
+        if (completionRequest == request && !force) return
+        hideCompletions()
+        completionRequest = request
+        val provider = completionProvider
+        completionJob = assistanceScope.launch {
+            try {
+                delay(if (force) 0L else 100L)
+                val result = withContext(Dispatchers.Default) {
+                    if (force || provider.shouldShowCompletion(snapshot, cursor)) {
+                        provider.getCompletionItems(snapshot, cursor) to provider.getPrefix(snapshot, cursor)
+                    } else emptyList<CompletionItem>() to ""
+                }
+                if (!ownsSnapshot(snapshot) || completionRequest != request || provider !== completionProvider ||
+                    !completionEnabled || readOnly || !hasFocus() || !hasWindowFocus() || document.hasSelection() ||
+                    document.selectionEnd != cursor || hasComposingText()) return@launch
+                completionItems = result.first
+                completionPrefix = result.second
+                selectedCompletion = 0
+                if (completionItems.isNotEmpty()) {
+                    completionCallback?.showCompletions(completionItems, completionPrefix)
+                    completionCallback?.selectCompletion(0)
+                }
+            } catch (cancel: CancellationException) { throw cancel } catch (failure: Exception) {
+                AppLogger.e("WorkspaceEditor", "计算补全失败", failure)
+                hideCompletions()
+            }
         }
-
-        val items = completionProvider.getCompletionItems(text, cursor)
-        if (items.isEmpty()) {
-            hideCompletions()
-            return
-        }
-
-        completionPrefix = completionProvider.getPrefix(text, cursor)
-        completionCallback?.showCompletions(items, completionPrefix)
     }
 
     private fun hideCompletions() {
+        completionJob?.cancel()
+        completionJob = null
+        completionItems = emptyList()
         completionPrefix = ""
         completionCallback?.hideCompletions()
     }
@@ -1376,6 +1530,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             drawTextForLine(canvas, layout, line, lineTop, textRegionLeft, highlight, rendering)
             drawWhitespace(canvas, layout, line, lineTop, textRegionLeft)
             drawSelectionForLine(canvas, layout, line, lineTop, textRegionLeft)
+            drawDiagnosticUnderline(canvas, layout, line, lineTop, textRegionLeft)
             drawComposingUnderline(canvas, layout, line, lineTop, textRegionLeft)
             drawCursorForLine(canvas, layout, line, lineTop, cursorLine, textRegionLeft)
         }
@@ -1385,6 +1540,27 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             drawSelectionHandles(canvas, layout)
         }
         drawVerticalScrollIndicator(canvas, lineCount)
+    }
+
+    private fun drawDiagnosticUnderline(canvas: Canvas, layout: EditorVisualLayout, line: Int, top: Float, textLeft: Float) {
+        val row = layout.rows[line]
+        for (diagnostic in diagnostics) {
+            val range = diagnosticRowRange(diagnostic, row, layout.text) ?: continue
+            if (diagnostic.start == diagnostic.end && layout.rowForOffset(diagnostic.start) != line) continue
+            val left = textLeft + layout.columnForOffset(range.first, line) * metrics.charWidth - scrollOffsetX
+            val end = textLeft + layout.columnForOffset(range.last, line) * metrics.charWidth - scrollOffsetX
+            val right = max(left + metrics.charWidth * 0.6f, end)
+            val y = top + metrics.baseline + density * 3f
+            val step = density * 2f
+            var x = left.coerceAtLeast(textClipLeft() - step)
+            var up = true
+            while (x < min(right, width.toFloat())) {
+                val next = min(x + step, right)
+                canvas.drawLine(x, y + if (up) -density else density, next, y + if (up) density else -density, diagnosticPaint)
+                x = next
+                up = !up
+            }
+        }
     }
 
     private fun drawVerticalScrollIndicator(canvas: Canvas, visualLineCount: Int) {
@@ -2098,6 +2274,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         override fun finishComposingText(): Boolean {
             document.finishComposingText()
             notifySelectionChanged()
+            completionRequest = null
+            updateCompletion()
             requestRender()
             return true
         }

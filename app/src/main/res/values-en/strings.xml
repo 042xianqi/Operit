@@ -9627,7 +9627,6 @@
     <string name="studio_capability_limits">Asset IDs ≤ %1$d; JS ≤ %2$d KiB; output ≤ %3$d KiB; JSON ≤ %4$d levels.</string>
     <string name="studio_capability_scope">Field entries describe the model structure; target entries list connected design controls. Modes replace each entire target.</string>
     <string name="studio_capability_search">Search targets, fields, ranges or platform requirements</string>
-    <string name="studio_source_complete">Complete</string>
     <string name="studio_source_no_candidates">No matching entries at this position</string>
     <string name="studio_source_locate">Go to location</string>
     <string name="studio_source_checked">Syntax and fields checked; script not executed</string>
@@ -9635,4 +9634,7 @@
     <string name="studio_source_close">Close</string>
     <string name="studio_source_error_open">View diagnostic</string>
     <string name="studio_capability_viewport">Preview canvas: %1$.1f × %2$.1f dp · %3$s · density %4$.2f · fontScale %5$.2f. context.viewport is read-only.</string>
+    <string name="workspace_editor_format_json">Format JSON</string>
+    <string name="studio_project_options">Project options</string>
+    <string name="studio_source_problem">Problem details</string>
 </resources>
