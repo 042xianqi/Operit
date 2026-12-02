@@ -11,6 +11,7 @@ status: implemented-validation-pending
 ## 作用域
 
 - [01：逐次记录、兼容迁移与错误展示](01-attempts-and-errors.md)
+- [02：首次远端单测失败与修正](02-ci-regressions.md)
 - OpenAI 及兼容提供商、Claude、Gemini 的内部重试生命周期；其他提供商保留外层错误记录
 - 成功用量账本和费用算法保持原有口径，不将失败诊断用量写成成功事实
 - 历史未保存的尝试和错误不追溯猜测；取消与未确认完成继续排除出成功率分母

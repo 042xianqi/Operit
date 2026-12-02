@@ -59,6 +59,7 @@ class ProviderAttemptOutcomeTest {
     private fun verifyRetry(provider: String, recording: Boolean = true, streaming: Boolean = false) = runBlocking {
         val rows = CopyOnWriteArrayList<Pair<TokenRequestLogEntity, TokenUsageRecordEntity?>>()
         val calls = AtomicInteger()
+        val notices = CopyOnWriteArrayList<String>()
         val client = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
             val attempt = calls.incrementAndGet()
             if (attempt == 2 && recording) {
@@ -76,6 +77,8 @@ class ProviderAttemptOutcomeTest {
         whenever(context.getString(any<Int>())).thenReturn("status")
         whenever(context.getString(any<Int>(), any())).thenReturn("status")
         whenever(context.getString(any<Int>(), any(), any())).thenReturn("Service unavailable")
+        // 通用重试提示包含错误、尝试序号和等待秒数三个格式参数。
+        whenever(context.getString(any<Int>(), any(), any(), any())).thenReturn("Retrying after a temporary error")
         val key = SingleApiKeyProvider("test-key")
         val delegate: AIService = when (provider) {
             "OPENAI" -> OpenAIProvider(apiEndpoint = "https://example.test/v1/chat/completions", apiKeyProvider = key, modelName = "test-model", client = client)
@@ -92,11 +95,13 @@ class ProviderAttemptOutcomeTest {
             })
         Mockito.mockStatic(AppLogger::class.java).use {
             val response = service.sendMessage(context,
-                chatHistory = listOf(PromptTurn(PromptTurnKind.USER, "Hi")), stream = streaming, recordTokenUsage = recording)
+                chatHistory = listOf(PromptTurn(PromptTurnKind.USER, "Hi")), stream = streaming, recordTokenUsage = recording, onNonFatalError = { notices += it })
             // 收集发生在 sendMessage 的协程上下文作用域之外。
             response.collect { }
         }
         assertEquals(2, calls.get())
+        assertEquals(1, notices.size)
+        assertTrue(notices.single().isNotBlank())
         if (!recording) {
             assertEquals(0, begun)
             assertTrue(rows.isEmpty())
