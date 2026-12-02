@@ -384,6 +384,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (isReleased) {
             return
         }
+        document.cancelBraceCompletion()
         document.finishComposingText()
         textChangedListener?.invoke(document.snapshot())
         saveViewport()
@@ -409,6 +410,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         scroller.forceFinished(true)
         removeCallbacks(flingRunnable)
         saveViewport()
+        document.cancelBraceCompletion()
         clearBracketMatching()
         bracketHighlight = null
         boundSession = session
@@ -417,6 +419,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         diagnostics = emptyList()
         diagnosticSnapshot = null
         document = session.document
+        document.cancelBraceCompletion()
         highlightSnapshot = HighlightSnapshot(document.snapshot(), null)
         scrollOffsetX = session.scrollX
         scrollOffsetY = session.scrollY
@@ -496,6 +499,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             return
         }
         currentLanguage = language
+        document.cancelBraceCompletion()
         completionProvider = customCompletionProvider ?: CompletionProviderFactory.getProvider(language)
         completionRequest = null
         highlighter.setLanguage(language)
@@ -509,6 +513,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     fun setReadOnly(readOnly: Boolean) {
         if (this.readOnly == readOnly) return
+        document.cancelBraceCompletion()
         document.finishComposingText()
         this.readOnly = readOnly
         requestHighlight()
@@ -946,7 +951,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     private fun insertEditorNewline(acceptCompletion: Boolean = true): Boolean {
         if (readOnly) return true
         if (acceptCompletion && acceptSelectedCompletion()) return true
-        document.insertNewlineWithIndent(options.autoIndent, options.indent)
+        document.insertNewlineWithIndent(options.autoIndent, options.indent, CommentSyntaxRegistry.forLanguage(currentLanguage))
         onDocumentMutated()
         return true
     }
@@ -2393,8 +2398,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             }
             val normalized = text?.toString()?.replace("\r\n", "\n")?.replace('\r', '\n') ?: ""
             // 软键盘可能直接提交换行，必须与实体回车接受同一候选，且不再额外插入换行。
-            if (normalized == "\n" && acceptSelectedCompletion()) return true
-            if (normalized == "\n") document.insertNewlineWithIndent(options.autoIndent, options.indent) else document.replaceSelection(normalized, recordHistory = true)
+            if (normalized == "\n") return insertEditorNewline()
+            document.replaceSelection(normalized, recordHistory = true)
             document.finishComposingText()
             onDocumentMutated()
             return true

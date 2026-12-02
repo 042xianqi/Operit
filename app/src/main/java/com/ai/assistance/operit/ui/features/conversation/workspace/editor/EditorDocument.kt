@@ -285,6 +285,7 @@ internal class EditorDocument(initialText: String = "") {
     private val undoStack = ArrayDeque<EditorEditCommand>()
     private val redoStack = ArrayDeque<EditorEditCommand>()
     private var compositionBefore: EditorEditCommand? = null
+    private var typedBrace: Int? = null
 
     var selectionStart: Int = 0
         private set
@@ -322,7 +323,10 @@ internal class EditorDocument(initialText: String = "") {
 
     fun hasComposingRegion(): Boolean = composingStart >= 0 && composingEnd >= composingStart
 
+    fun cancelBraceCompletion() { typedBrace = null }
+
     fun clearHistory() {
+        typedBrace = null
         compositionBefore = null
         undoStack.clear()
         redoStack.clear()
@@ -333,6 +337,7 @@ internal class EditorDocument(initialText: String = "") {
     fun canRedo(): Boolean = redoStack.isNotEmpty()
 
     fun setText(newText: String, clearHistory: Boolean = true) {
+        typedBrace = null
         if (newText.contentEquals(buffer)) {
             if (clearHistory) {
                 clearHistory()
@@ -367,6 +372,7 @@ internal class EditorDocument(initialText: String = "") {
     }
 
     fun insertTextAtCursor(text: String) {
+        val singleBrace = text == "{" && !hasSelection() && !hasComposingRegion()
         val range = activeReplaceRange()
         val cursor = range.first + text.length
         replaceRangeInternal(
@@ -377,6 +383,7 @@ internal class EditorDocument(initialText: String = "") {
             afterSelectionEnd = cursor,
             recordHistory = true
         )
+        if (singleBrace) typedBrace = range.first
     }
 
     fun insertTextProgrammatically(start: Int, text: String) {
@@ -406,6 +413,7 @@ internal class EditorDocument(initialText: String = "") {
     }
 
     fun replaceSelection(text: String, recordHistory: Boolean = true) {
+        val singleBrace = recordHistory && text == "{" && !hasSelection() && !hasComposingRegion()
         val composing = compositionBefore
         if (recordHistory && composing != null && hasComposingRegion()) {
             val start = composingStart
@@ -429,6 +437,7 @@ internal class EditorDocument(initialText: String = "") {
             afterSelectionEnd = cursor,
             recordHistory = recordHistory
         )
+        if (singleBrace) typedBrace = range.first
     }
 
     fun setComposingText(text: String) {
@@ -555,7 +564,7 @@ internal class EditorDocument(initialText: String = "") {
         )
     }
 
-    fun insertNewlineWithIndent(autoIndent: Boolean = true, indentUnit: String = "    ") {
+    fun insertNewlineWithIndent(autoIndent: Boolean = true, indentUnit: String = "    ", braceSyntax: CommentSyntax? = null) {
         finishComposingText()
         val range = normalizedSelection()
         val cursor = range.first
@@ -564,8 +573,15 @@ internal class EditorDocument(initialText: String = "") {
         val indent = if (autoIndent) prefix else ""
         val increase = autoIndent && cursor > 0 && buffer[cursor - 1] in "{[("
         val paired = increase && range.last < buffer.length && (buffer[cursor - 1].toString() + buffer[range.last]) in setOf("{}", "[]", "()")
+        // 只消费刚输入的单个花括号，补齐与换行一起进入历史。
+        val completeBrace = autoIndent && !hasSelection() && typedBrace == cursor - 1 &&
+            cursor == getLineEnd(currentLine) && editorShouldCompleteTypedBrace(buffer, cursor - 1, braceSyntax)
         val leading = indent + if (increase) indentUnit else ""
-        val insertion = if (paired) "\n$leading\n$indent" else "\n$leading"
+        val insertion = when {
+            completeBrace -> "\n$leading\n$indent}"
+            paired -> "\n$leading\n$indent"
+            else -> "\n$leading"
+        }
         val caret = cursor + 1 + leading.length
         replaceRangeInternal(cursor, range.last, insertion, caret, caret, true)
     }
@@ -786,8 +802,11 @@ internal class EditorDocument(initialText: String = "") {
 
     fun setSelection(start: Int, end: Int) {
         finishComposingText()
-        selectionStart = editorSnapOffsetToCharacterBoundary(buffer, start)
-        selectionEnd = editorSnapOffsetToCharacterBoundary(buffer, end)
+        val nextStart = editorSnapOffsetToCharacterBoundary(buffer, start)
+        val nextEnd = editorSnapOffsetToCharacterBoundary(buffer, end)
+        if (nextStart != selectionStart || nextEnd != selectionEnd) typedBrace = null
+        selectionStart = nextStart
+        selectionEnd = nextEnd
         clearComposingRegion()
     }
 
@@ -929,6 +948,7 @@ internal class EditorDocument(initialText: String = "") {
         afterSelectionEnd: Int,
         recordHistory: Boolean
     ) {
+        typedBrace = null
         val safeStart = start.coerceIn(0, buffer.length)
         val safeEnd = end.coerceIn(safeStart, buffer.length)
         val beforeText = buffer.subSequence(safeStart, safeEnd).toString()
@@ -1010,6 +1030,7 @@ internal class EditorDocument(initialText: String = "") {
 
     /** 索引和快照沿用旧版本的未修改行，输入路径不再扫描全文。 */
     private fun publishEdit(start: Int, end: Int, replacement: String) {
+        typedBrace = null
         val lines = indexedText.lines.replace(start, end, replacement)
         version++
         indexedText = EditorTextSnapshot(lines, version, indexedText.owner)

@@ -105,7 +105,7 @@ async function inventory() {
             expanded: {fromDp: constant(viewportModel, "EXPANDED_MIN_WIDTH_DP")}},
         fontScaleSource: "Android system font scale", densityUnit: "px/dp"};
     return {apiVersion: 1, commonSurfaces, actions, pages, icons, colorTokens, textRoles, semanticText, settings, limits, viewport,
-        sourceAssistance: {documentation: "theme_source_assistance.md", json: ["diagnostics", "fields", "targets", "enums", "imported-assets"], commonJs: "QuickJS compile-only diagnostics", commonJsCompletion: "installed context member completions", editor: "shared workspace editor", completionInteraction: ["cursor popup", "touch", "up/down", "Enter", "Tab", "Escape", "Ctrl+Space"], jsonFormatting: "shared edit menu; one undo", bracketMatching: "shared structural brackets; highlight and jump", projectOptions: "source edit menu", capabilityPanel: "installed application models and Android SDK", minimumBlurSdk: 31}};
+        sourceAssistance: {documentation: "theme_source_assistance.md", json: ["diagnostics", "fields", "targets", "enums", "imported-assets"], commonJs: "QuickJS compile-only diagnostics", commonJsCompletion: "installed context member completions", editor: "shared workspace editor", completionInteraction: ["cursor popup", "touch", "up/down", "Enter", "Tab", "Escape", "Ctrl+Space"], jsonFormatting: "shared edit menu; one undo", bracketMatching: "shared structural brackets; highlight and jump", braceCompletion: "single typed { then Enter; configured indentation; one undo", projectOptions: "source edit menu", capabilityPanel: "installed application models and Android SDK", minimumBlurSdk: 31}};
 }
 
 async function checkSources(catalog) {
