@@ -23,6 +23,11 @@ interface SharedStream<T> : Stream<T> {
     val completionCause: Throwable?
 }
 
+/** 在同一订阅边界一次接收已有缓存，随后只接收新元素。 */
+internal interface ReplayStreamCollector<in T> : StreamCollector<T> {
+    suspend fun emitReplay(values: List<T>)
+}
+
 /** 可变共享Stream接口，类似于MutableSharedFlow */
 interface MutableSharedStream<T> : SharedStream<T> {
     /** 发射一个值到Stream */
@@ -175,8 +180,13 @@ class MutableSharedStreamImpl<T>(
         }
 
         try {
-            replaySnapshot.forEach { value ->
-                collector.emit(value)
+            // 快照和新订阅已在同一锁内确定；恢复缓存时到达的文本留在订阅队列中。
+            if (collector is ReplayStreamCollector<T>) {
+                collector.emitReplay(replaySnapshot)
+            } else {
+                replaySnapshot.forEach { value ->
+                    collector.emit(value)
+                }
             }
 
             if (subscriberChannel == null) {

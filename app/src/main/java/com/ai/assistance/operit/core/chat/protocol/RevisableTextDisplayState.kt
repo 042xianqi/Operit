@@ -70,6 +70,11 @@ internal class RevisableTextDisplayState {
         }
     }
 
+    /** 缓存对账可能先于事件通道投递，同一次事件只应用一次。 */
+    fun applyOccurrence(event: TextStreamEvent, occurrence: Int): String? {
+        return if (occurrence > (processedEvents[event] ?: 0)) apply(event) else null
+    }
+
     /** Event delivery can lag behind text completion; apply only occurrences not yet consumed. */
     fun reconcile(history: List<TextStreamEvent>): String? {
         val occurrences = mutableMapOf<TextStreamEvent, Int>()
@@ -77,7 +82,7 @@ internal class RevisableTextDisplayState {
         for (event in history) {
             val count = (occurrences[event] ?: 0) + 1
             occurrences[event] = count
-            if (count > (processedEvents[event] ?: 0)) apply(event)?.let { replacement = it }
+            applyOccurrence(event, count)?.let { replacement = it }
         }
         return replacement
     }
