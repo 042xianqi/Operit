@@ -168,7 +168,77 @@ class WorkspaceEditorFoldingTest {
         }
     }
 
-    @Test fun theFortyDpFoldStripRemainsTappableWithLineNumbersHidden() {
+    @Test fun foldControlsAndPlainLinesShareOneFortyDpGutter() {
+        val session = show()
+        val revision = compose.runOnIdle { session.document.version }
+        compose.runOnIdle {
+            val canvas = editor.getChildAt(0) as CanvasCodeEditorView
+            canvas.setEditorSettings(EditorSettings())
+            editor.revealRange(0, 0)
+            val textLeft = canvas.getCursorScreenPosition().x.toFloat()
+            assertEquals(40f * canvas.resources.displayMetrics.density, textLeft, 1f)
+            val plainStart = SOURCE.indexOf("TAIL")
+            editor.revealRange(plainStart, plainStart)
+            assertEquals(textLeft, canvas.getCursorScreenPosition().x.toFloat(), 1f)
+            editor.revealRange(0, 0)
+            assertTrue(editor.toggleCurrentFold())
+            assertEquals(textLeft, canvas.getCursorScreenPosition().x.toFloat(), 1f)
+            assertEquals(listOf(0, 3, 4), visibleLines())
+            assertNavigationOnly(session, SOURCE, revision)
+        }
+    }
+
+    @Test fun theLineNumberSideOfTheSharedGutterCanToggleTheBlock() {
+        val session = show(readOnly = true)
+        val revision = compose.runOnIdle { session.document.version }
+        compose.runOnIdle {
+            val canvas = editor.getChildAt(0) as CanvasCodeEditorView
+            canvas.setEditorSettings(EditorSettings())
+            val cursor = canvas.getCursorScreenPosition()
+            val density = canvas.resources.displayMetrics.density
+            // 点击侧栏右沿，证明触区没有缩成箭头图案的宽度。
+            tap(canvas, cursor.x - density, cursor.y - canvas.getCursorLineHeight() / 2f)
+            assertEquals(1, session.status.collapsedFoldCount)
+            assertEquals(listOf(0, 3, 4), visibleLines())
+            assertNavigationOnly(session, SOURCE, revision)
+        }
+    }
+
+    @Test fun tapsInsideTheTextDoNotToggleNearbyFoldControls() {
+        val session = show(readOnly = true)
+        val revision = compose.runOnIdle { session.document.version }
+        compose.runOnIdle {
+            val canvas = editor.getChildAt(0) as CanvasCodeEditorView
+            canvas.setEditorSettings(EditorSettings())
+            val cursor = canvas.getCursorScreenPosition()
+            val density = canvas.resources.displayMetrics.density
+            tap(canvas, cursor.x + density, cursor.y - canvas.getCursorLineHeight() / 2f)
+            assertEquals(0, session.status.collapsedFoldCount)
+            assertEquals((0..4).toList(), visibleLines())
+            assertNavigationOnly(session, SOURCE, revision)
+        }
+    }
+
+    @Test fun fourDigitLineNumbersAndLargeTextKeepTheLeftArrowTappable() {
+        val source = SOURCE + "\n" + List(1000) { "plain" }.joinToString("\n")
+        val session = show(source, readOnly = true)
+        val revision = compose.runOnIdle { session.document.version }
+        compose.runOnIdle {
+            val canvas = editor.getChildAt(0) as CanvasCodeEditorView
+            canvas.setEditorSettings(EditorSettings(fontSize = 40f, wordWrap = false))
+            editor.revealRange(0, 0)
+            val cursor = canvas.getCursorScreenPosition()
+            val density = canvas.resources.displayMetrics.density
+            assertTrue(cursor.x > 40f * density)
+            tap(canvas, density * 6f, cursor.y - canvas.getCursorLineHeight() / 2f)
+            assertEquals(1, session.status.collapsedFoldCount)
+            assertEquals(0, visualLayout().rows.first().logicalLine)
+            assertEquals(3, visualLayout().rows[1].logicalLine)
+            assertNavigationOnly(session, source, revision)
+        }
+    }
+
+    @Test fun theSharedFortyDpGutterRemainsTappableWithLineNumbersHidden() {
         val session = show(showLineNumbers = false)
         val revision = compose.runOnIdle { session.document.version }
         compose.runOnIdle {
@@ -176,19 +246,23 @@ class WorkspaceEditorFoldingTest {
             val layout = visualLayout()
             val row = layout.rowForOffset(session.status.selectionEnd)
             assertEquals(0, layout.rows[row].logicalLine)
-            // 在独立折叠条的右侧点击；纵坐标取实际光标行底部和实际行高。
+            // 在共享侧栏的右侧点击；纵坐标取实际光标行底部和实际行高。
             val stripWidth = 40f * canvas.resources.displayMetrics.density
             val x = stripWidth - canvas.resources.displayMetrics.density
             val y = canvas.getCursorScreenPosition().y - canvas.getCursorLineHeight() / 2f
             assertTrue(canvas.getCursorScreenPosition().x >= stripWidth)
-            val time = SystemClock.uptimeMillis()
-            for ((action, eventTime) in listOf(MotionEvent.ACTION_DOWN to time, MotionEvent.ACTION_UP to time + 20L)) {
-                val event = MotionEvent.obtain(time, eventTime, action, x, y, 0)
-                try { assertTrue(canvas.onTouchEvent(event)) } finally { event.recycle() }
-            }
+            tap(canvas, x, y)
             assertEquals(1, session.status.collapsedFoldCount)
             assertEquals(listOf(0, 3, 4), visibleLines())
             assertNavigationOnly(session, SOURCE, revision)
+        }
+    }
+
+    private fun tap(canvas: CanvasCodeEditorView, x: Float, y: Float) {
+        val time = SystemClock.uptimeMillis()
+        for ((action, eventTime) in listOf(MotionEvent.ACTION_DOWN to time, MotionEvent.ACTION_UP to time + 20L)) {
+            val event = MotionEvent.obtain(time, eventTime, action, x, y, 0)
+            try { assertTrue(canvas.onTouchEvent(event)) } finally { event.recycle() }
         }
     }
 

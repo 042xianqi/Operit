@@ -223,7 +223,9 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         val placeholdersByRow: Map<Int, EditorFoldRegion>,
     )
     @Volatile private var foldDrawing: FoldDrawing? = null
-    private val foldStripWidthPx = density * 40f
+    // 折叠箭头与行号共用侧栏，40 dp 是整体最小宽度，不再额外叠加一列。
+    private val minimumGutterWidthPx = density * 40f
+    private val foldIndicatorWidthPx = density * 12f
     private val foldPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val overviewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(150, 239, 83, 80) }
     private val edgeBounce = EditorEdgeBounceController(this, density * 36f) {
@@ -1735,7 +1737,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     private fun tryToggleFoldAt(x: Float, y: Float): Boolean {
-        if (x < 0f || x >= foldStripWidthPx || hasComposingText()) return false
+        // 点击复用可见侧栏，行号横向滚动后不抢占已经露出的正文。
+        if (x < 0f || x >= textClipLeft() || hasComposingText()) return false
         val layout = visualLayout()
         val controls = foldDrawing?.takeIf { it.layout === layout }?.controlsByRow ?: return false
         val centers = controls.entries.map { (row, region) ->
@@ -1756,10 +1759,10 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     private fun drawFoldControl(canvas: Canvas, region: EditorFoldRegion?, collapsed: Boolean, top: Float) {
         if (region == null) return
         foldPaint.color = theme.lineNumberColor.toArgb()
-        foldPaint.textSize = metrics.lineHeight * .65f
+        foldPaint.textSize = min(metrics.lineHeight * .65f, foldIndicatorWidthPx)
         foldPaint.typeface = Typeface.DEFAULT
         foldPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText(if (collapsed) "▸" else "▾", foldStripWidthPx / 2f, top + metrics.baseline, foldPaint)
+        canvas.drawText(if (collapsed) "▸" else "▾", foldIndicatorWidthPx / 2f, top + metrics.baseline, foldPaint)
     }
 
     private fun drawFoldPlaceholder(canvas: Canvas, layout: EditorVisualLayout, line: Int, top: Float, textLeft: Float) {
@@ -1975,8 +1978,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                 drawLineNumber(canvas, layout, line, lineTop, cursorLine, gutterWidth)
             }
         }
-        // 折叠条固定在视口左侧，行号随横向滚动时也不会覆盖箭头。
-        canvas.drawRect(0f, -bounce, foldStripWidthPx, canvas.height - bounce, gutterPaint)
+        // 仅固定箭头绘制区，行号随横向滚动时也不会覆盖箭头。
+        canvas.drawRect(0f, -bounce, foldIndicatorWidthPx, canvas.height - bounce, gutterPaint)
         for ((row, region) in drawing?.controlsByRow.orEmpty()) {
             if (row in firstVisibleLine..lastVisibleLine) {
                 val top = verticalPaddingPx + row * metrics.lineHeight - scrollOffsetY
@@ -2432,14 +2435,14 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     private fun gutterWidth(): Float {
-        if (!showLineNumbers) return foldStripWidthPx
+        if (!showLineNumbers) return minimumGutterWidthPx
         val digits = document.lineDigits()
         val textSize = lineNumberPaint.textSize
         if (digits != cachedGutterDigits || abs(textSize - cachedGutterTextSize) >= 0.5f) {
             val digitsText = "9".repeat(digits)
             val lineNumberWidth = lineNumberPaint.measureText(digitsText)
-            val padding = gutterLeadingPaddingPx() + gutterTrailingPaddingPx()
-            cachedGutterWidth = foldStripWidthPx + max(lineNumberWidth + padding, density * 24f)
+            val padding = max(gutterLeadingPaddingPx(), foldIndicatorWidthPx + density * 2f) + gutterTrailingPaddingPx()
+            cachedGutterWidth = max(lineNumberWidth + padding, minimumGutterWidthPx)
             cachedGutterDigits = digits
             cachedGutterTextSize = textSize
         }
@@ -2447,8 +2450,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     private fun textClipLeft(): Float = if (showLineNumbers) {
-        if (options.fixedLineNumbers) gutterWidth() else (gutterWidth() - scrollOffsetX).coerceAtLeast(foldStripWidthPx)
-    } else foldStripWidthPx
+        if (options.fixedLineNumbers) gutterWidth() else (gutterWidth() - scrollOffsetX).coerceAtLeast(foldIndicatorWidthPx)
+    } else minimumGutterWidthPx
 
     private fun textRegionLeft(): Float {
         return gutterWidth()
