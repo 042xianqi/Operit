@@ -9591,4 +9591,27 @@
     <string name="workspace_history_previous_page">上一页</string>
     <string name="workspace_history_next_page">下一页</string>
     <string name="workspace_history_page_range">%1$d–%2$d / %3$d</string>
+    <string name="studio_capabilities">能力查询</string>
+    <string name="studio_capability_surface">区域目标</string>
+    <string name="studio_capability_icon">图标目标：素材、尺寸和颜色</string>
+    <string name="studio_capability_text">文字目标：字体、字重、颜色和描边</string>
+    <string name="studio_capability_palette">浅深色板颜色槽</string>
+    <string name="studio_capability_controls">设计控件：</string>
+    <string name="studio_capability_version">应用 %1$s · 主题 API %2$d · Android API %3$d</string>
+    <string name="studio_capability_blur_available">模糊：当前系统支持，整体背景 0–30 dp，图层 0–8 dp。</string>
+    <string name="studio_capability_blur_unavailable">模糊：需要 Android 12 / API 31，当前系统不支持。</string>
+    <string name="studio_capability_limits">素材 ID ≤ %1$d；JS ≤ %2$d KiB；输出 ≤ %3$d KiB；JSON ≤ %4$d 层。</string>
+    <string name="studio_capability_scope">字段条目表示模型允许的结构；区域条目的设计控件列出已接入的属性。模式按整个目标替换。</string>
+    <string name="studio_capability_search">搜索目标、字段、范围或平台要求</string>
+    <string name="studio_source_no_candidates">当前位置没有匹配项</string>
+    <string name="studio_source_locate">跳转位置</string>
+    <string name="studio_source_checked">语法与字段检查通过；脚本未执行</string>
+    <string name="studio_source_checking">等待源码检查</string>
+    <string name="studio_source_close">关闭</string>
+    <string name="studio_source_error_open">查看诊断</string>
+    <string name="studio_capability_viewport">预览画布：%1$.1f × %2$.1f dp · %3$s · density %4$.2f · fontScale %5$.2f。context.viewport 为只读环境。</string>
+    <string name="workspace_editor_format_json">格式化</string>
+    <string name="workspace_editor_matching_bracket">跳转到匹配括号</string>
+    <string name="studio_project_options">工程选项</string>
+    <string name="studio_source_problem">问题详情</string>
 </resources>

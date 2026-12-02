@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.ui.features.conversation.workspace.editor
 
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.highlight.EditorHighlightStyle
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.textmate.EditorTextMateRequests
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -120,6 +121,64 @@ class EditorTextMateIncrementalTest {
         }
     }
 
+    @Test fun javascriptInsertedTextAndFollowingEditProduceColorsForTheirActualSnapshots() {
+        // JVM 只验证真实分词和不可变快照；Android 文档输入在设备测试中保留原断言。
+        val owner = Any()
+        val empty = EditorLineIndex.fromText("")
+        val rules = resources.rules("javascript")
+        checkNotNull(EditorTextMateHighlighter.highlight(EditorTextSnapshot(empty, 0, owner), rules))
+        val pasted = "const greeting = \"你好👋\";\nfunction read() {\n    return 42;\n}\n"
+        val pastedIndex = empty.replace(0, 0, pasted)
+        val pastedSnapshot = EditorTextSnapshot(pastedIndex, 1, owner)
+        val afterPaste = checkNotNull(EditorTextMateHighlighter.highlight(pastedSnapshot, rules))
+        assertSame(pastedSnapshot, afterPaste.text)
+        assertEquals(EditorTokenKind.KEYWORD, afterPaste.kindAt(0))
+        assertEquals(EditorTokenKind.STRING, afterPaste.kindAt(pasted.indexOf("你好")))
+        assertEquals(EditorTokenKind.NUMBER, afterPaste.kindAt(pasted.indexOf("42")))
+        val number = pasted.indexOf("42")
+        val editedIndex = pastedIndex.replace(number, number + 2, "100")
+        val editedSnapshot = EditorTextSnapshot(editedIndex, 2, owner)
+        val afterEdit = checkNotNull(EditorTextMateHighlighter.highlight(editedSnapshot, rules))
+        assertSame(editedSnapshot, afterEdit.text)
+        assertTrue(afterEdit.version > afterPaste.version)
+        assertEquals(EditorTokenKind.NUMBER, afterEdit.kindAt(number + 2))
+        assertEquals(pasted, afterPaste.text.toString())
+    }
+
+    @Test fun successiveJavascriptSnapshotsKeepTheirOwnVersionsAndColors() {
+        val owner = Any()
+        val rules = resources.rules("javascript")
+        val original = "const value = 42;"
+        val composing = EditorTextSnapshot(EditorLineIndex.fromText(original), 1, owner)
+        val first = checkNotNull(EditorTextMateHighlighter.highlight(composing, rules))
+        assertSame(composing, first.text)
+        assertEquals(EditorTokenKind.KEYWORD, first.kindAt(0))
+        val updatedText = "const value = \"输入中\";"
+        val updatedIndex = composing.lines.replace(0, composing.length, updatedText)
+        val latest = EditorTextSnapshot(updatedIndex, 2, owner)
+        val updated = checkNotNull(EditorTextMateHighlighter.highlight(latest, rules))
+        assertSame(latest, updated.text)
+        assertTrue(updated.version > first.version)
+        assertEquals(EditorTokenKind.STRING, updated.kindAt(updatedText.indexOf("输入中")))
+        assertEquals(original, first.text.toString())
+        assertEquals(EditorTokenKind.NUMBER, first.kindAt(original.indexOf("42")))
+    }
+
+    @Test fun repeatedRequestsDuringJavascriptTokenizationKeepTheCurrentVersionPublishable() {
+        val text = (0 until 100).joinToString("\n") { "const value$it = 42;" }
+        val snapshot = EditorTextSnapshot(EditorLineIndex.fromText(text), 7, Any())
+        val requests = EditorTextMateRequests()
+        val request = checkNotNull(requests.request(snapshot, "javascript", "script.js"))
+        val result = checkNotNull(EditorTextMateHighlighter.highlight(snapshot, resources.rules("javascript")) {
+            assertNull(requests.request(snapshot, "javascript", "script.js"))
+            requests.isCurrent(request)
+        })
+        assertSame(snapshot, result.text)
+        assertEquals(EditorTokenKind.KEYWORD, result.kindAt(snapshot.lines.start(99)))
+        assertEquals(EditorTokenKind.NUMBER, result.kindAt(text.lastIndexOf("42")))
+        assertNull(requests.request(snapshot, "javascript", "script.js"))
+        assertTrue(requests.isCurrent(request))
+    }
     private fun highlight(index: EditorLineIndex, version: Int, owner: Any): HighlightSnapshot =
         checkNotNull(EditorTextMateHighlighter.highlight(EditorTextSnapshot(index, version, owner), resources.rules("kotlin")))
 }

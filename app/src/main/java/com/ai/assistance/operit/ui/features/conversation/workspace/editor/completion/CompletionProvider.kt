@@ -9,8 +9,17 @@ data class CompletionItem(
     val label: String,        // 显示的文本
     val insertText: String,   // 插入的文本
     val detail: String? = null, // 详细信息
-    val kind: CompletionItemKind = CompletionItemKind.TEXT // 补全项类型
+    val kind: CompletionItemKind = CompletionItemKind.TEXT, // 补全项类型
+    val edit: CompletionTextEdit? = null,
 )
+
+/** 领域候选替换完整标记并设置占位值选区，旧候选无法应用到新原文。 */
+data class CompletionTextEdit(
+    val source: String, val start: Int, val end: Int,
+    val selectionStart: Int, val selectionEnd: Int,
+) {
+    fun matches(text: String): Boolean = text == source && start in 0..end && end <= text.length
+}
 
 /**
  * 补全项类型

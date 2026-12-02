@@ -61,4 +61,6 @@
     <string name="workspace_editor_section_tools">Sintaxă și instrumente</string>
     <string name="workspace_editor_section_files">Detectarea fișierelor</string>
     <string name="workspace_editor_highlight_failed">Evidențierea sintaxei pentru %1$s a eșuat: %2$s</string>
+    <string name="workspace_editor_toggle_fold">Restrânge/extinde blocul curent</string>
+    <string name="workspace_editor_expand_all_folds">Extinde toate blocurile restrânse</string>
 </resources>

@@ -61,4 +61,6 @@
     <string name="workspace_editor_section_tools">Sintaxe e ferramentas</string>
     <string name="workspace_editor_section_files">Detecção de arquivos</string>
     <string name="workspace_editor_highlight_failed">Falha no realce de sintaxe de %1$s: %2$s</string>
+    <string name="workspace_editor_toggle_fold">Recolher/expandir bloco atual</string>
+    <string name="workspace_editor_expand_all_folds">Expandir todos os blocos recolhidos</string>
 </resources>

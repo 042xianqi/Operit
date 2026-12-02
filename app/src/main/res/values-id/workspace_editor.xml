@@ -61,4 +61,6 @@
     <string name="workspace_editor_section_tools">Sintaks dan alat</string>
     <string name="workspace_editor_section_files">Deteksi file</string>
     <string name="workspace_editor_highlight_failed">Penyorotan sintaks untuk %1$s gagal: %2$s</string>
+    <string name="workspace_editor_toggle_fold">Lipat/buka blok saat ini</string>
+    <string name="workspace_editor_expand_all_folds">Buka semua lipatan</string>
 </resources>

@@ -4,6 +4,9 @@ import androidx.compose.material.icons.automirrored.filled.Label
 
 import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editorPopupPosition
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.language.LanguageSupport
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.theme.EditorTheme
 
@@ -36,15 +40,20 @@ fun CompletionPopup(
     onItemSelected: (CompletionItem) -> Unit,
     onDismissRequest: () -> Unit,
     offset: IntOffset = IntOffset.Zero,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selectedIndex: Int = 0,
+    bottomLimit: Int = Int.MAX_VALUE,
+    aboveOffset: Int = 0,
 ) {
     if (completionItems.isEmpty()) return
     
     val listState = rememberLazyListState()
+    LaunchedEffect(selectedIndex, completionItems) {
+        listState.scrollToItem(selectedIndex.coerceIn(0, completionItems.lastIndex))
+    }
     
     Popup(
-        alignment = Alignment.TopStart,
-        offset = offset,
+        popupPositionProvider = editorPopupPosition(offset, bottomLimit, aboveOffset),
         onDismissRequest = onDismissRequest,
         properties = PopupProperties(
             focusable = false, // 设置为false，避免抢占焦点
@@ -68,8 +77,8 @@ fun CompletionPopup(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(vertical = 6.dp)
             ) {
-                items(completionItems) { item ->
-                    CompletionItemRow(item, theme, onItemSelected)
+                items(completionItems.size) { index ->
+                    CompletionItemRow(completionItems[index], theme, onItemSelected, index == selectedIndex)
                 }
             }
         }
@@ -83,11 +92,14 @@ fun CompletionPopup(
 fun CompletionItemRow(
     item: CompletionItem,
     theme: EditorTheme,
-    onItemSelected: (CompletionItem) -> Unit
+    onItemSelected: (CompletionItem) -> Unit,
+    selected: Boolean = false,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(if (selected) theme.textColor.copy(alpha = 0.12f) else Color.Transparent)
+            .semantics { this.selected = selected }
             .clickable { onItemSelected(item) }
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically

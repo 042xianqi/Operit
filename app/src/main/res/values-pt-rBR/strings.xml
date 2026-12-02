@@ -8468,4 +8468,8 @@
     <string name="voice_message_finishing">Finalizando gravação…</string>
     <string name="studio_background_blur_hint">Apenas o fundo fica desfocado; o texto e os controles permanecem nítidos.</string>
     <string name="studio_background_blur_inherit_hint">Adicione um preenchimento ou uma camada de fundo independente para ajustar o desfoque. Fundos herdados usam a configuração de origem.</string>
+    <string name="workspace_editor_format_json">Formatar</string>
+    <string name="workspace_editor_matching_bracket">Ir para o delimitador correspondente</string>
+    <string name="studio_project_options">Opções do projeto</string>
+    <string name="studio_source_problem">Detalhes do problema</string>
 </resources>

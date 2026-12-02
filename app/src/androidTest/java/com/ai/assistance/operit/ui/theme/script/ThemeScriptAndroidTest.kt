@@ -22,7 +22,7 @@ import org.junit.runner.RunWith
 class ThemeScriptAndroidTest {
     private val manifest = ThemeScriptManifest(1, "assets/main.js")
     private val input = ThemeScriptContext(
-        mode = "dark", colors = mapOf("primary" to "#FF336699"),
+        mode = "dark", viewport = com.ai.assistance.operit.data.theme.script.ThemeScriptViewport.fromPixels(1080, 1920, 3f, 1f), colors = mapOf("primary" to "#FF336699"),
         settings = ThemeScriptSettings(emptyMap(), emptyMap(), emptyMap(), emptyMap()),
     )
     private fun bundle(source: String) = ThemeScriptBundle(manifest, source, emptyMap())
@@ -77,7 +77,9 @@ class ThemeScriptAndroidTest {
         try {
             ThemeScriptAssets.validateAppearance(appearance(4f), mapOf("badge" to vector))
             fail("九宫格必须使用位图")
-        } catch (_: IllegalStateException) { }
+        } catch (failure: com.ai.assistance.operit.data.theme.script.authoring.ThemeContractException) {
+            assertEquals(listOf("surfaces", "assistantMessage", "layers", "0", "asset"), failure.path)
+        }
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.data.theme.script
 
-import kotlinx.serialization.json.Json
+import com.ai.assistance.operit.data.theme.script.authoring.*
+import kotlinx.serialization.json.*
 
 /** 主题脚本只输出外观描述；现有主题参数和原生内容不交给脚本持有。 */
 object ThemeScriptContract {
@@ -44,27 +45,37 @@ object ThemeScriptContract {
     )
     val json = Json { ignoreUnknownKeys = false; encodeDefaults = true }
     private val assetName = Regex("[A-Za-z][A-Za-z0-9_-]{0,63}")
-    private val color = Regex("#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?")
 
-    fun validate(manifest: ThemeScriptManifest) {
-        require(manifest.apiVersion == API_VERSION) { "Unsupported theme script API: ${manifest.apiVersion}" }
-        require(isAssetPath(manifest.entry) && manifest.entry.endsWith(".js")) { "Theme script entry must be assets/*.js" }
-        ThemeResourceLimit.AssetCount.check(manifest.assets.size.toLong())
-        ThemeResourceLimit.ManifestBytes.check(json.encodeToString(ThemeScriptManifest.serializer(), manifest).toByteArray(Charsets.UTF_8).size.toLong())
-        require(manifest.assets.keys.all { assetName.matches(it) }) { "Invalid theme script asset name" }
-        require(manifest.assets.values.all(::isAssetPath)) { "Invalid theme script asset path" }
-        require(manifest.entry !in manifest.assets.values) { "Script entry cannot be a drawing asset" }
-        val info = manifest.studio
-        require(info.name.length <= 128 && info.author.length <= 128 && info.version.length <= 32 && info.description.length <= 2048 && info.license.length <= 8192) { "Theme project metadata is too large" }
-        require(info.id.isEmpty() || Regex("[A-Za-z][A-Za-z0-9._-]{0,95}").matches(info.id)) { "Invalid theme project identifier" }
-        require(info.folders.size <= 96 && info.folders.distinct().size == info.folders.size && info.folders.all(ThemeAssetPaths::isFolder)) { "Invalid theme project folders" }
-        val files = (manifest.assets.values + manifest.entry).toSet()
-        require(files.none { file -> files.any { other -> other.startsWith("$file/") } || info.folders.any { folder -> folder == file || folder.startsWith("$file/") } }) { "A resource file conflicts with a folder" }
-        validate(manifest.appearance, manifest)
+    private fun ensure(path: ThemeJsonPath, accepted: Boolean, reason: String) {
+        if (!accepted) throw ThemeContractException(path, reason)
     }
 
-    fun isAssetPath(path: String): Boolean =
-        ThemeAssetPaths.isFile(path)
+    fun validate(manifest: ThemeScriptManifest) {
+        ThemeSourceSchema.check(json.encodeToJsonElement(ThemeScriptManifest.serializer(), manifest), ThemeSourceSchema.manifest, manifest.assets)
+        ensure(listOf("entry"), isAssetPath(manifest.entry) && manifest.entry.endsWith(".js"), "Theme script entry must be assets/*.js")
+        ThemeResourceLimit.AssetCount.check(manifest.assets.size.toLong())
+        ThemeResourceLimit.ManifestBytes.check(json.encodeToString(ThemeScriptManifest.serializer(), manifest).toByteArray(Charsets.UTF_8).size.toLong())
+        manifest.assets.forEach { (id, path) ->
+            ensure(listOf("assets", id), assetName.matches(id), "Asset ID must match [A-Za-z][A-Za-z0-9_-]{0,63}")
+            ensure(listOf("assets", id), isAssetPath(path), "Expected a file inside assets/ without traversal or invalid path segments")
+            ensure(listOf("assets", id), path != manifest.entry, "Script entry cannot be a drawing asset")
+        }
+        val info = manifest.studio
+        ensure(listOf("studio", "id"), info.id.isEmpty() || Regex("[A-Za-z][A-Za-z0-9._-]{0,95}").matches(info.id), "Project ID must match [A-Za-z][A-Za-z0-9._-]{0,95}")
+        ensure(listOf("studio", "folders"), info.folders.size <= 96, "At most 96 project folders are allowed")
+        info.folders.forEachIndexed { index, folder ->
+            ensure(listOf("studio", "folders", index.toString()), ThemeAssetPaths.isFolder(folder), "Invalid assets/ folder path")
+            ensure(listOf("studio", "folders", index.toString()), folder !in info.folders.take(index), "Duplicate project folder")
+        }
+        val files = (manifest.assets.values + manifest.entry).toSet()
+        files.forEach { file ->
+            val path = manifest.assets.entries.firstOrNull { it.value == file }?.let { listOf("assets", it.key) } ?: listOf("entry")
+            ensure(path, files.none { it.startsWith("$file/") } && info.folders.none { it == file || it.startsWith("$file/") }, "A resource file conflicts with a folder")
+        }
+        validateAppearance(manifest.appearance, listOf("appearance"))
+    }
+
+    fun isAssetPath(path: String): Boolean = ThemeAssetPaths.isFile(path)
 
     fun references(manifest: ThemeScriptManifest): Set<String> {
         validate(manifest)
@@ -73,163 +84,76 @@ object ThemeScriptContract {
 
     fun decodeResult(text: String, manifest: ThemeScriptManifest): ThemeScriptAppearance {
         ThemeResourceLimit.ResultBytes.check(text.toByteArray(Charsets.UTF_8).size.toLong())
-        checkJsonDepth(text)
-        val result = json.decodeFromString<ThemeScriptAppearance>(text)
-        validate(result, manifest)
-        return result
+        val root = ThemeJsonDocument.parse(text).requireRoot()
+        ThemeSourceSchema.check(root, ThemeSourceSchema.appearance, manifest.assets)
+        return json.decodeFromJsonElement<ThemeScriptAppearance>(root).also { validate(it, manifest) }
     }
 
     fun decodeManifest(text: String): ThemeScriptManifest {
         ThemeResourceLimit.ManifestBytes.check(text.toByteArray(Charsets.UTF_8).size.toLong())
-        checkJsonDepth(text)
-        return json.decodeFromString<ThemeScriptManifest>(text).also(::validate)
-    }
-
-    private fun checkJsonDepth(text: String) {
-        var depth = 0
-        var quoted = false
-        var escaped = false
-        text.forEach { character ->
-            if (quoted) {
-                when {
-                    escaped -> escaped = false
-                    character == '\\' -> escaped = true
-                    character == '"' -> quoted = false
-                }
-            } else when (character) {
-                '"' -> quoted = true
-                '{', '[' -> { depth++; require(depth <= MAX_JSON_DEPTH) { "Theme JSON is nested too deeply" } }
-                '}', ']' -> { depth--; require(depth >= 0) { "Invalid theme JSON nesting" } }
-            }
-        }
+        val root = ThemeJsonDocument.parse(text).requireRoot()
+        val assets = (root as? JsonObject)?.get("assets") as? JsonObject
+        val paths = assets?.mapNotNull { (id, value) -> (value as? JsonPrimitive)?.takeIf { it.isString }?.let { id to it.content } }?.toMap().orEmpty()
+        ThemeSourceSchema.check(root, ThemeSourceSchema.manifest, paths)
+        return json.decodeFromJsonElement<ThemeScriptManifest>(root).also(::validate)
     }
 
     val interactiveSurfaceIds: Set<String> get() = actionButtonIds + setOf("button", "iconButton", "navigationItem")
 
     fun validate(result: ThemeScriptAppearance, manifest: ThemeScriptManifest) {
-        require(manifest.apiVersion == API_VERSION) { "Unsupported theme manifest" }
-        require(result.apiVersion == API_VERSION) { "Unsupported theme appearance API" }
-        require(result.modes.keys.all { it in setOf("light", "dark") }) { "Unknown theme appearance mode" }
-        if (result.modes.isNotEmpty()) {
-            validate(result.copy(modes = emptyMap()), manifest)
-            result.modes.keys.forEach { mode -> validate(result.forMode(mode), manifest) }
-            return
+        ensure(emptyList(), manifest.apiVersion == API_VERSION, "Unsupported theme manifest API; expected $API_VERSION")
+        ThemeSourceSchema.check(json.encodeToJsonElement(ThemeScriptAppearance.serializer(), result), ThemeSourceSchema.appearance, manifest.assets)
+        validateAppearance(result, emptyList())
+    }
+
+    private fun validateAppearance(result: ThemeScriptAppearance, path: ThemeJsonPath) {
+        validatePart(result.surfaces, path + "surfaces")
+        result.modes.forEach { (mode, variant) ->
+            val prefix = path + listOf("modes", mode)
+            validatePart(variant.surfaces, prefix + "surfaces")
+            ensure(prefix + "surfaces", result.forMode(mode).surfaces.values.sumOf { it.layers.size } <= 128, "Theme appearance permits at most 128 layers after mode replacement")
         }
-        require(result.surfaces.keys.all { it in surfaceIds }) { "Unknown theme script surface" }
-        require(result.icons.keys.all { it in iconIds }) { "Unknown theme icon" }
-        result.icons.values.forEach { icon ->
-            require(icon.asset in manifest.assets.keys && ThemeAssetFormats.isImage(manifest.assets.getValue(icon.asset))) { "Icon references an undeclared asset" }
-            require(icon.size.isFinite() && icon.size in 8f..64f) { "Icon size must be 8..64 dp" }
-            require(icon.opacity.isFinite() && icon.opacity in 0f..1f) { "Invalid icon opacity" }
-            require(icon.tintColor == null || color.matches(icon.tintColor)) { "Invalid icon tint" }
-        }
-        listOf(result.palette.light, result.palette.dark).forEach { palette ->
-            require(palette.keys.all { it in colorTokens } && palette.values.all(color::matches)) { "Invalid theme palette" }
-        }
-        validateText(result.typography, manifest)
-        require(result.textStyles.keys.all { it in ThemeStyleTargets.textIds }) { "Unknown text style target" }
-        result.textStyles.values.forEach { validateText(it, manifest) }
-        require(result.surfaces.values.sumOf { it.layers.size } <= 128) { "Theme script declares too many layers" }
-        result.surfaces.forEach { (id, surface) ->
-            require(id == "input" || surface.placeholder == null) { "Placeholder belongs to the chat input" }
-            surface.transition?.let {
-                require(id in interactiveSurfaceIds) { "State transitions require an interactive surface" }
-                require(it.durationMillis in 0..1000) { "State transition duration must be 0..1000 ms" }
-            }
-            surface.ripple?.let {
-                require(id in interactiveSurfaceIds) { "Ripple requires an interactive surface" }
-                require(it.color == null || color.matches(it.color)) { "Invalid ripple color" }
-            }
-            validateText(surface.textStyle, manifest)
-            surface.fillGradient?.let { validateGradient(it) }
-            require(surface.fillGradient == null || surface.fillColor == null) { "Choose a surface color or gradient" }
-            require(surface.opacity.isFinite() && surface.opacity in 0f..1f) { "Invalid surface opacity" }
-            require(surface.backgroundBlur.isFinite() && surface.backgroundBlur in 0f..MAX_BACKGROUND_BLUR_DP) { "Invalid background blur" }
-            require(surface.backgroundBlur == 0f || id == "background" || id in ThemeStyleTargets.pageIds) { "Background blur requires a global or page background" }
-            require(surface.states.keys.all { it in setOf("pressed", "focused", "selected", "disabled", "error") }) { "Unknown surface state" }
-            surface.states.values.forEach { state ->
-                require(listOfNotNull(state.fillColor, state.contentColor, state.strokeColor).all(color::matches)) { "Invalid state color" }
-                require(state.opacity.isFinite() && state.opacity in 0f..1f) { "Invalid state opacity" }
-                state.strokeWidth?.let { require(it.isFinite() && it in 0f..16f) { "Invalid state stroke" } }
-            }
-            surface.shape?.let {
-                require(it.type in setOf("rounded", "cut", "circle") && it.radius.isFinite() && it.radius in 0f..128f) { "Invalid surface shape" }
-            }
-            require(listOfNotNull(surface.fillColor, surface.contentColor, surface.strokeColor).all(color::matches)) { "Invalid surface color" }
-            require(surface.strokeWidth.isFinite() && surface.strokeWidth in 0f..16f) { "Invalid surface stroke" }
-            surface.elevation?.let { require(it.isFinite() && it in 0f..24f) { "Invalid surface elevation" } }
-            require(surface.minHeight.isFinite() && surface.minHeight in 0f..256f) { "Invalid surface height" }
-            surface.size?.let { require(id in setOf("userAvatar", "assistantAvatar") && it.isFinite() && it in 16f..96f) { "Invalid avatar size" } }
-            require(surface.messageWidth.isFinite() && surface.messageWidth in 0.3f..1f) { "Invalid message width" }
-            require(id in setOf("userMessage", "assistantMessage") || surface.messageWidth == 1f) { "Width fraction belongs to messages" }
-            val offset = surface.popupOffset
-            require(listOf(offset.up, offset.down, offset.left).all { it.isFinite() && it in 0f..MAX_POPUP_OFFSET_DP }) {
-                "Popup offset is outside 0..256 dp"
-            }
-            require(id in popupSurfaceIds || offset == ThemeScriptPopupOffset()) { "Position offset belongs to chat popup menus" }
-            val inset = surface.padding
-            require(listOf(inset.start, inset.top, inset.end, inset.bottom).all { it.isFinite() && it in 0f..48f }) {
-                "Theme script padding is outside 0..48 dp"
-            }
-            require((id != "background" && id !in ThemeStyleTargets.pageIds) || inset == ThemeScriptInsets()) { "Background cannot add content padding" }
-            surface.layers.forEach { layer ->
-                require(layer.type in setOf("rect", "ellipse", "line", "image", "nineSlice")) { "Unknown theme layer type" }
-                require(layer.placement in setOf("background", "foreground")) { "Unknown layer placement" }
-                require(layer.state in setOf("always", "pressed", "focused", "selected", "disabled", "error")) { "Unknown layer state" }
-                require(layer.fit in setOf("fill", "fit", "crop", "tile")) { "Unknown image fit" }
-                require(layer.sampling in setOf("smooth", "nearest")) { "Unknown image sampling" }
-                require(layer.alignment in setOf("center", "top", "bottom", "start", "end")) { "Unknown image alignment" }
-                require(layer.blur.isFinite() && layer.blur in 0f..MAX_BLUR_DP) { "Invalid layer blur" }
-                require(layer.opacity.isFinite() && layer.opacity in 0f..1f) { "Invalid layer opacity" }
-                require(layer.radius.isFinite() && layer.radius in 0f..128f) { "Invalid layer radius" }
-                require(layer.strokeWidth.isFinite() && layer.strokeWidth in 0f..16f) { "Invalid layer stroke" }
-                val b = layer.bounds
-                // 平移与尺寸独立；满幅素材越过区域边缘时由绘制容器裁剪。
-                require(listOf(b.x, b.y).all { it.isFinite() && it in -1f..1f }) { "Layer position must be normalized" }
-                require(listOf(b.width, b.height).all { it.isFinite() && it > 0f && it <= 1f }) { "Layer size must be normalized" }
-                layer.gradient?.let { validateGradient(it) }
-                require(layer.gradient == null || layer.color == null) { "Choose a layer color or gradient" }
-                require(layer.color == null || color.matches(layer.color)) { "Invalid layer color" }
-                require(layer.strokeColor == null || color.matches(layer.strokeColor)) { "Invalid stroke color" }
-                require(layer.id == null || assetName.matches(layer.id)) { "Invalid layer identifier" }
-                require(listOf(layer.slices.start, layer.slices.top, layer.slices.end, layer.slices.bottom).all { it.isFinite() && it in 0f..2048f }) { "Invalid nine-slice insets" }
+    }
+
+    private fun validatePart(surfaces: Map<String, ThemeScriptSurface>, path: ThemeJsonPath) {
+        ensure(path, surfaces.values.sumOf { it.layers.size } <= 128, "Theme appearance permits at most 128 layers")
+        surfaces.forEach { (id, surface) ->
+            val p = path + id
+            ensure(p + "placeholder", id == "input" || surface.placeholder == null, "Placeholder belongs to the chat input")
+            ensure(p + "transition", surface.transition == null || id in interactiveSurfaceIds, "State transitions require an interactive surface: ${interactiveSurfaceIds.joinToString()}")
+            ensure(p + "ripple", surface.ripple == null || id in interactiveSurfaceIds, "Ripple requires an interactive surface: ${interactiveSurfaceIds.joinToString()}")
+            surface.fillGradient?.let { validateGradient(it, p + "fillGradient") }
+            ensure(p + "fillGradient", surface.fillGradient == null || surface.fillColor == null, "fillColor and fillGradient are mutually exclusive")
+            ensure(p + "backgroundBlur", surface.backgroundBlur == 0f || id == "background" || id in ThemeStyleTargets.pageIds, "Background blur requires a global or page background")
+            ensure(p + "size", surface.size == null || id in setOf("userAvatar", "assistantAvatar"), "Size belongs to userAvatar or assistantAvatar")
+            ensure(p + "messageWidth", id in setOf("userMessage", "assistantMessage") || surface.messageWidth == 1f, "Width fraction belongs to messages")
+            ensure(p + "popupOffset", id in popupSurfaceIds || surface.popupOffset == ThemeScriptPopupOffset(), "Position offset belongs to chat popup menus: ${popupSurfaceIds.joinToString()}")
+            ensure(p + "padding", (id != "background" && id !in ThemeStyleTargets.pageIds) || surface.padding == ThemeScriptInsets(), "Background cannot add content padding")
+            surface.layers.forEachIndexed { index, layer ->
+                val l = p + listOf("layers", index.toString())
+                layer.gradient?.let { validateGradient(it, l + "gradient") }
+                ensure(l + "gradient", layer.gradient == null || layer.color == null, "color and gradient are mutually exclusive")
+                ensure(l + "id", layer.id == null || assetName.matches(layer.id), "Layer ID must match [A-Za-z][A-Za-z0-9_-]{0,63}")
                 if (layer.type in setOf("image", "nineSlice")) {
-                    require(layer.asset in manifest.assets.keys && ThemeAssetFormats.isImage(manifest.assets.getValue(requireNotNull(layer.asset)))) { "Layer references an undeclared asset" }
-                    require(layer.color == null && layer.strokeColor == null && layer.gradient == null) { "Image layers cannot declare paint colors" }
+                    ensure(l + "asset", layer.asset != null, "Image layers require an imported image asset ID")
+                    ensure(l + "color", layer.color == null, "Image layers cannot declare paint colors")
+                    ensure(l + "strokeColor", layer.strokeColor == null, "Image layers cannot declare paint colors")
+                    ensure(l + "gradient", layer.gradient == null, "Image layers cannot declare a paint gradient")
                 } else {
-                    require(layer.asset == null) { "Only image layers can declare an asset" }
-                    require(layer.color != null || layer.strokeColor != null || layer.gradient != null) { "Paint layer has no color" }
+                    ensure(l + "asset", layer.asset == null, "Only image and nineSlice layers can declare an asset")
+                    ensure(l, layer.color != null || layer.strokeColor != null || layer.gradient != null, "Paint layer requires color, strokeColor or gradient")
                 }
             }
         }
     }
-    private fun validateGradient(gradient: ThemeGradient) {
-        require(gradient.type in setOf("linear", "radial")) { "Unknown gradient type" }
-        require(gradient.stops.size in 2..16) { "Gradients require 2..16 color stops" }
-        require(gradient.stops.all { it.offset.isFinite() && it.offset in 0f..1f && color.matches(it.color) }) { "Invalid gradient stop" }
-        require(gradient.stops.zipWithNext().all { (a, b) -> a.offset < b.offset }) { "Gradient stops must increase" }
-        require(gradient.stops.first().offset == 0f && gradient.stops.last().offset == 1f) { "Gradient stops must span 0..1" }
-        require(listOf(gradient.start, gradient.end, gradient.center).all { point ->
-            point.x.isFinite() && point.y.isFinite() && point.x in 0f..1f && point.y in 0f..1f
-        }) { "Gradient coordinates must be normalized" }
-        require(gradient.type != "linear" || gradient.start != gradient.end) { "Linear gradient needs distinct endpoints" }
-        require(gradient.radius.isFinite() && gradient.radius in 0.01f..2f) { "Invalid radial gradient radius" }
-    }
 
-    private fun validateText(text: ThemeAppearanceText, manifest: ThemeScriptManifest) {
-        text.stroke?.let { stroke ->
-            require(color.matches(stroke.color)) { "Invalid text stroke color" }
-            require(stroke.width.isFinite() && stroke.width in 0f..8f) { "Text stroke width must be 0..8 dp" }
+    private fun validateGradient(gradient: ThemeGradient, path: ThemeJsonPath) {
+        ensure(path + "stops", gradient.stops.size in 2..16, "Gradients require 2..16 color stops")
+        gradient.stops.zipWithNext().forEachIndexed { index, (a, b) ->
+            ensure(path + listOf("stops", (index + 1).toString(), "offset"), a.offset < b.offset, "Gradient stops must strictly increase")
         }
-        require(text.color == null || color.matches(text.color)) { "Invalid text color" }
-        require(text.weight == null || text.weight in 1..1000) { "Invalid font weight" }
-        val family = text.family
-        if (family != null && family.startsWith("asset:")) {
-            val path = requireNotNull(manifest.assets[family.removePrefix("asset:")]) { "Font references an undeclared asset" }
-            require(path.substringAfterLast('.').lowercase() in setOf("ttf", "otf")) { "Expected a TTF or OTF font resource" }
-        } else require(family == null || family in setOf("default", "sans-serif", "serif", "monospace", "cursive")) { "Unsupported font family" }
-        require(text.scale.isFinite() && text.scale in 0.5f..2f) { "Invalid text scale" }
-        require(text.lineHeight.isFinite() && text.lineHeight in 0.8f..2f) { "Invalid line height" }
-        require(text.letterSpacing.isFinite() && text.letterSpacing in -2f..8f) { "Invalid letter spacing" }
+        ensure(path + listOf("stops", "0", "offset"), gradient.stops.first().offset == 0f, "First gradient stop must start at 0")
+        ensure(path + listOf("stops", gradient.stops.lastIndex.toString(), "offset"), gradient.stops.last().offset == 1f, "Last gradient stop must end at 1")
+        ensure(path + "end", gradient.type != "linear" || gradient.start != gradient.end, "Linear gradient needs distinct start and end points")
     }
 }

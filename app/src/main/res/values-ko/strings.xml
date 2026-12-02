@@ -8475,4 +8475,8 @@
     <string name="voice_message_finishing">녹음 마무리 중…</string>
     <string name="studio_background_blur_hint">배경만 흐리게 처리하며 텍스트와 컨트롤은 선명하게 유지합니다.</string>
     <string name="studio_background_blur_inherit_hint">독립적인 배경 채우기나 레이어를 추가하면 흐림을 조절할 수 있습니다. 상속된 배경은 원본 설정을 사용합니다.</string>
+    <string name="workspace_editor_format_json">서식 정리</string>
+    <string name="workspace_editor_matching_bracket">짝 괄호로 이동</string>
+    <string name="studio_project_options">프로젝트 옵션</string>
+    <string name="studio_source_problem">문제 세부정보</string>
 </resources>

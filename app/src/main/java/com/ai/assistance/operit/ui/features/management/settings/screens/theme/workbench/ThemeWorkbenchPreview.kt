@@ -4,6 +4,9 @@ import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 import com.ai.assistance.operit.ui.theme.script.themeScriptDecoration
 
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptHost
+import com.ai.assistance.operit.ui.theme.script.ThemeScriptViewportBox
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 
 import android.view.ViewGroup
 import androidx.compose.foundation.background
@@ -117,43 +120,50 @@ internal fun ThemeWorkbenchPreview(
                 LocalWaterGlassState provides water,
             ) {
                 MaterialTheme(colorScheme = colors, typography = typography) {
-                    ThemeScriptHost(snapshot, draft = draft) {
-                    Box(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(14.dp))) {
-                        Box(
-                            Modifier.matchParentSize()
-                                .layerBackdrop(backdrop)
-                                .then(if (water != null) Modifier.liquefiable(water) else Modifier)
-                                .background(MaterialTheme.colorScheme.background)
-                        ) {
-                            ThemePreviewBackground(values)
-                            Box(Modifier.fillMaxSize().themeScriptDecoration("background", values.requiredFloat("background_image_opacity")))
-                        }
-                        if (layoutPreview) {
-                            com.ai.assistance.operit.ui.features.management.settings.screens.theme.layout
-                                .ThemeLayoutPreviewContent(values, layoutSettings, userName)
-                        } else Column(
-                            Modifier.fillMaxWidth().padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            ThemePreviewMessage(values, user = true, userName = userName)
-                            ThemePreviewMessage(values, user = false, userName = userName)
-                            ThemePreviewInput(values)
-                            if (showComponentSamples) {
-                                ThemeScriptSurface("settingsCard") {
-                                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(stringResource(R.string.theme_area_settings_card), style = MaterialTheme.typography.titleSmall)
-                                        ThemeScriptSurface("navigationItem", selected = true) {
-                                            Text(stringResource(R.string.theme_area_navigation_item), Modifier.fillMaxWidth().padding(8.dp))
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            ThemeScriptButton(onClick = {}) { Text(stringResource(R.string.theme_area_button)) }
-                                            ThemeScriptOutlinedButton(onClick = {}, enabled = false) { Text(stringResource(R.string.theme_appearance_disabled)) }
+                    // 固定预览窗口先于主题测量，样例在内部滚动，避免内容高度反向驱动 viewport。
+                    ThemeScriptViewportBox(
+                        Modifier.fillMaxWidth().padding(8.dp).height(420.dp).clip(RoundedCornerShape(14.dp))
+                    ) { viewport ->
+                        ThemeScriptHost(snapshot, draft = draft, viewport = viewport) {
+                            Box(Modifier.fillMaxSize()) {
+                                Box(
+                                    Modifier.matchParentSize()
+                                        .layerBackdrop(backdrop)
+                                        .then(if (water != null) Modifier.liquefiable(water) else Modifier)
+                                        .background(MaterialTheme.colorScheme.background)
+                                ) {
+                                    ThemePreviewBackground(values)
+                                    Box(Modifier.fillMaxSize().themeScriptDecoration("background", values.requiredFloat("background_image_opacity")))
+                                }
+                                Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                    if (layoutPreview) {
+                                        com.ai.assistance.operit.ui.features.management.settings.screens.theme.layout
+                                            .ThemeLayoutPreviewContent(values, layoutSettings, userName)
+                                    } else Column(
+                                        Modifier.fillMaxWidth().padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        ThemePreviewMessage(values, user = true, userName = userName)
+                                        ThemePreviewMessage(values, user = false, userName = userName)
+                                        ThemePreviewInput(values)
+                                        if (showComponentSamples) {
+                                            ThemeScriptSurface("settingsCard") {
+                                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Text(stringResource(R.string.theme_area_settings_card), style = MaterialTheme.typography.titleSmall)
+                                                    ThemeScriptSurface("navigationItem", selected = true) {
+                                                        Text(stringResource(R.string.theme_area_navigation_item), Modifier.fillMaxWidth().padding(8.dp))
+                                                    }
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        ThemeScriptButton(onClick = {}) { Text(stringResource(R.string.theme_area_button)) }
+                                                        ThemeScriptOutlinedButton(onClick = {}, enabled = false) { Text(stringResource(R.string.theme_appearance_disabled)) }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
                     }
                 }
             }

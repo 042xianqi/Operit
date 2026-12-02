@@ -69,26 +69,37 @@ internal object ThemeScriptAssets {
         return bundle.manifest.assets.mapValues { (_, path) -> decoded.getValue(path) }
     }
 
-    fun validateAppearance(appearance: ThemeScriptAppearance, images: Map<String, ThemeScriptImage>) {
-        val modes = listOf(appearance.copy(modes = emptyMap())) + appearance.modes.keys.map(appearance::forMode)
-        modes.forEach { current ->
-            val texts = listOf(current.typography) + current.textStyles.values + current.surfaces.values.map { it.textStyle }
-            texts.mapNotNull { it.family }.filter { it.startsWith("asset:") }.forEach { family ->
-                require(images[family.removePrefix("asset:")] is ThemeScriptImage.Font) { "Theme text requires a font resource" }
-            }
-            current.icons.values.forEach { icon -> require(images[icon.asset] is ThemeScriptImage.Bitmap || images[icon.asset] is ThemeScriptImage.Vector) { "Icon requires an image resource" } }
-            current.surfaces.values.forEach { surface ->
-                require(surface.backgroundBlur == 0f || Build.VERSION.SDK_INT >= 31) { "Theme background blur requires Android 12 or newer" }
-            }
-            current.surfaces.values.flatMap { it.layers }.forEach { layer ->
-                require(layer.blur == 0f || Build.VERSION.SDK_INT >= 31) { "Theme image blur requires Android 12 or newer" }
-                if (layer.type == "image") require(images[layer.asset] is ThemeScriptImage.Bitmap || images[layer.asset] is ThemeScriptImage.Vector) { "Drawing layer requires an image resource" }
-                if (layer.type == "nineSlice") {
-                    val bitmap = images.getValue(requireNotNull(layer.asset)) as? ThemeScriptImage.Bitmap ?: error("Nine-slice skins require bitmap assets")
-                    val edge = layer.slices
-                    require(edge.start.roundToInt() + edge.end.roundToInt() < bitmap.image.width && edge.top.roundToInt() + edge.bottom.roundToInt() < bitmap.image.height) { "Nine-slice insets must leave a nonempty image center" }
+    fun validateAppearance(appearance: ThemeScriptAppearance, images: Map<String, ThemeScriptImage>, prefix: List<String> = emptyList()) {
+        fun ensure(path: List<String>, accepted: Boolean, reason: String) {
+            if (!accepted) throw com.ai.assistance.operit.data.theme.script.authoring.ThemeContractException(path, reason)
+        }
+        fun text(style: com.ai.assistance.operit.data.theme.script.ThemeAppearanceText, path: List<String>) {
+            val family = style.family
+            if (family != null && family.startsWith("asset:")) ensure(path + "family", images[family.removePrefix("asset:")] is ThemeScriptImage.Font, "Theme text requires an imported TTF or OTF font resource")
+        }
+        fun part(surfaces: Map<String, com.ai.assistance.operit.data.theme.script.ThemeScriptSurface>, icons: Map<String, com.ai.assistance.operit.data.theme.script.ThemeAppearanceIcon>, typography: com.ai.assistance.operit.data.theme.script.ThemeAppearanceText?, textStyles: Map<String, com.ai.assistance.operit.data.theme.script.ThemeAppearanceText>, path: List<String>) {
+            typography?.let { text(it, path + "typography") }
+            textStyles.forEach { (id, style) -> text(style, path + listOf("textStyles", id)) }
+            icons.forEach { (id, icon) -> ensure(path + listOf("icons", id, "asset"), images[icon.asset] is ThemeScriptImage.Bitmap || images[icon.asset] is ThemeScriptImage.Vector, "Icon requires an imported image resource") }
+            surfaces.forEach { (id, surface) ->
+                val p = path + listOf("surfaces", id)
+                text(surface.textStyle, p + "textStyle")
+                ensure(p + "backgroundBlur", surface.backgroundBlur == 0f || Build.VERSION.SDK_INT >= 31, "Background blur requires Android 12 (API 31)+; current API is ${Build.VERSION.SDK_INT}")
+                surface.layers.forEachIndexed { index, layer ->
+                    val l = p + listOf("layers", index.toString())
+                    ensure(l + "blur", layer.blur == 0f || Build.VERSION.SDK_INT >= 31, "Layer blur requires Android 12 (API 31)+; current API is ${Build.VERSION.SDK_INT}")
+                    if (layer.type == "image") ensure(l + "asset", images[layer.asset] is ThemeScriptImage.Bitmap || images[layer.asset] is ThemeScriptImage.Vector, "Drawing layer requires an imported image resource")
+                    if (layer.type == "nineSlice") {
+                        val bitmap = images[layer.asset] as? ThemeScriptImage.Bitmap
+                        ensure(l + "asset", bitmap != null, "Nine-slice skins require bitmap assets; SVG and fonts are not supported")
+                        val image = requireNotNull(bitmap).image
+                        val edge = layer.slices
+                        ensure(l + "slices", edge.start.roundToInt() + edge.end.roundToInt() < image.width && edge.top.roundToInt() + edge.bottom.roundToInt() < image.height, "Nine-slice insets must leave a nonempty image center (${image.width} × ${image.height} px)")
+                    }
                 }
             }
         }
+        part(appearance.surfaces, appearance.icons, appearance.typography, appearance.textStyles, prefix)
+        appearance.modes.forEach { (mode, value) -> part(value.surfaces, value.icons, value.typography, value.textStyles, prefix + listOf("modes", mode)) }
     }
 }

@@ -26,9 +26,9 @@ export interface Palette {
 /** 文字轮廓使用 dp；区域省略 stroke 时继承全局，width 为 0 时单独关闭。 */
 export interface TextStroke { color?: Color; width?: number; }
 export interface Typography {
-    /** 1..1000; omitted weight retains the parent style. */
-    weight?: number;
-    family?: "default" | "sans-serif" | "serif" | "monospace" | "cursive" | `asset:${string}`;
+    /** 1..1000；省略时保留基础字重。 */
+    weight?: number | null;
+    family?: "default" | "sans-serif" | "serif" | "monospace" | "cursive" | `asset:${string}` | null;
     scale?: number;
     lineHeight?: number;
     letterSpacing?: number;
@@ -37,13 +37,13 @@ export interface Typography {
     stroke?: TextStroke | null;
 }
 export interface Shape { type?: "rounded" | "cut" | "circle"; radius?: number; }
-export interface IconAsset { asset: string; size?: number; opacity?: number; useContentTint?: boolean; tintColor?: Color; }
+export interface IconAsset { asset: string; size?: number; opacity?: number; useContentTint?: boolean; tintColor?: Color | null; }
 /** 位置为 -1..1，宽高为 (0,1]；平移保持尺寸，超出部件边缘的部分裁剪。 */
 export interface Bounds { x?: number; y?: number; width?: number; height?: number; }
 /** 内容留白使用 dp，九宫格切片使用原图像素。 */
 export interface Insets { start?: number; top?: number; end?: number; bottom?: number; }
 interface BaseLayer {
-    id?: string;
+    id?: string | null;
     bounds?: Bounds;
     opacity?: number;
     placement?: "background" | "foreground";
@@ -55,10 +55,10 @@ interface BaseLayer {
 }
 export interface PaintLayer extends BaseLayer {
     type: "rect" | "ellipse" | "line";
-    color?: Color;
-    /** Mutually exclusive with color. */
-    gradient?: Gradient;
-    strokeColor?: Color;
+    color?: Color | null;
+    /** 与 color 互斥。 */
+    gradient?: Gradient | null;
+    strokeColor?: Color | null;
     strokeWidth?: number;
     radius?: number;
 }
@@ -78,30 +78,30 @@ export interface PopupOffset { up?: number; down?: number; left?: number; }
 /** 原生按钮和导航项的状态过渡；0..1000 ms，零表示立即切换。 */
 export interface StateTransition { durationMillis?: number; }
 /** 原生按钮和导航项的点击反馈；未声明时继承应用默认设置。 */
-export interface Ripple { enabled?: boolean; color?: Color; }
+export interface Ripple { enabled?: boolean; color?: Color | null; }
 export interface Surface {
-    transition?: StateTransition;
-    ripple?: Ripple;
+    transition?: StateTransition | null;
+    ripple?: Ripple | null;
     /** 整个弹起菜单的物理位置偏移，窗口边缘限制与实际命中区域同步生效。 */
     popupOffset?: PopupOffset;
     padding?: Insets;
     layers?: readonly Layer[];
     opacity?: number;
     states?: Partial<Record<"pressed" | "focused" | "selected" | "disabled" | "error", SurfaceState>>;
-    shape?: Shape;
-    fillColor?: Color;
-    /** Mutually exclusive with fillColor. */
-    fillGradient?: Gradient;
+    shape?: Shape | null;
+    fillColor?: Color | null;
+    /** 与 fillColor 互斥。 */
+    fillGradient?: Gradient | null;
     /** 仅全局及页面背景使用，0..30 dp；零关闭，需要 Android 12 或更新版本。 */
     backgroundBlur?: number;
     /** statusBar 仅按颜色亮度选择深色或浅色系统图标，省略时随主题明暗。 */
-    contentColor?: Color;
-    strokeColor?: Color;
+    contentColor?: Color | null;
+    strokeColor?: Color | null;
     strokeWidth?: number;
-    elevation?: number;
+    elevation?: number | null;
     minHeight?: number;
     /** 仅用于头像，单位 dp。 */
-    size?: number;
+    size?: number | null;
     /** 仅用于消息，为现有最大宽度的比例。 */
     messageWidth?: number;
     textStyle?: Typography;
@@ -110,17 +110,17 @@ export interface Surface {
 }
 /** 空状态字段继承该部件的默认值，透明度与默认透明度相乘。 */
 export interface SurfaceState {
-    fillColor?: Color;
-    contentColor?: Color;
-    strokeColor?: Color;
-    strokeWidth?: number;
+    fillColor?: Color | null;
+    contentColor?: Color | null;
+    strokeColor?: Color | null;
+    strokeWidth?: number | null;
     opacity?: number;
 }
 /** 只覆盖声明的部件；单个部件以完整局部外观替换公共声明。 */
 export interface AppearanceMode {
     surfaces?: Partial<Record<SurfaceId, Surface>>;
     icons?: Partial<Record<IconId, IconAsset>>;
-    typography?: Typography;
+    typography?: Typography | null;
     textStyles?: Partial<Record<TextTarget, Typography>>;
 }
 export interface Appearance {
@@ -132,7 +132,18 @@ export interface Appearance {
     textStyles?: Partial<Record<TextTarget, Typography>>;
     modes?: Partial<Record<"light" | "dark", AppearanceMode>>;
 }
+/** 宿主实测的只读布局环境；赋值、删除、重定义和替换均被运行时冻结阻止。 */
+export interface ThemeViewport {
+    readonly widthDp: number;
+    readonly heightDp: number;
+    /** 按宽度 dp 分类：小于 600、600 至小于 840、至少 840。 */
+    readonly widthSizeClass: "compact" | "medium" | "expanded";
+    readonly density: number;
+    /** Android 系统字号缩放，不是主题自己的 font_scale 设置。 */
+    readonly fontScale: number;
+}
 export interface ThemeContext {
+    readonly viewport: ThemeViewport;
     readonly apiVersion: 1;
     readonly mode: "light" | "dark";
     readonly colors: Readonly<Record<ColorToken, Color>>;
@@ -166,7 +177,7 @@ export interface ScriptManifest {
     studio?: StudioMetadata;
 }
 
-/** Main route identities, independent of route instance parameters. */
+/** 稳定页面标识，与具体路由参数无关。 */
 export type PageId =
     "page.aiChat"
     | "page.memoryBase"
@@ -232,8 +243,7 @@ export type PageId =
     | "page.logcat"
     | "page.markdownDemo"
     | "page.speechToText"
-    | "page.defaultAssistantGuide"
-    | "page.htmlPackager";
+    | "page.defaultAssistantGuide";
 
 export type TextTarget =
     "displayLarge"
@@ -261,10 +271,10 @@ export type TextTarget =
     | "settings.title"
     | "settings.description";
 
-/** Normalized coordinates: x increases rightward, y downward, independent of layout direction. */
+/** 归一化坐标：X 向右、Y 向下，不随布局方向变化。 */
 export interface GradientPoint { x: number; y: number; }
 export interface GradientStop { offset: number; color: Color; }
-/** 2..16 strictly increasing stops, spanning 0..1; radius uses the shortest side. */
+/** 2..16 个严格递增且覆盖 0..1 的停点；半径以短边为单位。 */
 export interface Gradient {
     type?: "linear" | "radial";
     stops: readonly GradientStop[];
