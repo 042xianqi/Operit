@@ -17,6 +17,7 @@ pull_request: https://github.com/3316891527/Operit/pull/304
 - [03：编译失败与修正](03-compile-fix.md)
 - [04：保存反馈、回车补全与括号匹配](04-polish-and-brackets.md)
 - [05：单个花括号后的回车补齐](05-brace-newline.md)
+- [06：实体回车与输入法回车的补全分发](06-enter-ime-dispatch.md)
 
 手机反馈后恢复共享编辑器括号匹配，具体范围见 04；后续新增单个花括号后的回车补齐，具体范围见 05。主题包格式与公开运行时接口保持原义。
 

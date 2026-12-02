@@ -199,6 +199,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     private var completionRequest: Triple<Any, Int, Int>? = null
     private var completionItems = emptyList<CompletionItem>()
     private var selectedCompletion = 0
+    private var completionEnterKeyCode: Int? = null
     private data class BracketRequest(val owner: Any, val version: Int, val cursor: Int, val highlight: HighlightSnapshot)
     private data class BracketSnapshot(val request: BracketRequest, val match: EditorBracketMatch)
     private var bracketJob: Job? = null
@@ -391,6 +392,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         clearBracketMatching()
         bracketHighlight = null
         isReleased = true
+        completionEnterKeyCode = null
         fontSizeListener = null
         removeCallbacks(flingRunnable)
         stopRenderThread()
@@ -406,6 +408,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     fun bindSession(session: EditorSession) {
         if (boundSession === session) return
+        completionEnterKeyCode = null
         dismissSelectionMenu()
         scroller.forceFinished(true)
         removeCallbacks(flingRunnable)
@@ -788,6 +791,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             completionRequest = null
             updateCompletion()
         } else {
+            completionEnterKeyCode = null
             hideCompletions()
         }
         notifyDiagnostic()
@@ -817,11 +821,34 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
-        if (gainFocus) { completionRequest = null; updateCompletion() } else hideCompletions()
+        if (gainFocus) { completionRequest = null; updateCompletion() } else {
+            completionEnterKeyCode = null
+            hideCompletions()
+        }
         notifyDiagnostic()
     }
 
     override fun onCheckIsTextEditor(): Boolean = !readOnly
+
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+        if (isReleased) return false
+        if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            if (completionEnterKeyCode == keyCode) {
+                if (event.action == KeyEvent.ACTION_UP) {
+                    completionEnterKeyCode = null
+                    return true
+                }
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) return true
+            }
+            // 普通实体回车会先交给输入法，候选应在这一入口完成接受，避免被转换为换行。
+            if (event.action == KeyEvent.ACTION_DOWN && !event.isShiftPressed && !event.isCtrlPressed &&
+                !event.isAltPressed && !hasComposingText() && acceptSelectedCompletion()) {
+                completionEnterKeyCode = keyCode
+                return true
+            }
+        }
+        return super.onKeyPreIme(keyCode, event)
+    }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (isReleased) {
@@ -2417,6 +2444,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                 return true
             }
             val normalized = text?.toString()?.replace("\r\n", "\n")?.replace('\r', '\n') ?: ""
+            if (normalized == "\n") return insertEditorNewline()
             document.setComposingText(normalized)
             preferredColumnCells = null
             ensureCursorVisible()
@@ -2428,10 +2456,12 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         }
 
         override fun finishComposingText(): Boolean {
+            val wasComposing = hasComposingText()
             document.finishComposingText()
             requestHighlight()
             notifySelectionChanged()
-            completionRequest = null
+            // 输入法会在回车前重复结束通知；文本与光标未变时保留当前候选及选择项。
+            if (wasComposing) completionRequest = null
             updateCompletion()
             requestRender()
             return true

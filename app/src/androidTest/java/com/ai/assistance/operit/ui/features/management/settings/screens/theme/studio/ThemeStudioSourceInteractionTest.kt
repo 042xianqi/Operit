@@ -59,6 +59,20 @@ class ThemeStudioSourceInteractionTest {
         compose.waitUntil(10000) { compose.onAllNodesWithText("fillColor").fetchSemanticsNodes().isNotEmpty() }
     }
 
+    private fun startJavaScriptCompletion(state: ThemeStudioState): String {
+        compose.runOnIdle { assertTrue(state.selectFile("main.js")) }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val source = "module.exports = {\n    apiVersion: 1,\n    render(context) {\n        context.a\n        return context.appearance;\n    }\n};"
+            editor.replaceAllText(source)
+            val cursor = source.indexOf("context.a") + "context.a".length
+            editor.revealRange(cursor, cursor)
+            input().commitText("p", 1)
+        }
+        compose.waitUntil(10000) { compose.onAllNodesWithText("appearance").fetchSemanticsNodes().isNotEmpty() }
+        return state.sourceText
+    }
+
     @Test fun diagnosticAppearsAtTheCursorAndInvalidDraftNeverCommitsAppearance() {
         val state = studio()
         val original = state.bundle
@@ -253,4 +267,112 @@ class ThemeStudioSourceInteractionTest {
             connection.finishComposingText()
         }
     }
+
+    @Test fun preImeMainAndNumpadEnterAcceptJavaScriptCompletionAndConsumeTheWholeKey() {
+        val state = studio()
+        for (code in listOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+            val before = startJavaScriptCompletion(state)
+            compose.runOnIdle {
+                assertTrue(editor.dispatchKeyEventPreIme(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0)))
+                val accepted = state.sourceText
+                assertEquals(before.replace("context.ap\n", "context.appearance\n"), accepted)
+                assertTrue(editor.dispatchKeyEventPreIme(KeyEvent(0, 1, KeyEvent.ACTION_DOWN, code, 1)))
+                assertTrue(editor.dispatchKeyEventPreIme(KeyEvent(0, 2, KeyEvent.ACTION_UP, code, 0)))
+                assertEquals(accepted, state.sourceText)
+                editor.undo()
+                assertEquals(before, state.sourceText)
+            }
+        }
+    }
+
+    @Test fun redundantFinishCompositionThenImeNewlinePreservesJavaScriptCandidate() {
+        val state = studio()
+        for (newline in listOf("\n", "\r\n")) {
+            val before = startJavaScriptCompletion(state)
+            compose.runOnIdle {
+                val connection = input()
+                connection.finishComposingText()
+                connection.finishComposingText()
+                assertTrue(connection.commitText(newline, 1))
+                assertEquals(before.replace("context.ap\n", "context.appearance\n"), state.sourceText)
+                editor.undo()
+                assertEquals(before, state.sourceText)
+            }
+        }
+    }
+
+    @Test fun redundantFinishCompositionThenImeDoneOrKeyEventAcceptsJavaScriptCandidate() {
+        val state = studio()
+        for (action in listOf(EditorInfo.IME_ACTION_NONE, EditorInfo.IME_ACTION_UNSPECIFIED, EditorInfo.IME_ACTION_DONE)) {
+            val before = startJavaScriptCompletion(state)
+            compose.runOnIdle {
+                val connection = input()
+                connection.finishComposingText()
+                assertTrue(connection.performEditorAction(action))
+                assertEquals(before.replace("context.ap\n", "context.appearance\n"), state.sourceText)
+            }
+        }
+        for (code in listOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+            val before = startJavaScriptCompletion(state)
+            compose.runOnIdle {
+                val connection = input()
+                connection.finishComposingText()
+                assertTrue(connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)))
+                assertTrue(connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)))
+                assertEquals(before.replace("context.ap\n", "context.appearance\n"), state.sourceText)
+            }
+        }
+    }
+
+    @Test fun redundantFinishCompositionKeepsTheSelectedJsonCandidate() {
+        val state = studio()
+        startCompletion()
+        compose.runOnIdle {
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            val connection = input()
+            connection.finishComposingText()
+            assertTrue(connection.commitText("\n", 1))
+            assertTrue(state.sourceText.contains("\"fillGradient\": null"))
+            assertFalse(state.sourceText.contains("\"fillColor\": null"))
+            assertFalse(state.sourceText.contains('\n'))
+        }
+    }
+
+    @Test fun composingNewlineUsesTheSelectedCompletionWithoutCreatingAComposingRegion() {
+        val state = studio()
+        val before = startJavaScriptCompletion(state)
+        compose.runOnIdle {
+            val connection = input()
+            connection.finishComposingText()
+            assertTrue(connection.setComposingText("\n", 1))
+            assertEquals(before.replace("context.ap\n", "context.appearance\n"), state.sourceText)
+            assertFalse(editor.hasComposingText())
+            editor.undo()
+            assertEquals(before, state.sourceText)
+        }
+    }
+
+    @Test fun preImeShiftEnterAndChineseCompositionDoNotAcceptEditorCandidates() {
+        val state = studio()
+        val before = startJavaScriptCompletion(state)
+        compose.runOnIdle {
+            val event = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0, KeyEvent.META_SHIFT_ON)
+            assertFalse(editor.dispatchKeyEventPreIme(event))
+            assertEquals(before, state.sourceText)
+            assertTrue(editor.dispatchKeyEvent(event))
+            assertTrue(state.sourceText.length > before.length)
+            assertFalse(state.sourceText.contains("context.appearance\n"))
+        }
+        startJavaScriptCompletion(state)
+        compose.runOnIdle {
+            val connection = input()
+            connection.setComposingText("中", 1)
+            val composing = state.sourceText
+            assertFalse(editor.dispatchKeyEventPreIme(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)))
+            assertEquals(composing, state.sourceText)
+            assertFalse(connection.performEditorAction(EditorInfo.IME_ACTION_DONE))
+            assertEquals(composing, state.sourceText)
+        }
+    }
+
 }
