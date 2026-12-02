@@ -76,26 +76,40 @@ internal class EditorSyntaxHighlighter(
         schedule()
     }
 
+    private fun watchConfiguration(directory: File) {
+        synchronized(observerLock) {
+            if (released || observer != null) return
+            val changes = FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.MOVED_FROM or FileObserver.DELETE
+            val directoryChanges = FileObserver.DELETE_SELF or FileObserver.MOVE_SELF
+            observer = object : FileObserver(directory.absolutePath, changes or directoryChanges) {
+                override fun onEvent(event: Int, path: String?) {
+                    synchronized(observerLock) {
+                        if (released || observer !== this) return
+                        if (event and directoryChanges != 0) {
+                            // 目录本身换了位置，下一次读取时监听新目录。
+                            observer = null
+                            stopWatching()
+                        } else if (event and changes == 0 || path?.endsWith(".json") != true) return
+                        reloadConfiguration()
+                    }
+                }
+            }.also { it.startWatching() }
+        }
+    }
+
     private fun registry(): TextMateGrammarRegistry {
         if (reload.getAndSet(false) || loadedRegistry == null) {
-            // 缓存本修订的成功或失败，损坏配置不会继续使用上一个修订的规则。
+            val previous = loadedRegistry?.getOrNull()
             loadedRegistry = runCatching {
                 val configuration = if (configurationDirectory == null) EditorHighlightConfiguration.Empty else {
                     configurationDirectory.mkdirs()
                     require(configurationDirectory.isDirectory) { "Cannot create $configurationDirectory" }
-                    synchronized(observerLock) {
-                        observer?.stopWatching()
-                        if (!released) {
-                            observer = object : FileObserver(configurationDirectory.absolutePath, FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.MOVED_FROM or FileObserver.DELETE or FileObserver.DELETE_SELF or FileObserver.MOVE_SELF) {
-                                override fun onEvent(event: Int, path: String?) {
-                                    if (path == null || path.endsWith(".json")) reloadConfiguration()
-                                }
-                            }.also { it.startWatching() }
-                        }
-                    }
+                    watchConfiguration(configurationDirectory)
                     EditorHighlightFiles.load(configurationDirectory)
                 }
-                TextMateGrammarRegistry(configuration) { assets.open("workspace-textmate/$it").bufferedReader(Charsets.UTF_8) }
+                // 获焦或重复保存配置可以重读文件。同一组输入继续使用已有的分词规则。
+                if (previous != null && previous.configuration == configuration) previous
+                else TextMateGrammarRegistry(configuration) { assets.open("workspace-textmate/$it").bufferedReader(Charsets.UTF_8) }
             }
         }
         return checkNotNull(loadedRegistry).getOrThrow()

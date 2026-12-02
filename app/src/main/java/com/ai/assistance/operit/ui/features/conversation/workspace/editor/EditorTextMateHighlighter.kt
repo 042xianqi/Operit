@@ -32,6 +32,7 @@ internal class HighlightSnapshot(
     val computedLines: Int = 0,
 ) {
     val version: Int get() = text.version
+    val rules: EditorTextMateRules? get() = root?.rules
 
     /** 画一行时一次取得样式区间，供绘制端顺序读取。 */
     fun spansForLine(logicalLine: Int): List<EditorHighlightSpan> {

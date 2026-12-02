@@ -209,7 +209,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     private var completionItems = emptyList<CompletionItem>()
     private var selectedCompletion = 0
     private var completionEnterKeyCode: Int? = null
-    private data class BracketRequest(val owner: Any, val version: Int, val cursor: Int, val highlight: HighlightSnapshot)
+    private data class BracketRequest(val owner: Any, val version: Int, val cursor: Int, val rules: EditorTextMateRules?)
     private data class BracketSnapshot(val request: BracketRequest, val match: EditorBracketMatch)
     private var foldScanJob: Job? = null
     private var foldScanRequest: HighlightSnapshot? = null
@@ -1604,7 +1604,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             clearBracketMatching()
             return
         }
-        val request = BracketRequest(text.owner, text.version, document.selectionEnd, highlight)
+        // 同一文档修订和规则得出相同的词法范围，重新发布高亮时保留已完成或正在计算的配对。
+        val request = BracketRequest(text.owner, text.version, document.selectionEnd, highlight.rules)
         if (request == bracketRequest) return
         clearBracketMatching()
         bracketRequest = request
@@ -1615,20 +1616,21 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (editorBracketAnchor(text, request.cursor, ::ignored) == null) { requestRender(); return }
         bracketJob = assistanceScope.launch {
             try {
-                delay(40L)
                 val match = withContext(Dispatchers.Default) {
                     val computation = currentCoroutineContext()
                     findEditorBracketMatch(text, request.cursor, ::ignored) { computation.ensureActive() }
                 }
-                if (bracketRequest != request || !ownsSnapshot(text) || document.selectionEnd != request.cursor ||
-                    document.hasSelection() || hasComposingText() || highlightSnapshot !== highlight) return@launch
+                if (bracketRequest !== request || !ownsSnapshot(text) || document.selectionEnd != request.cursor ||
+                    document.hasSelection() || hasComposingText() || highlightSnapshot.rules !== request.rules) return@launch
                 bracketSnapshot = match?.let { BracketSnapshot(request, it) }
                 boundSession?.let { it.status = it.status.copy(matchingBracket = match?.partner) }
                 requestRender()
             } catch (cancel: CancellationException) { throw cancel } catch (failure: Exception) {
                 AppLogger.e("WorkspaceEditor", "括号匹配计算失败", failure)
-                clearBracketMatching()
-                requestRender()
+                if (bracketRequest === request) {
+                    clearBracketMatching()
+                    requestRender()
+                }
             }
         }
         requestRender()
@@ -1638,7 +1640,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         val snapshot = bracketSnapshot ?: return false
         val request = snapshot.request
         if (isReleased || request.owner !== document.snapshot().owner || request.version != document.version ||
-            request.cursor != document.selectionEnd || document.hasSelection() || hasComposingText()) return false
+            request.rules !== bracketHighlight?.rules || request.cursor != document.selectionEnd ||
+            document.hasSelection() || hasComposingText()) return false
         val target = snapshot.match.partner ?: return false
         hideCompletions()
         dismissSelectionMenu()
@@ -1982,13 +1985,15 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         }
 
         val drawnText = layout.text as? EditorTextSnapshot
-        val highlight = highlightSnapshot.takeIf {
+        val currentHighlight = highlightSnapshot
+        val highlight = currentHighlight.takeIf {
             options.syntaxHighlight && drawnText != null &&
                 it.version == drawnText.version && it.text.owner === drawnText.owner
         }
         val brackets = bracketSnapshot?.takeIf {
             drawnText != null && it.request.owner === drawnText.owner && it.request.version == drawnText.version &&
-                it.request.cursor == document.selectionEnd && !document.hasSelection() && !hasComposingText()
+                it.request.rules === currentHighlight.rules && it.request.cursor == document.selectionEnd &&
+                !document.hasSelection() && !hasComposingText()
         }?.match
         val rendering = highlightRendering
         canvas.save()

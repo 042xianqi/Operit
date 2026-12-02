@@ -31,11 +31,15 @@ import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import com.ai.assistance.operit.data.theme.script.ThemeAppearanceIcon
@@ -54,6 +58,12 @@ import com.ai.assistance.operit.data.theme.script.ThemeScriptSurface
 import com.ai.assistance.operit.data.theme.script.ThemeStudioMetadata
 import com.ai.assistance.operit.data.theme.script.forMode
 import com.ai.assistance.operit.data.theme.script.forState
+
+internal sealed interface ThemeStudioDraftSaveResult {
+    object Saved : ThemeStudioDraftSaveResult
+    object SavedWithSourceIssue : ThemeStudioDraftSaveResult
+    data class WriteFailed(val reason: String) : ThemeStudioDraftSaveResult
+}
 
 /** 工作室只编辑不可变资源束；应用时才把新引用交给当前角色草稿。 */
 internal class ThemeStudioState(
@@ -95,6 +105,8 @@ internal class ThemeStudioState(
     var sourceChecked by mutableStateOf(false)
         private set
     private var reportedSourceDiagnostic = false
+    private var sourceCheck by mutableStateOf(CompletableDeferred<ThemeSourceDiagnostic?>())
+    val currentSourceCheck: Deferred<ThemeSourceDiagnostic?> get() = sourceCheck
     private var baseline: ThemeScriptBundle? = null
     private val sourceBuffers = mutableMapOf<String, ThemeStudioSourceBuffer>()
     private var savedSources by mutableStateOf<Map<String, ThemeStudioSourceBuffer>>(emptyMap())
@@ -105,6 +117,7 @@ internal class ThemeStudioState(
     private val redoStack = mutableStateListOf<Revision>()
     private val json = Json(ThemeScriptContract.json) { prettyPrint = true }
     private val fontDirectory = File(context.cacheDir, "theme-fonts")
+    private val draftWrites = Mutex()
     private val draftDirectory = File(context.filesDir, "theme-studio")
     private val draftId = MessageDigest.getInstance("SHA-256").digest(projectKey.toByteArray()).joinToString("") { "%02x".format(it) }
     private val draftFile get() = File(draftDirectory, "draft_$draftId.zip")
@@ -193,9 +206,9 @@ internal class ThemeStudioState(
     fun report(failure: Exception) {
         AppLogger.e("ThemeStudio", "主题工作室操作失败", failure)
         error = themeResourceErrorMessage(failure).take(4096)
-        if (failure is ThemeScriptFailure) { sourceDiagnostic = failure.diagnostic; reportedSourceDiagnostic = true }
+        if (failure is ThemeScriptFailure) { finishSourceCheck(failure.diagnostic); reportedSourceDiagnostic = true }
         else if (workspace == StudioWorkspace.Source && (failure is ThemeContractException || failure is ThemeJsonSyntaxException)) {
-            sourceDiagnostic = ThemeJsonDocument.parse(sourceText).diagnostic(sourceFile, failure)
+            finishSourceCheck(ThemeJsonDocument.parse(sourceText).diagnostic(sourceFile, failure))
         }
     }
     fun clearError() { error = null }
@@ -208,9 +221,8 @@ internal class ThemeStudioState(
         }
         if (file != sourceFile && !selectFile(file)) return
         workspace = StudioWorkspace.Source
-        sourceDiagnostic = diagnostic
+        finishSourceCheck(diagnostic)
         reportedSourceDiagnostic = true
-        sourceChecked = true
     }
     private suspend fun task(action: suspend () -> Unit): Boolean {
         busy = true; error = null
@@ -445,10 +457,30 @@ internal class ThemeStudioState(
             check(edit(decoded = prepared) { added }) { error.orEmpty() }
         }
     }
-    fun setSource(value: String) { sourceText = value; sourceDirty = true; sourceDiagnostic = null; sourceChecked = false; reportedSourceDiagnostic = false }
+    private fun resetSourceCheck() {
+        // 旧稿被替换后，等待该稿的保存提示只确认落盘，不能借用下一稿的诊断。
+        sourceCheck.complete(null)
+        sourceCheck = CompletableDeferred()
+        sourceDiagnostic = null
+        sourceChecked = false
+        reportedSourceDiagnostic = false
+    }
+
+    private fun finishSourceCheck(diagnostic: ThemeSourceDiagnostic?) {
+        sourceDiagnostic = diagnostic
+        sourceChecked = true
+        sourceCheck.complete(diagnostic)
+    }
+
+    fun setSource(value: String) {
+        sourceText = value
+        sourceDirty = true
+        resetSourceCheck()
+    }
 
     suspend fun checkSource() {
         if (reportedSourceDiagnostic) return
+        val check = sourceCheck
         val file = sourceFile
         val text = sourceText
         val original = bundle
@@ -471,8 +503,8 @@ internal class ThemeStudioState(
                 else ThemeSourceDiagnostic(file, themeResourceErrorMessage(failure))
             }
         }
-        if (!reportedSourceDiagnostic && file == sourceFile && text == sourceText && original == project && prepared == images) {
-            sourceDiagnostic = diagnostic; sourceChecked = true
+        if (check === sourceCheck && !reportedSourceDiagnostic && file == sourceFile && text == sourceText && original == project && prepared == images) {
+            finishSourceCheck(diagnostic)
         }
     }
     private fun canonicalSource(file: String = sourceFile): String = when (file) {
@@ -486,7 +518,7 @@ internal class ThemeStudioState(
         sourceText = if (saved != null) saved.text else canonical
         sourceDirty = saved?.pending == true
         sourceBuffers[sourceFile] = ThemeStudioSourceBuffer(canonical, sourceText, sourceDirty)
-        sourceDiagnostic = null; sourceChecked = false; reportedSourceDiagnostic = false
+        resetSourceCheck()
     }
     fun selectFile(value: String): Boolean { if (sourceDirty && !synchronizeSource()) return false; sourceFile = value; refreshSource(); return true }
     fun synchronizeSource(): Boolean {
@@ -514,7 +546,9 @@ internal class ThemeStudioState(
         if (accepted) {
             // 同步不格式化原文，保存后继续保留共享编辑器的撤销栈与光标。
             sourceBuffers[sourceFile] = ThemeStudioSourceBuffer(canonicalSource(), sourceText)
-            sourceDirty = false; sourceDiagnostic = null; sourceChecked = true; reportedSourceDiagnostic = false
+            sourceDirty = false
+            reportedSourceDiagnostic = false
+            finishSourceCheck(null)
         }
         return accepted
     }
@@ -540,15 +574,35 @@ internal class ThemeStudioState(
         // 默认文本不作为修改记录，单纯切换文件不会产生未保存状态。
         return buffers.filterValues { it.pending || it.text != it.canonical }
     }
-    suspend fun saveProjectDraft(): Boolean {
+    private suspend fun writeProjectDraft(): ThemeStudioDraftSaveResult {
+        // 点击时固定内容，再按请求顺序写盘并更新同一份基线。
         val draft = ThemeStudioDraft(bundle, sourceFile, snapshotSources())
-        return task {
-            // 保存原始缓冲，不解析当前 JSON 或编译当前 JS；待同步状态单独保留。
-            withContext(Dispatchers.IO) { ThemeStudioDraftStore.write(draftFile, draft) }
-            baseline = draft.bundle
-            savedSources = draft.sources
+        return draftWrites.withLock {
+            val saved = task {
+                withContext(Dispatchers.IO) { ThemeStudioDraftStore.write(draftFile, draft) }
+                baseline = draft.bundle
+                savedSources = draft.sources
+            }
+            if (saved) ThemeStudioDraftSaveResult.Saved
+            else ThemeStudioDraftSaveResult.WriteFailed(requireNotNull(error))
         }
     }
+
+    suspend fun saveProjectDraft(): Boolean = writeProjectDraft() == ThemeStudioDraftSaveResult.Saved
+
+    suspend fun saveProjectDraftWithFeedback(): ThemeStudioDraftSaveResult {
+        val file = sourceFile
+        val knownIssue = sourceDiagnostic.takeIf { sourceDirty }
+        val check = currentSourceCheck.takeIf { sourceDirty && !sourceChecked }
+        val write = writeProjectDraft()
+        if (write is ThemeStudioDraftSaveResult.WriteFailed) return write
+
+        // 先完成原文写入。只等待点击保存时那一稿的编辑器检查，保存本身不发起解析。
+        val diagnostic = knownIssue ?: check?.await()
+        return if (diagnostic?.file == file) ThemeStudioDraftSaveResult.SavedWithSourceIssue
+        else ThemeStudioDraftSaveResult.Saved
+    }
+
     private suspend fun validateProject(snapshot: ThemePreferenceSnapshot, viewport: ThemeScriptViewport) {
         val current = bundle
         val prepared = withContext(Dispatchers.IO) {

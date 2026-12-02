@@ -23,6 +23,7 @@ pull_request: https://github.com/3316891527/Operit/pull/304
 - [09：高亮回归运行环境与箭头参数边界修正](09-ci-highlight-completion.md)
 - [10：JavaScript 跨行声明结束规则兼容修正](10-javascript-grammar-ends.md)
 - [11：原始源码草稿保存](11-source-text-draft.md)
+- [12：括号高亮刷新与草稿保存提示](12-bracket-draft-feedback.md)
 
 手机反馈后恢复共享编辑器括号匹配，具体范围见 04；后续新增单个花括号后的回车补齐，具体范围见 05。主题包格式与公开运行时接口保持原义。
 

@@ -42,7 +42,7 @@
     <string name="studio_discard">Buang perubahan</string>
     <string name="studio_done">Selesai</string>
     <string name="studio_draft_saved">Draf projek disimpan. Buka semula studio untuk meneruskan suntingan.</string>
-    <string name="studio_source_draft_saved">Draf kod sumber disimpan. Kod belum disegerakkan ke projek atau digunakan pada watak.</string>
+    <string name="studio_source_draft_saved">Draf kod sumber disimpan. Betulkan ralat kod sebelum menyegerakkannya ke projek atau menggunakannya pada watak.</string>
     <string name="studio_elevation">Ketinggian bayang</string>
     <string name="studio_ellipse_layer">Elips</string>
     <string name="studio_empty_resources">Folder ini tiada sumber</string>

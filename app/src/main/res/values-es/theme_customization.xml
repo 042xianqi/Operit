@@ -42,7 +42,7 @@
     <string name="studio_discard">Descartar cambios</string>
     <string name="studio_done">Listo</string>
     <string name="studio_draft_saved">Borrador del proyecto guardado. Vuelve a abrir el estudio para seguir editando.</string>
-    <string name="studio_source_draft_saved">Borrador del código guardado. Aún no se ha sincronizado con el proyecto ni aplicado al personaje.</string>
+    <string name="studio_source_draft_saved">Borrador del código guardado. Corrige los errores antes de sincronizarlo con el proyecto o aplicarlo al personaje.</string>
     <string name="studio_elevation">Elevación</string>
     <string name="studio_ellipse_layer">Elipse</string>
     <string name="studio_empty_resources">Esta carpeta no tiene recursos</string>

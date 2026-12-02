@@ -9,7 +9,10 @@ import com.ai.assistance.operit.ui.features.management.settings.screens.theme.Th
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,8 +21,12 @@ import org.junit.runner.RunWith
 class ThemeStudioDraftStateTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private fun withProject(action: (ThemeStudioState, () -> ThemeStudioState) -> Unit) {
-        val key = "source-draft-${UUID.randomUUID()}"
+    private fun draftFile(key: String): File {
+        val id = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
+        return File(context.filesDir, "theme-studio/draft_$id.zip")
+    }
+
+    private fun withProject(key: String = "source-draft-${UUID.randomUUID()}", action: (ThemeStudioState, () -> ThemeStudioState) -> Unit) {
         val role = ThemeEditorSession(UserPreferencesManager.getInstance(context),
             ThemePreferenceValues.defaultVisual().withString("input_style", "classic"), "", ChatLayoutSettings())
         fun reopen(): ThemeStudioState = ThemeStudioState(context, role, key, "草稿测试").also {
@@ -29,8 +36,7 @@ class ThemeStudioDraftStateTest {
         try { action(reopen(), ::reopen) }
         finally {
             role.dispose()
-            val id = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
-            File(context.filesDir, "theme-studio/draft_$id.zip").delete()
+            draftFile(key).delete()
         }
     }
 
@@ -108,6 +114,85 @@ class ThemeStudioDraftStateTest {
         assertTrue(restored.sourceText.contains("更新后的工程"))
         assertFalse(restored.sourceDirty)
         assertFalse(restored.hasChanges)
+    }
+
+    @Test fun errorThenImmediateCorrectionUsesTheSavedJavascriptRevisionWithoutLeavingSource() = withProject { state, reopen ->
+        state.enterWorkspace(StudioWorkspace.Source)
+        assertTrue(state.selectFile(state.bundle.manifest.entry))
+        val original = state.bundle
+        val corrected = "module.exports = { render() { return {}; } };"
+        runBlocking { withTimeout(30_000) {
+            state.setSource("module.exports = { render(")
+            // 保存先取得当前稿的检查，再让常规编辑器检查发布错误。
+            val invalidSave = async(start = CoroutineStart.UNDISPATCHED) { state.saveProjectDraftWithFeedback() }
+            state.checkSource()
+            assertEquals(ThemeStudioDraftSaveResult.SavedWithSourceIssue, invalidSave.await())
+            assertEquals(ThemeStudioDraftSaveResult.SavedWithSourceIssue, state.saveProjectDraftWithFeedback())
+            state.setSource(corrected)
+            val correctedSave = async(start = CoroutineStart.UNDISPATCHED) { state.saveProjectDraftWithFeedback() }
+            state.checkSource()
+            assertEquals(ThemeStudioDraftSaveResult.Saved, correctedSave.await())
+            assertEquals(ThemeStudioDraftSaveResult.Saved, state.saveProjectDraftWithFeedback())
+        } }
+        assertEquals(StudioWorkspace.Source, state.workspace)
+        assertSame(original, state.bundle)
+        assertTrue(state.sourceDirty)
+        assertFalse(state.hasChanges)
+        assertEquals(corrected, reopen().sourceText)
+    }
+
+    @Test fun newerErrorCannotChangeTheNoticeOrBytesOfAnEarlierSave() = withProject { state, reopen ->
+        state.enterWorkspace(StudioWorkspace.Source)
+        val first = "{ \"apiVersion\": 1 }"
+        state.setSource(first)
+        runBlocking { withTimeout(30_000) {
+            val saved = async(start = CoroutineStart.UNDISPATCHED) { state.saveProjectDraftWithFeedback() }
+            state.setSource("{")
+            state.checkSource()
+            assertNotNull(state.sourceDiagnostic)
+            assertEquals(ThemeStudioDraftSaveResult.Saved, saved.await())
+            assertTrue(state.hasChanges)
+            assertEquals(first, reopen().sourceText)
+            assertEquals(ThemeStudioDraftSaveResult.SavedWithSourceIssue, state.saveProjectDraftWithFeedback())
+        } }
+    }
+
+    @Test fun overlappingSavesWriteBothRequestsInOrderWithTheirOwnVerdicts() = withProject { state, reopen ->
+        val corrected = """{"apiVersion":1,"surfaces":{}}"""
+        runBlocking {
+            withTimeout(30_000) {
+                state.setSource("{")
+                state.checkSource()
+                val first = async(start = CoroutineStart.UNDISPATCHED) { state.saveProjectDraftWithFeedback() }
+                state.setSource(corrected)
+                val second = async(start = CoroutineStart.UNDISPATCHED) { state.saveProjectDraftWithFeedback() }
+                state.checkSource()
+                assertEquals(ThemeStudioDraftSaveResult.SavedWithSourceIssue, first.await())
+                assertEquals(ThemeStudioDraftSaveResult.Saved, second.await())
+            }
+        }
+        assertFalse(state.hasChanges)
+        assertTrue(state.sourceDirty)
+        assertEquals(corrected, reopen().sourceText)
+    }
+
+    @Test fun failedWriteReturnsTheStorageReasonWhileTheSourceCheckIsPending() {
+        val key = "source-draft-write-error-${UUID.randomUUID()}"
+        withProject(key) { state, _ ->
+            val target = draftFile(key)
+            assertTrue(target.mkdirs())
+            val sentinel = File(target, "occupied").apply { writeText("保留") }
+            try {
+                state.enterWorkspace(StudioWorkspace.Source)
+                state.setSource("{")
+                val result = runBlocking { withTimeout(30_000) { state.saveProjectDraftWithFeedback() } }
+                assertTrue(result is ThemeStudioDraftSaveResult.WriteFailed)
+                assertEquals(state.error, (result as ThemeStudioDraftSaveResult.WriteFailed).reason)
+                assertTrue(state.hasChanges)
+                assertFalse(state.sourceChecked)
+                assertEquals("保留", sentinel.readText())
+            } finally { sentinel.delete() }
+        }
     }
 
     @Test fun synchronizedFormattingSurvivesSavingFromAnotherFile() = withProject { state, reopen ->

@@ -133,7 +133,7 @@
     <string name="studio_export_project">导出 .oktheme</string>
     <string name="studio_exported">主题包已导出，工程目录已保留。</string>
     <string name="studio_draft_saved">工程草稿已保存，下次打开会继续编辑。</string>
-    <string name="studio_source_draft_saved">源码草稿已保存，尚未同步到工程或应用到角色。</string>
+    <string name="studio_source_draft_saved">源码草稿已保存。请修正源码中的错误，再同步到工程或应用到角色。</string>
     <string name="studio_role_draft_hint">应用后仍需在主题页保存</string>
     <string name="studio_apply_to_role">应用到角色草稿</string>
     <string name="studio_retry">重试</string>

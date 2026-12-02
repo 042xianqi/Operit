@@ -28,6 +28,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@Composable
+internal fun StudioSourceCheck(state: ThemeStudioState, composing: Boolean) {
+    LaunchedEffect(state.currentSourceCheck, state.project, state.images, composing) {
+        if (!composing) {
+            delay(400)
+            state.checkSource()
+        }
+    }
+}
+
 /** 源码与工作区共用编辑会话及工具，主题工程只提供领域能力和持久化动作。 */
 @Composable
 internal fun StudioSource(
@@ -66,9 +76,7 @@ internal fun StudioSource(
             EditorDiagnosticSnapshot(state.sourceText, listOf(EditorDiagnostic(start, end, diagnostic.path.display() + "\n" + diagnostic.reason)))
         } else null
     }
-    LaunchedEffect(file, state.sourceText, state.project, state.images, session.status.composing) {
-        if (!session.status.composing) { delay(400); state.checkSource() }
-    }
+    StudioSourceCheck(state, composing = session.status.composing)
     var searchVisible by remember(file) { mutableStateOf(false) }
     var query by remember(file) { mutableStateOf("") }
     var replacement by remember(file) { mutableStateOf("") }

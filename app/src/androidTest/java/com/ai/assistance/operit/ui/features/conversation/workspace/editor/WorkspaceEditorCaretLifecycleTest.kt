@@ -68,6 +68,30 @@ class WorkspaceEditorCaretLifecycleTest {
         }
     }
 
+    @Test fun equivalentConfigurationReloadsKeepThePublishedPairAndJumpTarget() {
+        val file = FileFixture("json", "stable.json", """{"text":"}","items":[]}""")
+        show(listOf(file))
+        awaitHighlight(file.session, file.source)
+        compose.waitUntil(10_000) { compose.runOnIdle { file.session.status.matchingBracket == file.source.lastIndex } }
+        val bracket = compose.runOnIdle { requireNotNull(field("bracketSnapshot")) }
+        repeat(3) {
+            val previous = compose.runOnIdle {
+                highlight().also { (field("highlighter") as EditorSyntaxHighlighter).reloadConfiguration() }
+            }
+            // 观测从发起重载到新词法快照发布的整个过程，同一位置不应重新建框。
+            compose.waitUntil(10_000) { compose.runOnIdle {
+                assertSame(bracket, field("bracketSnapshot"))
+                assertEquals(file.source.lastIndex, file.session.status.matchingBracket)
+                highlight() !== previous
+            } }
+        }
+        compose.runOnIdle {
+            assertTrue(editor.jumpToMatchingBracket())
+            assertEquals(file.source.lastIndex, file.session.status.selectionEnd)
+            assertFalse(file.session.status.canUndo)
+        }
+    }
+
     @Test fun repeatedImeFinishAndIdenticalSelectionKeepTheHiddenPhaseAndSnapshotIdentities() {
         val file = FileFixture("javascript", "stable.js", "({value: 42})")
         show(listOf(file))

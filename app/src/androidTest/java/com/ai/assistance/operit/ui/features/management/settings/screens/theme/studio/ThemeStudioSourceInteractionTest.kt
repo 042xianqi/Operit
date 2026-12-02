@@ -4,6 +4,7 @@ import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,27 +20,35 @@ import androidx.compose.material.icons.filled.Info
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.EditorSession
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.NativeCodeEditor
 import com.ai.assistance.operit.ui.features.management.settings.screens.theme.ThemeEditorSession
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
 
 @RunWith(AndroidJUnit4::class)
 class ThemeStudioSourceInteractionTest {
     @get:Rule val compose = createComposeRule()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var editor: NativeCodeEditor
-    private fun studio(): ThemeStudioState {
+    private fun studio(
+        projectKey: String = "source-test-${UUID.randomUUID()}",
+        onSaved: (ThemeStudioDraftSaveResult) -> Unit = {},
+    ): ThemeStudioState {
         val role = ThemeEditorSession(UserPreferencesManager.getInstance(context), ThemePreferenceValues.defaultVisual().withString("input_style", "classic"), "", ChatLayoutSettings())
-        val state = ThemeStudioState(context, role, "source-test-${UUID.randomUUID()}", "测试")
+        val state = ThemeStudioState(context, role, projectKey, "测试")
         runBlocking { state.load() }
         state.enterWorkspace(StudioWorkspace.Source)
         val sessions = mutableMapOf<String, EditorSession>()
         compose.setContent { MaterialTheme {
+            val scope = rememberCoroutineScope()
             StudioSource(state, ThemeScriptViewport.fromPixels(1080, 1920, 3f, 1f), sessions,
-                onSave = { runBlocking { state.saveProjectDraft() } }, onClose = {},
+                onSave = { scope.launch { onSaved(state.saveProjectDraftWithFeedback()) } }, onClose = {},
                 onEditor = { if (it != null) editor = it },
                 projectOptions = { close -> ActionSheetItem(label = context.getString(R.string.studio_project_info), icon = Icons.Default.Info, onClick = close) })
         } }
@@ -90,6 +99,35 @@ class ThemeStudioSourceInteractionTest {
             editor.revealRange(0, 0)
         }
         compose.onAllNodes(hasText("0..16", substring = true)).assertCountEquals(0)
+    }
+
+    @Test fun savingImmediatelyAfterAnEditReceivesTheAutomaticSourceCheck() {
+        val projectKey = "source-feedback-${UUID.randomUUID()}"
+        val results = ConcurrentLinkedQueue<ThemeStudioDraftSaveResult>()
+        val state = studio(projectKey) { results.add(it) }
+        val original = state.bundle
+        try {
+            fun saveAndExpect(text: String, expected: ThemeStudioDraftSaveResult) {
+                // 同一主线程回合内编辑并按 Ctrl+S，覆盖自动检查的防抖窗口。
+                compose.runOnIdle {
+                    editor.replaceAllText(text)
+                    key(KeyEvent.KEYCODE_S, KeyEvent.META_CTRL_ON)
+                }
+                compose.waitUntil(15_000) { results.isNotEmpty() }
+                assertEquals(expected, results.remove())
+            }
+            saveAndExpect("{", ThemeStudioDraftSaveResult.SavedWithSourceIssue)
+            saveAndExpect("""{"apiVersion":1,"surfaces":{}}""", ThemeStudioDraftSaveResult.Saved)
+            compose.runOnIdle {
+                assertSame(original, state.bundle)
+                assertTrue(state.sourceDirty)
+                assertFalse(state.hasChanges)
+            }
+        } finally {
+            val id = MessageDigest.getInstance("SHA-256").digest(projectKey.toByteArray()).joinToString("") { "%02x".format(it) }
+            File(context.filesDir, "theme-studio/draft_$id.zip").delete()
+            state.session.dispose()
+        }
     }
 
     @Test fun typingShowsClickableCompletionsThatCanBeUndoneAndRedone() {

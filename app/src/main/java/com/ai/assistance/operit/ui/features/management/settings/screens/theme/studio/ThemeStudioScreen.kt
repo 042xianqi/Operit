@@ -111,12 +111,13 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
     // 工作室有独立窗口，必须清除该窗口的焦点，才能在持久化前提交当前数值草稿。
     fun finishEditing() { sourceEditor?.finishComposingText(); editorFocusManager?.clearFocus(force = true) }
     suspend fun saveDraftWithNotice(): Boolean {
-        val saved = state.saveProjectDraft()
-        if (saved) {
-            if (state.sourceDirty) OKToast.warning(context, R.string.studio_source_draft_saved, OKToast.LENGTH_LONG).show()
-            else OKToast.success(context, R.string.save_successful).show()
-        } else OKToast.error(context, requireNotNull(state.error), OKToast.LENGTH_LONG).show()
-        return saved
+        val result = state.saveProjectDraftWithFeedback()
+        when (result) {
+            ThemeStudioDraftSaveResult.Saved -> OKToast.success(context, R.string.save_successful).show()
+            ThemeStudioDraftSaveResult.SavedWithSourceIssue -> OKToast.warning(context, R.string.studio_source_draft_saved, OKToast.LENGTH_LONG).show()
+            is ThemeStudioDraftSaveResult.WriteFailed -> OKToast.error(context, result.reason, OKToast.LENGTH_LONG).show()
+        }
+        return result !is ThemeStudioDraftSaveResult.WriteFailed
     }
     fun saveDraft() {
         finishEditing()
@@ -124,6 +125,10 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
     }
     fun close() { if (!state.busy) { finishEditing(); if (state.hasChanges) leaving = true else onClose() } }
     LaunchedEffect(state) { state.load() }
+    // 工程菜单可在设计或资源页导入脚本，重开的草稿也可能在这些页面恢复待同步原文。
+    if (state.workspace != StudioWorkspace.Source && state.sourceDirty) {
+        StudioSourceCheck(state, composing = false)
+    }
     // 工程加载和位置恢复完成后才开始记忆，避免初始值覆盖上次选择。
     LaunchedEffect(state, state.project != null) {
         if (state.project != null) snapshotFlow { state.location() }.collect { state.rememberLocation(it) }
@@ -257,7 +262,7 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
                 onDismissRequest = { leaving = false },
                 title = { Text(stringResource(R.string.studio_unsaved_title)) },
                 text = { Column { Text(stringResource(R.string.studio_unsaved_message)); state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
-                confirmButton = { TextButton(onClick = { finishEditing(); scope.launch { if (saveDraftWithNotice()) onClose() } }, enabled = !state.busy) { Text(stringResource(R.string.studio_save_and_close)) } },
+                confirmButton = { TextButton(onClick = { finishEditing(); scope.launch { if (saveDraftWithNotice() && !state.hasChanges) onClose() } }, enabled = !state.busy) { Text(stringResource(R.string.studio_save_and_close)) } },
                 dismissButton = { Row { TextButton(onClick = onClose, enabled = !state.busy) { Text(stringResource(R.string.studio_discard)) }; TextButton(onClick = { leaving = false }) { Text(stringResource(R.string.studio_cancel)) } } },
             )
             preset?.let { id -> AlertDialog(
