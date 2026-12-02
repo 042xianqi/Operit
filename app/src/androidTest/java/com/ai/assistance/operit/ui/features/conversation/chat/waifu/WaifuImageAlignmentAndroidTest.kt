@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
@@ -80,6 +83,71 @@ class WaifuImageAlignmentAndroidTest {
             assertTrue(abs(emotion.height - ordinary.height) <= 1)
             assertTrue(abs(markdown.width - emotion.width) <= 1)
             assertTrue(abs(markdown.height - emotion.height) <= 1)
+        } finally {
+            bitmap.recycle()
+            file.delete()
+        }
+    }
+
+    @Test
+    fun onePixelHighImagesKeepTheirSizeAndCannotOverlapTheFollowingAvatar() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File.createTempFile("waifu-tiny-image-", ".png", context.cacheDir)
+        val bitmap = Bitmap.createBitmap(64, 1, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.RED)
+        try {
+            file.outputStream().use { output -> check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) }
+            val url = android.net.Uri.fromFile(file).toString()
+            val theme = ThemePreferenceSnapshot(
+                source = "test",
+                values = ThemePreferenceValues.defaultVisual()
+                    .withBoolean("show_role_name", false)
+                    .withBoolean("show_model_name", false)
+                    .withBoolean("show_model_provider", false),
+            )
+            compose.setContent {
+                MaterialTheme {
+                    CompositionLocalProvider(LocalThemePreferenceSnapshot provides theme) {
+                        Column(Modifier.width(300.dp)) {
+                            for ((name, image) in listOf("tiny-emotion" to "![]($url)", "tiny-markdown" to "![图片]($url)")) {
+                                Box(Modifier.fillMaxWidth().testTag("row-$name")) {
+                                    WaifuReplyAvatarRow(
+                                        enabled = true, message = ChatMessage(sender = "ai", content = image),
+                                        onAvatarLongPress = null,
+                                    ) {
+                                        Box(Modifier.fillMaxWidth().testTag(name)) {
+                                            MarkdownImageRenderer(image, maxImageHeight = 80, enableDialogs = false)
+                                        }
+                                    }
+                                }
+                            }
+                            Box(Modifier.fillMaxWidth().testTag("tiny-ordinary")) {
+                                MarkdownImageRenderer("![]($url)", maxImageHeight = 80, enableDialogs = false)
+                            }
+                        }
+                    }
+                }
+            }
+            // 等到实际图片解码完成，不能把 50 dp 的加载占位误当成小表情。
+            compose.waitUntil(20_000) {
+                redBounds("tiny-emotion") != null && redBounds("tiny-markdown") != null && redBounds("tiny-ordinary") != null
+            }
+            val ordinary = requireNotNull(redBounds("tiny-ordinary"))
+            var previousBottom: Float? = null
+            for (name in listOf("tiny-emotion", "tiny-markdown")) {
+                val row = compose.onNodeWithTag("row-$name").fetchSemanticsNode().boundsInRoot
+                val body = compose.onNodeWithTag(name).fetchSemanticsNode().boundsInRoot
+                val avatar = compose.onNode(
+                    hasContentDescription("AI Avatar") and hasAnyAncestor(hasTestTag("row-$name")), useUnmergedTree = true,
+                ).fetchSemanticsNode().boundsInRoot
+                val pixels = requireNotNull(redBounds(name))
+                assertTrue(body.height < avatar.height)
+                assertTrue(avatar.bottom <= row.bottom + 0.1f)
+                previousBottom?.let { assertTrue(avatar.top >= it) }
+                assertTrue(abs(pixels.width - ordinary.width) <= 1)
+                assertTrue(abs(pixels.height - ordinary.height) <= 1)
+                previousBottom = avatar.bottom
+            }
         } finally {
             bitmap.recycle()
             file.delete()

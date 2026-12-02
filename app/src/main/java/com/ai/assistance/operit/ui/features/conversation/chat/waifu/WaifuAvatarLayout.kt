@@ -11,8 +11,9 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.constrainHeight
 
-/** 头像单独测量和放置，行高由右侧内容决定，短思考与懒加载续行不会留下头像高度的空白。 */
+/** 有头像的回复为头像完整占位；过程与无头像续行只使用正文高度。 */
 @Composable
 internal fun WaifuAvatarLayout(
     avatarSize: Dp,
@@ -33,9 +34,12 @@ internal fun WaifuAvatarLayout(
     ) { measurables, constraints ->
         val body = measurables.first().measure(constraints.copy(minHeight = 0))
         val avatar = measurables.getOrNull(1)?.measure(Constraints.fixed(avatarSize.roundToPx(), avatarSize.roundToPx()))
-        layout(body.width, body.height) {
+        val avatarTop = 2.dp.roundToPx()
+        // 小表情可能只有几像素高，列表必须计入头像底边，避免下一条消息覆盖头像。
+        val occupiedHeight = maxOf(body.height, avatar?.let { avatarTop + it.height } ?: 0)
+        layout(body.width, constraints.constrainHeight(occupiedHeight)) {
             body.placeRelative(0, 0)
-            avatar?.placeRelative(0, 2.dp.roundToPx())
+            avatar?.placeRelative(0, avatarTop)
         }
     }
 }
