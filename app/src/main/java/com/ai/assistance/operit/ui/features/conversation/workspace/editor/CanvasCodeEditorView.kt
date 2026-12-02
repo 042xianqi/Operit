@@ -19,6 +19,7 @@ import android.graphics.Point
 import android.graphics.PointF
 import android.graphics.Typeface
 import android.os.Looper
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.GestureDetector
@@ -92,6 +93,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val renderSignal = Object()
     private val scroller = OverScroller(context)
+    private val scrollIndicator = EditorScrollIndicator()
     private val viewConfig = ViewConfiguration.get(context)
     private val clipboardManager: ClipboardManager? =
         context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -317,9 +319,30 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             if (!scroller.computeScrollOffset()) {
                 return
             }
-            setScrollOffsets(scroller.currX.toFloat(), scroller.currY.toFloat())
+            setScrollOffsets(scroller.currX.toFloat(), scroller.currY.toFloat(), indicateScroll = true)
             postOnAnimation(this)
         }
+    }
+
+    // 静止期间只保留一次延迟回调，渐隐阶段才逐帧重绘。
+    private val scrollIndicatorFadeRunnable = object : Runnable {
+        override fun run() {
+            if (isReleased || !isAttachedToWindow || !holder.surface.isValid) return
+            requestRender()
+            if (scrollIndicator.alphaAt(SystemClock.uptimeMillis()) > 0f) postOnAnimation(this)
+        }
+    }
+
+    private fun showScrollIndicator() {
+        if (isReleased || !isAttachedToWindow || !holder.surface.isValid) return
+        scrollIndicator.onScroll(SystemClock.uptimeMillis())
+        removeCallbacks(scrollIndicatorFadeRunnable)
+        postDelayed(scrollIndicatorFadeRunnable, EditorScrollIndicator.IDLE_DELAY_MILLIS)
+    }
+
+    private fun hideScrollIndicator() {
+        removeCallbacks(scrollIndicatorFadeRunnable)
+        scrollIndicator.reset()
     }
 
     init {
@@ -344,6 +367,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         textChangedListener?.invoke(document.snapshot())
         saveViewport()
         isReleased = true
+        hideScrollIndicator()
         fontSizeListener = null
         removeCallbacks(flingRunnable)
         stopRenderThread()
@@ -356,6 +380,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     fun bindSession(session: EditorSession) {
         if (boundSession === session) return
+        hideScrollIndicator()
         dismissSelectionMenu()
         scroller.forceFinished(true)
         removeCallbacks(flingRunnable)
@@ -521,6 +546,9 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     fun setTextContent(text: String) {
+        scroller.forceFinished(true)
+        removeCallbacks(flingRunnable)
+        hideScrollIndicator()
         document.setText(text, clearHistory = true)
         highlightSnapshot = HighlightSnapshot(document.snapshot(), null)
         completionPrefix = ""
@@ -635,6 +663,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        hideScrollIndicator()
         stopRenderThread()
     }
 
@@ -651,6 +680,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        hideScrollIndicator()
         stopRenderThread()
         dismissSelectionMenu()
         hideCompletions()
@@ -1087,7 +1117,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (!scroller.isFinished) {
             scroller.forceFinished(true)
         }
-        setScrollOffsets(scrollOffsetX + distanceX, scrollOffsetY + distanceY)
+        setScrollOffsets(scrollOffsetX + distanceX, scrollOffsetY + distanceY, indicateScroll = true)
     }
 
     private fun startFling(velocityX: Float, velocityY: Float) {
@@ -1110,10 +1140,11 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         postOnAnimation(flingRunnable)
     }
 
-    private fun setScrollOffsets(x: Float, y: Float, request: Boolean = true) {
+    private fun setScrollOffsets(x: Float, y: Float, request: Boolean = true, indicateScroll: Boolean = false) {
         val clampedX = x.coerceIn(0f, maxScrollX())
         val clampedY = y.coerceIn(0f, maxScrollY())
-        if (abs(clampedX - scrollOffsetX) < 0.5f && abs(clampedY - scrollOffsetY) < 0.5f) {
+        val movedVertically = abs(clampedY - scrollOffsetY) >= 0.5f
+        if (abs(clampedX - scrollOffsetX) < 0.5f && !movedVertically) {
             if (request) {
                 requestRender()
             }
@@ -1121,6 +1152,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         }
         scrollOffsetX = clampedX
         scrollOffsetY = clampedY
+        if (indicateScroll && movedVertically) showScrollIndicator()
         updateSelectionMenu()
         if (request) {
             requestRender()
@@ -1388,20 +1420,15 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     private fun drawVerticalScrollIndicator(canvas: Canvas, visualLineCount: Int) {
-        val viewport = canvas.height.toFloat()
+        val alpha = scrollIndicator.alphaAt(SystemClock.uptimeMillis())
+        if (alpha <= 0f) return
         val content = verticalPaddingPx * 2f + visualLineCount * metrics.lineHeight
-        val scrollRange = content - viewport
-        val inset = density * 4f
-        val track = viewport - inset * 2f
-        if (scrollRange <= 0f || track <= 0f) return
-
-        val thumbHeight = (track * viewport / content).coerceIn(min(density * 24f, track), track)
-        val fraction = (scrollOffsetY / scrollRange).coerceIn(0f, 1f)
-        val top = inset + (track - thumbHeight) * fraction
-        val right = canvas.width - inset
+        val thumb = editorScrollThumb(canvas.height.toFloat(), content, scrollOffsetY, density) ?: return
+        val right = canvas.width - density * 4f
         val width = density * 3f
         val radius = width / 2f
-        canvas.drawRoundRect(right - width, top, right, top + thumbHeight, radius, radius, scrollIndicatorPaint)
+        scrollIndicatorPaint.alpha = (255f * alpha).roundToInt()
+        canvas.drawRoundRect(right - width, thumb.top, right, thumb.top + thumb.height, radius, radius, scrollIndicatorPaint)
     }
 
     private fun drawLineNumber(
