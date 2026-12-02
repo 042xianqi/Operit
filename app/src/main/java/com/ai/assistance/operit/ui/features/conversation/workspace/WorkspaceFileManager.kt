@@ -53,8 +53,6 @@ import com.ai.assistance.operit.ui.common.oktoast.OKToast
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.core.tools.runtime.AIToolHandler
 import com.ai.assistance.operit.core.tools.DirectoryListingData
-import com.ai.assistance.operit.core.tools.FileContentData
-import com.ai.assistance.operit.core.tools.FileExistsData
 import com.ai.assistance.operit.data.preferences.ApiPreferences
 import com.ai.assistance.operit.core.tools.protocol.AITool
 import com.ai.assistance.operit.core.tools.protocol.ToolParameter
@@ -73,6 +71,8 @@ import kotlinx.coroutines.withContext
 import com.ai.assistance.operit.ui.features.conversation.workspace.preview.workspaceMimeTypeForFile
 import com.ai.assistance.operit.ui.features.conversation.workspace.text.WORKSPACE_TEXT_PREVIEW_LIMIT_BYTES
 import com.ai.assistance.operit.ui.features.conversation.workspace.text.readWorkspaceTextWithinLimit
+import com.ai.assistance.operit.ui.features.conversation.workspace.text.readWorkspaceTextFile
+import com.ai.assistance.operit.ui.features.conversation.workspace.links.workspaceFileOpenMessage
 import com.ai.assistance.operit.ui.features.conversation.workspace.browser.*
 import com.ai.assistance.operit.ui.features.conversation.workspace.svg.*
 import com.ai.assistance.operit.ui.features.conversation.workspace.archive.*
@@ -557,24 +557,9 @@ internal fun FileBrowser(
                     } else if (route == WorkspaceFileRoute.PREVIEW) {
                         OpenFileInfo(filePath, "", System.currentTimeMillis(), mimeType = mimeType, environment = fileEnvironment)
                     } else {
-                        val parameters = listOf(ToolParameter("path", filePath),
-                            ToolParameter("environment", fileEnvironment))
-                        val exists = toolHandler.executeTool(AITool("file_exists", parameters))
-                        check(exists.success) { exists.error.orEmpty() }
-                        val info = exists.result
-                        check(info is FileExistsData && info.exists && !info.isDirectory) {
-                            context.getString(R.string.cannot_open_file, filePath)
-                        }
-                        checkNotNull(readWorkspaceTextWithinLimit(info.size) {
-                            val read = toolHandler.executeTool(AITool("read_file_full",
-                                parameters + ToolParameter("text_only", "true")))
-                            check(read.success && read.result is FileContentData) { read.error.orEmpty() }
-                            OpenFileInfo(filePath, (read.result as FileContentData).content,
-                                System.currentTimeMillis(), mimeType = "text/plain", environment = fileEnvironment)
-                        }) {
-                            context.getString(R.string.workspace_text_preview_too_large,
-                                (WORKSPACE_TEXT_PREVIEW_LIMIT_BYTES / (1024 * 1024)).toInt())
-                        }
+                        val content = readWorkspaceTextFile(context, filePath, fileEnvironment)
+                        OpenFileInfo(filePath, content, System.currentTimeMillis(),
+                            mimeType = "text/plain", environment = fileEnvironment)
                     }
                 }
                 result?.let { onFileOpen(it.copy(initialLine = initialLine)) }
@@ -582,7 +567,7 @@ internal fun FileBrowser(
                 throw e
             } catch (e: Exception) {
                 AppLogger.e("WorkspaceFileBrowser", "打开文件失败", e)
-                errorMessage = e.message
+                errorMessage = workspaceFileOpenMessage(context, filePath, e)
             } finally {
                 isOperationLoading = false
             }
