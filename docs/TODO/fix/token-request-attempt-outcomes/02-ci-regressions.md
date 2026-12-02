@@ -46,3 +46,23 @@ Gemini 成功夹具只提供 `candidatesTokenCount: 3`，未提供 `thoughtsToke
 已读取本轮失败日志与上传的完整 HTML 测试报告，修正结论以第二轮实际失败为依据。新增两种回归源码仍待远端执行；未在本地执行编译、构建或测试，也未以静态检查代替测试通过结论。已通过 1 份 Kotlin 文件的语法解析、14 个类体方法签名核对、2 份 Markdown 文档链接与 UTF-8 检查，以及 git diff --check。
 
 [DONE] 第二轮失败对应的夹具修正与边界回归源码已完成，远端结果待确认。
+
+## 第三轮：迁移设备测试的资源关闭
+
+### 失败证据
+
+[Android Tests 46821303621](https://github.com/3316891527/Operit/actions/runs/46821303621) 对应 fa801a253。作业步骤显示 JVM 单测已成功，随后 `Compile Android instrumentation tests` 失败。错误全部集中在 `TokenRequestAttemptMigrationTest.kt`，两处数据库 `build().use` 不满足编译器提供的 `Closeable` 接收者约束，并引出 `runBlocking`、`try` 和 lambda 返回类型的连锁推断错误。工作流整体显示 cancelled，不改变 Android JVM tests 作业中设备测试编译步骤 failure 的事实。
+
+前两轮的 JVM 运行失败发生在设备测试编译之前；当时该文件的语法检查通过，并不表示 Room 接收者类型或设备测试编译通过。新增迁移测试的数据库关闭方式未按既有 Room 用例核对，形成了本轮遗漏。
+
+### 实施范围
+
+- 两个 Room 数据库实例使用显式变量和 `try/finally` 调用 `close()`，先关闭旧结构夹具，再打开迁移数据库，最后删除测试数据库
+- Cursor 的 `use` 保留，游标符合对应关闭契约；迁移、历史保留、逐尝试成功率、错误查询和成功用量断言保留
+- 复核本 PR 改动的全部八份设备测试及夹具文件中的资源接收者与关闭顺序，不改生产数据库、迁移版本、计费或统计逻辑
+
+### 验证记录
+
+完整失败日志与作业步骤已核对。源码修正后的 Kotlin 语法、差异空白、文档链接、候选资源与仓库卫生检查记录在 PR；语法解析不代替 Kotlin 类型检查。新提交继续发起远端 Debug Build、Android Tests 及 PR Check，仅确认运行创建。设备测试编译和执行结果分别记录，尚未执行手机迁移验收。
+
+[DONE] 迁移设备测试的两处关闭契约错误已修正，编译结果待远端验证。
