@@ -63,8 +63,10 @@ fun ThemeScriptHost(
     val dark = if (snapshot.useSystemTheme) isSystemInDarkTheme() else snapshot.themeMode == "dark"
     val input = remember(snapshot.values, colors, dark, viewport) { themeScriptContext(snapshot.values, colors, dark, viewport) }
     val uri = snapshot.values.string(ThemePreferenceValues.SCRIPT_URI_KEY)
-    val prepared = remember(uri) { ScriptPreparation() }
-    var state by remember(uri, input, draft) {
+    val preview = draft != null
+    val prepared = remember(uri, preview) { ScriptPreparation() }
+    // 展示状态属于宿主会话；视口或草稿变化只提交新外观，不能移除正在编辑的输入节点。
+    var state by remember(uri, preview) {
         mutableStateOf<ThemeScriptState>(if (uri == null && draft == null) ThemeScriptState.Disabled else ThemeScriptState.Loading)
     }
     LaunchedEffect(uri, input, draft) {

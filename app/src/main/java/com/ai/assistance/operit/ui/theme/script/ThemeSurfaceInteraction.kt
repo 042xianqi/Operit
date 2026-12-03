@@ -23,29 +23,22 @@ internal val LocalThemeAnimatedSurfaces = compositionLocalOf<Map<String, ThemeSc
 @Composable
 @UiComposable
 internal fun ThemeSurfaceVisualScope(id: String, content: @Composable @UiComposable () -> Unit) {
-    if (id in LocalThemeAnimatedSurfaces.current) {
-        content()
-        return
-    }
-    val base = baseThemeSurface(id)
-    if (base == null) {
-        content()
-        return
-    }
-    // 工程、角色或模式修改应立即显示新外观；只有同一声明的原生状态变化参与动画。
-    key(base) {
+    val inherited = LocalThemeAnimatedSurfaces.current
+    val base = if (id in inherited) null else baseThemeSurface(id)
+    // 声明变化只重置动画，不重建内容；原生编辑器必须保留焦点、输入连接和选区。
+    val resolved = if (base == null) null else key(base) {
         val state = LocalThemeSurfaceStates.current[id] ?: "default"
-        val resolved = animatedThemeSurface(id, base, state)
-        CompositionLocalProvider(LocalThemeAnimatedSurfaces provides (LocalThemeAnimatedSurfaces.current + (id to resolved))) {
-            val ripple = base.ripple
-            if (ripple == null) {
-                content()
-            } else {
-                val configuration = remember(ripple) { if (ripple.enabled) RippleConfiguration(color = ripple.color?.let(::themeColor) ?: Color.Unspecified) else null }
-                CompositionLocalProvider(LocalRippleConfiguration provides configuration, content = content)
-            }
-        }
+        animatedThemeSurface(id, base, state)
     }
+    val ripple = base?.ripple
+    val configuration = if (ripple == null) LocalRippleConfiguration.current else remember(ripple) {
+        if (ripple.enabled) RippleConfiguration(color = ripple.color?.let(::themeColor) ?: Color.Unspecified) else null
+    }
+    CompositionLocalProvider(
+        LocalThemeAnimatedSurfaces provides (if (resolved == null) inherited else inherited + (id to resolved)),
+        LocalRippleConfiguration provides configuration,
+        content = content,
+    )
 }
 
 @Composable
