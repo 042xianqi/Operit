@@ -12,13 +12,15 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class WorkspaceEditorSelectionPolishTest {
-    @Test fun whitespaceSelectionIncludesTheWholeRunAndStopsAtText() {
+    @Test fun whitespaceSelectionStaysWithinTheTouchedRealLine() {
         val source = "left \t\n  \n\tright  "
         val document = EditorDocument(source)
-        for (offset in 4 until source.indexOf("right")) {
-            document.selectWordAt(offset)
-            assertEquals(4, document.selectionStart)
-            assertEquals(source.indexOf("right"), document.selectionEnd)
+        for ((offsets, expected) in listOf((4..6) to (4 to 6), (7..9) to (7 to 9), (10..10) to (10 to 11))) {
+            for (offset in offsets) {
+                document.selectWordAt(offset)
+                assertEquals(expected.first, document.selectionStart)
+                assertEquals(expected.second, document.selectionEnd)
+            }
         }
         document.selectWordAt(source.length)
         assertEquals(source.length - 2, document.selectionStart)
@@ -31,8 +33,9 @@ class WorkspaceEditorSelectionPolishTest {
         val document = EditorDocument(" \t\n\n ")
         for (offset in 0..document.length()) {
             document.selectWordAt(offset)
-            assertEquals(0, document.selectionStart)
-            assertEquals(document.length(), document.selectionEnd)
+            val expected = when (offset) { in 0..2 -> 0 to 2; 3 -> 3 to 3; else -> 4 to 5 }
+            assertEquals(expected.first, document.selectionStart)
+            assertEquals(expected.second, document.selectionEnd)
         }
         document.setText("")
         document.selectWordAt(0)
@@ -181,6 +184,18 @@ class WorkspaceEditorSelectionPolishTest {
         editor.insertSymbol("\"\"")
         assertEquals("\"hello\"", editor.getText())
         assertSelection(session, 6, 1)
+    }
+
+    @Test fun imeAndSymbolBarToggleTheSameExistingPair() = withEditor("\"你好\"") { editor, _, input, session ->
+        input.setSelection(0, 4)
+        input.commitText("\"\"", 1)
+        assertEquals("你好", editor.getText())
+        assertSelection(session, 0, 2)
+        editor.undo()
+        input.setSelection(4, 1)
+        editor.insertSymbol("\"\"")
+        assertEquals("你好", editor.getText())
+        assertSelection(session, 2, 0)
     }
 
     private fun key(input: InputConnection, code: Int, shift: Boolean = false, action: Int = KeyEvent.ACTION_DOWN) {

@@ -172,7 +172,7 @@ internal fun StudioSource(
                 searchMatches = searchResult.matches.map { it.range }, activeSearchMatch = active,
                 searchNavigationRequest = navigation, onFind = ::openSearch,
                 onKeyCommand = { command -> if (state.busy) true else when (command) {
-                    EditorKeyCommand.SAVE -> { editor?.finishComposingText(); onSave(); true }
+                    EditorKeyCommand.SAVE -> { editor?.finishComposingText(); if (state.hasChanges && !session.readOnly) onSave(); true }
                     EditorKeyCommand.SAVE_AS -> false
                     EditorKeyCommand.CLOSE -> { onClose(); true }
                     EditorKeyCommand.FIND -> { openSearch(); true }

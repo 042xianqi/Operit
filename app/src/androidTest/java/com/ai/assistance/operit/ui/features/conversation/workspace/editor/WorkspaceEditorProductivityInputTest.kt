@@ -134,6 +134,28 @@ class WorkspaceEditorProductivityInputTest {
         assertFalse(session.status.canUndo)
     }
 
+    @Test fun ctrlArrowsAndWordDeletionStopBeforeCrossingEachNewline() = withEditor("first\n\nthird") { editor, _, input, session ->
+        key(input, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.META_CTRL_ON)
+        selection(session, 5, 5)
+        key(input, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.META_CTRL_ON)
+        selection(session, 0, 0)
+        key(input, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON)
+        selection(session, 0, 5)
+        input.setSelection(5, 5)
+        key(input, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.META_CTRL_ON)
+        selection(session, 6, 6)
+        key(input, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.META_CTRL_ON)
+        selection(session, 7, 7)
+        key(input, KeyEvent.KEYCODE_DEL, KeyEvent.META_CTRL_ON)
+        assertEquals("first\nthird", editor.getText())
+        editor.undo()
+        input.setSelection(0, 0)
+        key(input, KeyEvent.KEYCODE_FORWARD_DEL, KeyEvent.META_CTRL_ON)
+        assertEquals("\n\nthird", editor.getText())
+        editor.undo()
+        assertEquals("first\n\nthird", editor.getText())
+    }
+
     private fun sixRowViewport(editor: NativeCodeEditor, canvas: CanvasCodeEditorView, width: Int = 800) {
         val padding = field(canvas, "verticalPaddingPx") as Float
         val lineHeight = (field(canvas, "metrics") as EditorMetrics).lineHeight

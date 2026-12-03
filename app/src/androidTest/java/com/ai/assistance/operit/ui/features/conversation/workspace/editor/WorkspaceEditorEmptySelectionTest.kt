@@ -40,7 +40,7 @@ class WorkspaceEditorEmptySelectionTest {
         compose.runOnIdle { assertEquals("粘贴内容", session.document.textString()) }
     }
 
-    @Test fun blankMiddleLineSelectsItsConnectedWhitespaceBeforeSelectingTheWholeDocument() {
+    @Test fun blankMiddleLineKeepsItsOwnInsertionPointBeforeSelectingTheWholeDocument() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val session = EditorSession("first\n\nlast")
         var editor: NativeCodeEditor? = null
@@ -52,9 +52,9 @@ class WorkspaceEditorEmptySelectionTest {
         compose.runOnIdle { editor!!.goToLine(2) }
         longPress { checkNotNull(editor) }
         compose.runOnIdle {
-            assertTrue(session.document.hasSelection())
-            assertEquals(5, session.document.selectionStart)
-            assertEquals(7, session.document.selectionEnd)
+            assertFalse(session.document.hasSelection())
+            assertEquals(6, session.document.selectionStart)
+            assertEquals(6, session.document.selectionEnd)
         }
         compose.onNodeWithContentDescription(context.getString(android.R.string.selectAll)).performClick()
         compose.runOnIdle {

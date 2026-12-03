@@ -380,7 +380,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                     }
                     longPressSelectionStarted = true
                     val offset = screenToOffset(e.x, e.y)
-                    // 纯空白行参与连续空白选择，有正文的行尾之外仍提供插入菜单。
+                    // 行内空白在本行选择，真正空行及正文行尾之外仍提供插入菜单。
                     val line = document.getLineForOffset(offset)
                     if (document.getLineText(line).isNotBlank() && offset == document.getLineEnd(line) && e.x > offsetToPoint(offset).x) document.collapseSelection(offset)
                     else document.selectWordAt(offset)

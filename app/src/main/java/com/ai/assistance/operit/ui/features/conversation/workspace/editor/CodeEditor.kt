@@ -214,8 +214,8 @@ fun CodeEditor(
                                 lastNotifiedRevision[0] = snapshot.version
                                 val notify = latestOnDocumentChange.value
                                 if (notify != null) notify() else {
-                                    val newText = snapshot.toString()
-                                    if (newText != latestCode.value) latestOnCodeChange.value(newText)
+                                    // 同一帧输入后撤销可能等于尚未重组的旧 code，仍须通知真实正文。
+                                    latestOnCodeChange.value(snapshot.toString())
                                 }
                             }
                         }

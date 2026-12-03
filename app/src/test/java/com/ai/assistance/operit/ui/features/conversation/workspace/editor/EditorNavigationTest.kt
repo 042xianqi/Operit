@@ -21,12 +21,22 @@ class EditorNavigationTest {
         assertEquals(0, editorPreviousWordOffset(text, 5))
     }
 
-    @Test fun wordMovementSkipsBlankLinesWithoutSplittingTheFollowingIdentifier() {
+    @Test fun wordMovementStopsAtEachLineBoundaryIncludingBlankLines() {
         val text = "first\n \t\nsecond"
-        assertEquals(9, editorNextWordOffset(text, 0))
-        assertEquals(9, editorNextWordOffset(text, 6))
-        assertEquals(0, editorPreviousWordOffset(text, 9))
-        assertEquals(9, editorPreviousWordOffset(text, text.length))
+        val stops = listOf(0, 5, 6, 8, 9, text.length)
+        for ((from, to) in stops.zipWithNext()) {
+            assertEquals(to, editorNextWordOffset(text, from))
+            assertEquals(from, editorPreviousWordOffset(text, to))
+        }
+    }
+
+    @Test fun crlfIsOneLineBoundaryAndConsecutiveEmptyLinesRemainReachable() {
+        val text = "one\r\n\r\ntwo"
+        val stops = listOf(0, 3, 5, 7, text.length)
+        for ((from, to) in stops.zipWithNext()) {
+            assertEquals(to, editorNextWordOffset(text, from))
+            assertEquals(from, editorPreviousWordOffset(text, to))
+        }
     }
 
     @Test fun emptyAndDocumentEdgesRemainWithinBounds() {
@@ -34,8 +44,8 @@ class EditorNavigationTest {
         assertEquals(0, editorPreviousWordOffset("", 0))
         assertEquals(0, editorPreviousWordOffset("word", 0))
         assertEquals(4, editorNextWordOffset("word", 4))
-        assertEquals(0, editorPreviousWordOffset(" \t\n", 3))
-        assertEquals(3, editorNextWordOffset(" \t\n", 0))
+        assertEquals(2, editorPreviousWordOffset(" \t\n", 3))
+        assertEquals(2, editorNextWordOffset(" \t\n", 0))
     }
 
     @Test fun backwardSymbolMovementKeepsCombiningMarksEmojiAndFlagsWhole() {

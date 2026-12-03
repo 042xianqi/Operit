@@ -62,6 +62,49 @@ class EditorLineIndexTest {
         }
     }
 
+    @Test fun contentEqualityUsesTextRatherThanOwnersTabWidthOrHashCollisions() {
+        val text = "head\n\t中🙂\n\nlast\n"
+        val baseline = EditorLineIndex.fromText(text)
+        assertTrue(baseline.hasSameContent(baseline))
+        assertTrue(baseline.hasSameContent(EditorLineIndex.fromText(text, 8)))
+        assertTrue(baseline.hasSameContent(baseline.withTabWidth(8)))
+        assertFalse(baseline.hasSameContent(EditorLineIndex.fromText(text.replace("head", "HEAD"))))
+        assertEquals("FB".hashCode(), "Ea".hashCode())
+        assertFalse(EditorLineIndex.fromText("FB").hasSameContent(EditorLineIndex.fromText("Ea")))
+        assertFalse(EditorLineIndex.fromText("a\nb").hasSameContent(EditorLineIndex.fromText("ab\n")))
+    }
+
+    @Test fun contentEqualitySurvivesDifferentTreeShapesAfterRestoringEditedRanges() {
+        val text = (0 until 80).joinToString("\n") { "line "+it }
+        val baseline = EditorLineIndex.fromText(text)
+        for (line in 0 until baseline.size) {
+            val start = baseline.start(line)
+            val inserted = baseline.replace(start, start, "new\n\n")
+            val restored = inserted.replace(start, start + 5, "")
+            assertTrue(restored.hasSameContent(baseline))
+            assertTrue(baseline.hasSameContent(restored))
+            assertFalse(inserted.hasSameContent(baseline))
+        }
+    }
+
+    @Test fun contentEqualityMatchesIndependentTextThroughMixedEdits() {
+        val random = Random(4301L)
+        var text = "head\nbody\ntail"
+        var index = EditorLineIndex.fromText(text)
+        repeat(200) {
+            val start = random.nextInt(text.length + 1)
+            val end = start + random.nextInt(text.length - start + 1)
+            val replacement = listOf("", "\n", "x", "同长", "a\nb\n")[random.nextInt(5)]
+            val previous = index
+            val previousText = text
+            index = index.replace(start, end, replacement)
+            text = text.replaceRange(start, end, replacement)
+            assertTrue(index.hasSameContent(EditorLineIndex.fromText(text)))
+            assertEquals(previousText == text, index.hasSameContent(previous))
+            assertEquals(previousText == text, previous.hasSameContent(index))
+        }
+    }
+
     private fun verify(index: EditorLineIndex, text: String) {
         val lines = text.split('\n')
         assertEquals(text.length, index.length)

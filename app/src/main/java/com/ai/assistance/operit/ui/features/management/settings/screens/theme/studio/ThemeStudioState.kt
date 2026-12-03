@@ -474,7 +474,10 @@ internal class ThemeStudioState(
 
     fun setSource(value: String) {
         sourceText = value
-        sourceDirty = true
+        val canonical = canonicalSource()
+        val synchronized = sourceBuffers[sourceFile]?.takeIf { it.canonical == canonical && !it.pending }
+        // 待同步设计与待保存草稿各有基线；原文恢复后不能遗留一次输入产生的标记。
+        sourceDirty = value != canonical && (synchronized == null || value != synchronized.text)
         resetSourceCheck()
     }
 

@@ -7,6 +7,7 @@ import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editin
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorShouldAutoPair
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorPreviousWordOffset
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorNextWordOffset
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorSelectionPair
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -309,6 +310,23 @@ internal class EditorDocument(initialText: String = "") {
             field = value
             indexedText = EditorTextSnapshot(indexedText.lines.withTabWidth(value), version, indexedText.owner)
         }
+    private var savedText = indexedText
+    private var savedFileExists = true
+    val hasUnsavedChanges: Boolean
+        get() = !savedFileExists || !indexedText.lines.hasSameContent(savedText.lines)
+
+    /** 成功写盘后使用点击时的快照，编辑版本号不代表正文仍然不同。 */
+    fun markSaved(snapshot: EditorTextSnapshot) {
+        savedText = snapshot
+        savedFileExists = true
+    }
+
+    /** 外部磁盘变更可保留本地编辑，但磁盘内容必须成为新的比较基线。 */
+    fun updateSavedContent(content: String, exists: Boolean) {
+        savedText = EditorTextSnapshot(EditorLineIndex.fromText(content, tabWidth), version, indexedText.owner)
+        savedFileExists = exists
+    }
+
     private val buffer = SpannableStringBuilder(initialText)
     private val undoStack = ArrayDeque<EditorEditCommand>()
     private val redoStack = ArrayDeque<EditorEditCommand>()
@@ -409,25 +427,35 @@ internal class EditorDocument(initialText: String = "") {
             return true
         }
         val range = normalizedSelection()
+        val syntax = commentSyntax ?: language?.let(CommentSyntaxRegistry::forLanguage)
         val opening = text.firstOrNull()
         val wrappingClose = opening?.let(::editorClosingCharacter)
         if (hasSelection() && opening != null && wrappingClose != null &&
             (text.length == 1 || (text.length == 2 && text[1] == wrappingClose))) {
             // 输入法可一次提交完整符号对；只识别准确的一对，普通正文与粘贴不进入包裹。
-            val selected = buffer.substring(range.first, range.last)
             val reversed = selectionStart > selectionEnd
-            val start = range.first + 1
-            val end = start + selected.length
-            replaceRangeInternal(range.first, range.last, opening + selected + wrappingClose,
-                if (reversed) end else start, if (reversed) start else end, true,
-                listOf(EditorAutoPair(range.first, end, opening, wrappingClose)))
+            val pair = editorSelectionPair(buffer, range.first, range.last, opening, wrappingClose, syntax)
+            if (pair != null) {
+                val start = pair.first
+                val end = pair.last - 1
+                replaceRangeInternal(pair.first, pair.last + 1, buffer.substring(pair.first + 1, pair.last),
+                    if (reversed) end else start, if (reversed) start else end, true,
+                    preciseEdits = listOf(OffsetEdit(pair.first, 1, 0), OffsetEdit(pair.last, 1, 0)))
+            } else {
+                val selected = buffer.substring(range.first, range.last)
+                val start = range.first + 1
+                val end = start + selected.length
+                replaceRangeInternal(range.first, range.last, opening + selected + wrappingClose,
+                    if (reversed) end else start, if (reversed) start else end, true,
+                    listOf(EditorAutoPair(range.first, end, opening, wrappingClose)),
+                    listOf(OffsetEdit(range.first, 0, 1), OffsetEdit(range.last, 0, 1)))
+            }
             return true
         }
         if (text.length != 1) {
             replaceSelection(text, recordHistory = true)
             return true
         }
-        val syntax = commentSyntax ?: language?.let(CommentSyntaxRegistry::forLanguage)
         val char = text.single()
         val cursor = range.first
         if (!hasSelection()) {
@@ -1014,13 +1042,21 @@ internal class EditorDocument(initialText: String = "") {
             return
         }
         val safeOffset = editorSnapOffsetToCharacterBoundary(buffer, offset)
-        val anchor = if (safeOffset < buffer.length) safeOffset else previousCursorOffset(safeOffset)
-        if (buffer[anchor].isWhitespace()) {
-            // 连续空白包含缩进和空行，遇到实际正文即停止，不能跳回左侧单词。
+        val line = getLineForOffset(safeOffset)
+        val lineStart = getLineStart(line)
+        val lineEnd = getLineEnd(line)
+        fun inlineWhitespace(offset: Int): Boolean = buffer[offset].isWhitespace() && buffer[offset] != '\n' && buffer[offset] != '\r'
+        if (safeOffset == lineEnd && (lineStart == lineEnd || (safeOffset < buffer.length && !inlineWhitespace(lineEnd - 1)))) {
+            collapseSelection(safeOffset)
+            return
+        }
+        val anchor = if (safeOffset < lineEnd) safeOffset else previousCursorOffset(safeOffset)
+        if (inlineWhitespace(anchor)) {
+            // 连续行内空白不能吞掉前一行的换行或下一行的缩进。
             var start = anchor
             var end = anchor + 1
-            while (start > 0 && buffer[start - 1].isWhitespace()) start--
-            while (end < buffer.length && buffer[end].isWhitespace()) end++
+            while (start > lineStart && inlineWhitespace(start - 1)) start--
+            while (end < lineEnd && inlineWhitespace(end)) end++
             setSelection(start, end)
             return
         }
