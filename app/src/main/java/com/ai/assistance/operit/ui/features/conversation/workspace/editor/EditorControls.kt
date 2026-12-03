@@ -119,6 +119,9 @@ internal fun EditorToolbar(session: EditorSession, editor: NativeCodeEditor?, se
                         EditorAction.DELETE_LINE to R.string.workspace_editor_delete_line,
                         EditorAction.CLEAR_LINE to R.string.workspace_editor_clear_line,
                         EditorAction.DUPLICATE_LINE to R.string.workspace_editor_duplicate_line,
+                        EditorAction.MOVE_LINES_UP to R.string.workspace_editor_move_lines_up,
+                        EditorAction.MOVE_LINES_DOWN to R.string.workspace_editor_move_lines_down,
+                        EditorAction.TRIM_TRAILING_WHITESPACE to R.string.workspace_editor_trim_trailing_whitespace,
                         EditorAction.UPPERCASE to R.string.workspace_editor_uppercase,
                         EditorAction.LOWERCASE to R.string.workspace_editor_lowercase,
                         EditorAction.INDENT to R.string.workspace_editor_indent,
@@ -127,17 +130,25 @@ internal fun EditorToolbar(session: EditorSession, editor: NativeCodeEditor?, se
                     actions.forEach { (action, label) ->
                         val changes = action != EditorAction.COPY_LINE
                         val needsSelection = action in setOf(EditorAction.UPPERCASE, EditorAction.LOWERCASE)
+                        val canMove = when (action) {
+                            EditorAction.MOVE_LINES_UP -> session.document.canMoveSelectedLines(-1)
+                            EditorAction.MOVE_LINES_DOWN -> session.document.canMoveSelectedLines(1)
+                            else -> true
+                        }
                         DropdownMenuItem(text = { Text(stringResource(label)) },
                             leadingIcon = { Icon(when (action) {
                                 EditorAction.COPY_LINE -> Icons.Default.ContentCopy
                                 EditorAction.CUT_LINE -> Icons.Default.ContentCut
                                 EditorAction.DELETE_LINE, EditorAction.CLEAR_LINE -> Icons.Default.Delete
                                 EditorAction.DUPLICATE_LINE -> Icons.Default.Add
+                                EditorAction.MOVE_LINES_UP -> Icons.Default.ArrowUpward
+                                EditorAction.MOVE_LINES_DOWN -> Icons.Default.ArrowDownward
+                                EditorAction.TRIM_TRAILING_WHITESPACE -> Icons.Default.CleaningServices
                                 EditorAction.INDENT -> Icons.AutoMirrored.Filled.FormatIndentIncrease
                                 EditorAction.UNINDENT -> Icons.AutoMirrored.Filled.FormatIndentDecrease
                                 else -> Icons.Default.TextFields
                             }, null, Modifier.size(18.dp)) },
-                            enabled = ready && (!changes || writable) && (!needsSelection || session.status.hasSelection),
+                            enabled = ready && canMove && (!changes || writable) && (!needsSelection || session.status.hasSelection),
                             onClick = { menu = null; editor?.performEditorAction(action) })
                     }
                 }

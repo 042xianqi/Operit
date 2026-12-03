@@ -63,4 +63,7 @@
     <string name="workspace_editor_highlight_failed">无法为 %1$s 完成语法高亮：%2$s</string>
     <string name="workspace_editor_toggle_fold">折叠/展开当前块</string>
     <string name="workspace_editor_expand_all_folds">展开全部折叠</string>
+    <string name="workspace_editor_move_lines_up">上移行</string>
+    <string name="workspace_editor_move_lines_down">下移行</string>
+    <string name="workspace_editor_trim_trailing_whitespace">清理行尾空白</string>
 </resources>
