@@ -7,9 +7,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
@@ -24,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
@@ -144,6 +148,19 @@ internal fun TokenStatsDateDialog(initial: TokenStatsTimeRange?, zone: ZoneId, o
     val today = LocalDate.now(zone)
     var start by remember { mutableStateOf(initial?.let { Instant.ofEpochMilli(it.startMs).atZone(zone).toLocalDate() } ?: today.minusDays(6)) }
     var end by remember { mutableStateOf(initial?.let { Instant.ofEpochMilli(it.endMs - 1).atZone(zone).toLocalDate() } ?: today) }
+    val presetRanges = remember(today) {
+        listOf(
+            today to today,
+            today.minusDays(1) to today.minusDays(1),
+            today.minusDays(6) to today,
+            today.minusDays(29) to today,
+            today.withDayOfMonth(1) to today,
+            today.withDayOfMonth(1).minusMonths(1) to today.withDayOfMonth(1).minusDays(1),
+            today.minusDays(89) to today,
+        )
+    }
+    // 日期可能同时对应多个预设，记录最后点击项，避免月初出现多个选中按钮。
+    var selectedPreset by remember { mutableIntStateOf(presetRanges.indexOf(start to end)) }
     var picking by remember { mutableStateOf<Int?>(null) }
     var error by remember { mutableStateOf(false) }
     StatsSheet("DATE RANGE", stringResource(R.string.token_stats_design_date_title), onDismiss, footer = {
@@ -162,25 +179,34 @@ internal fun TokenStatsDateDialog(initial: TokenStatsTimeRange?, zone: ZoneId, o
         }
         StatsText(stringResource(R.string.token_stats_design_date_zone, zone.id), Modifier.padding(top = 11.dp), color = p.faint, size = 10)
         val presets = listOf(R.string.token_insights_today, R.string.token_insights_yesterday, R.string.token_insights_week, R.string.token_insights_month, R.string.token_insights_this_month, R.string.token_stats_design_last_month, R.string.token_stats_design_ninety_days, R.string.token_insights_all_time)
-        Column(Modifier.padding(top = 19.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Column(Modifier.padding(top = 19.dp, bottom = 10.dp).selectableGroup(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             presets.chunked(2).forEachIndexed { row, items ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     items.forEachIndexed { column, resource ->
                         val index = row * 2 + column
-                        Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(p.panelAlt).border(1.dp, p.line, RoundedCornerShape(10.dp))
-                            .clickable {
-                                error = false
-                                when (index) {
-                                    0 -> { start = today; end = today }
-                                    1 -> { start = today.minusDays(1); end = start }
-                                    2 -> { start = today.minusDays(6); end = today }
-                                    3 -> { start = today.minusDays(29); end = today }
-                                    4 -> { start = today.withDayOfMonth(1); end = today }
-                                    5 -> { start = today.withDayOfMonth(1).minusMonths(1); end = today.withDayOfMonth(1).minusDays(1) }
-                                    6 -> { start = today.minusDays(89); end = today }
-                                    7 -> onAll()
-                                }
-                            }.heightIn(min = 43.dp), contentAlignment = Alignment.Center) { StatsText(stringResource(resource), color = p.muted) }
+                        val selected = selectedPreset == index
+                        Box(
+                            Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) p.accentBackground else p.panelAlt)
+                                .border(1.dp, if (selected) p.accent else p.line, RoundedCornerShape(10.dp))
+                                .selectable(selected = selected, role = Role.RadioButton, onClick = {
+                                    error = false
+                                    selectedPreset = index
+                                    if (index == presetRanges.size) onAll()
+                                    else {
+                                        start = presetRanges[index].first
+                                        end = presetRanges[index].second
+                                    }
+                                })
+                                .heightIn(min = 43.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (selected) Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp), tint = p.accent)
+                                StatsText(stringResource(resource), color = if (selected) p.accent else p.muted,
+                                    weight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                            }
+                        }
                     }
                 }
             }
@@ -189,6 +215,7 @@ internal fun TokenStatsDateDialog(initial: TokenStatsTimeRange?, zone: ZoneId, o
     }
     picking?.let { field -> StatsDatePicker(if (field == 0) start else end, onSelect = {
         if (field == 0) start = it else end = it
+        selectedPreset = presetRanges.indexOf(start to end)
         error = false; picking = null
     }, onDismiss = { picking = null }) }
 }
