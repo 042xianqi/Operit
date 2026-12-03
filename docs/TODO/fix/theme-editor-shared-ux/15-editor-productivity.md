@@ -48,3 +48,9 @@ pull_request: https://github.com/3316891527/Operit/pull/315
 新增 26 个回归源码用例，其中 6 个 JVM 策略用例、20 个设备文档/输入/菜单用例，覆盖本页验收边界。整批 PR 共 28 份变更文件，其中 16 份 Kotlin 和 9 份资源 XML 已完成语法、UTF-8、重复导入/资源名与差异格式核对。仓库规则、远端新提交和工作流创建记录见 PR；本地没有执行编译、构建或测试，设备断言及手机效果仍待新包验收。
 
 [DONE] 本轮五项生产力功能、九语言菜单、回归源码和统一验收步骤已完成；远端编译成功与手机通过均以实际结果为准。
+
+## Material 图标引用检查修正
+
+提交 d9bbdaa5 的首次 Debug 构建停在 Check Material icon references，未进入编译。上移/下移菜单引用了未纳入静态子集的 Filled ArrowUpward/ArrowDownward。现统一使用共享编辑器查找栏已有的 KeyboardArrowUp/KeyboardArrowDown 核心图标。
+
+使用与仓库子模块指针一致的 OperitTerminalCore 13e7e9139dcf2c34ea9de357014bb7675f81f918 源码，执行 python -B tools/icons/sync_material_icons.py --check --terminal-source <固定版本源码目录>，返回“Material 图标引用已覆盖”。本次只调整两个图标引用并记录检查证据，未改动编辑行为或图标生成机制；未执行本地编译、构建或测试。

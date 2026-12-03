@@ -141,8 +141,8 @@ internal fun EditorToolbar(session: EditorSession, editor: NativeCodeEditor?, se
                                 EditorAction.CUT_LINE -> Icons.Default.ContentCut
                                 EditorAction.DELETE_LINE, EditorAction.CLEAR_LINE -> Icons.Default.Delete
                                 EditorAction.DUPLICATE_LINE -> Icons.Default.Add
-                                EditorAction.MOVE_LINES_UP -> Icons.Default.ArrowUpward
-                                EditorAction.MOVE_LINES_DOWN -> Icons.Default.ArrowDownward
+                                EditorAction.MOVE_LINES_UP -> Icons.Default.KeyboardArrowUp
+                                EditorAction.MOVE_LINES_DOWN -> Icons.Default.KeyboardArrowDown
                                 EditorAction.TRIM_TRAILING_WHITESPACE -> Icons.Default.CleaningServices
                                 EditorAction.INDENT -> Icons.AutoMirrored.Filled.FormatIndentIncrease
                                 EditorAction.UNINDENT -> Icons.AutoMirrored.Filled.FormatIndentDecrease
