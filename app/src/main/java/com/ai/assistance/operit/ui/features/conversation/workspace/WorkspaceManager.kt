@@ -290,16 +290,24 @@ fun WorkspaceManager(
     }
 
 
-    // 保存文件函数
+    // 保存按钮、快捷键和关闭确认共用真实正文差异，撤销回原文即可取消未保存状态。
+    fun updateUnsavedFile(key: String) {
+        if (openFiles.none { it.key == key }) return
+        val document = checkNotNull(editorSessions[key]).document
+        unsavedFiles = if (document.hasUnsavedChanges) unsavedFiles + key else unsavedFiles - key
+    }
     fun saveFile(fileInfo: OpenFileInfo, afterSave: (() -> Unit)? = null) {
         if (fileInfo.isReadOnlyPreview || saving) return
-        val session = editorSessions[fileInfo.key]
-        val snapshot = session?.document?.snapshot()
+        val session = editorSessions[fileInfo.key] ?: return
+        updateUnsavedFile(fileInfo.key)
+        if (session.readOnly) return
+        if (!session.document.hasUnsavedChanges) { afterSave?.invoke(); return }
+        val snapshot = session.document.snapshot()
         saving = true
         coroutineScope.launch {
             try {
                 val content = withContext(Dispatchers.Default) {
-                    if (snapshot == null) fileInfo.content else snapshot.toString()
+                    snapshot.toString()
                 }
                 val result = withContext(Dispatchers.IO) {
                     toolHandler.executeTool(AITool("write_file", listOf(
@@ -308,12 +316,13 @@ fun WorkspaceManager(
                     )))
                 }
                 check(result.success) { result.error.orEmpty() }
-                diskContents[fileInfo.key] = EditorDiskContent(true, content)
-                // 保存绑定点击时的不可变版本，期间输入或重新加载不能清掉新内容的未保存标记。
-                if (openFiles.any { it.key == fileInfo.key } && editorSessions[fileInfo.key] === session &&
-                    (session == null || session.document.version == checkNotNull(snapshot).version)) {
-                    unsavedFiles = unsavedFiles - fileInfo.key
-                    afterSave?.invoke()
+                if (openFiles.any { it.key == fileInfo.key }) {
+                    diskContents[fileInfo.key] = EditorDiskContent(true, content)
+                    val current = checkNotNull(editorSessions[fileInfo.key])
+                    // 即使保存期间撤销或重新加载，磁盘基线仍是本次成功写入的正文。
+                    current.document.markSaved(snapshot)
+                    updateUnsavedFile(fileInfo.key)
+                    if (current === session && !current.document.hasUnsavedChanges) afterSave?.invoke()
                 }
                 saveError = null
                 OKToast.success(context, R.string.save_successful).show()
@@ -353,6 +362,7 @@ fun WorkspaceManager(
 
     // 关闭文件标签
     fun closeFile(index: Int) {
+        if (saving) return
         if (index >= 0 && index < openFiles.size) {
             val fileToClose = openFiles[index]
             // 如果文件有未保存的更改，显示确认对话框
@@ -543,9 +553,9 @@ fun WorkspaceManager(
         fun keepEdits() {
             diskContents[change.file.key] = change.disk
             val session = editorSessions[change.file.key]
-            if (openFiles.any { it.key == change.file.key } && (!change.disk.exists ||
-                    (if (session == null) change.file.content else session.document.snapshot().toString()) != change.disk.content)) {
-                unsavedFiles = unsavedFiles + change.file.key
+            if (openFiles.any { it.key == change.file.key } && session != null) {
+                session.document.updateSavedContent(change.disk.content, change.disk.exists)
+                updateUnsavedFile(change.file.key)
             }
             externalChange = null
         }
@@ -843,15 +853,12 @@ fun WorkspaceManager(
                                             session = editorSessions.getOrPut(fileInfo.key) { EditorSession(fileInfo.content, WorkspaceChangeAccess.backend(context, fileInfo.environment)) },
                                             readOnly = editorSession?.readOnly == true,
                                             enableCompletion = false,
+                                            isActive = isVisible,
                                             code = fileInfo.content,
                                             language = fileLanguage,
                                             fileKey = fileInfo.key,
                                             fileName = fileInfo.name,
-                                            onDocumentChange = {
-                                                if (openFiles.any { it.key == fileInfo.key } && fileInfo.key !in unsavedFiles) {
-                                                    unsavedFiles = unsavedFiles + fileInfo.key
-                                                }
-                                            },
+                                            onDocumentChange = { updateUnsavedFile(fileInfo.key) },
                                             modifier = Modifier.fillMaxSize(),
                                             searchMatches = searchMatches,
                                             activeSearchMatch = activeMatch,
@@ -1016,7 +1023,7 @@ fun WorkspaceManager(
                             TextButton(
                                 onClick = {
                                     confirmCloseFile(fileToCloseIndex)
-                                }
+                                }, enabled = !saving
                             ) {
                                 Text(context.getString(R.string.dont_save))
                             }

@@ -121,6 +121,37 @@ internal class EditorLineIndex private constructor(val root: EditorLineNode, val
         return EditorLineIndex(checkNotNull(concat(concat(before, build(replacement, 0, replacement.size, tabWidth)), after)), tabWidth)
     }
 
+    /** 精确比较正文，跳过共享子树和行；不拼接全文，也不以哈希相等代替内容相等。 */
+    fun hasSameContent(other: EditorLineIndex): Boolean {
+        if (root === other.root) return true
+        if (length != other.length || size != other.size) return false
+        data class Part(val node: EditorLineNode, val lineOnly: Boolean = false)
+        val left = ArrayDeque<Part>().apply { addLast(Part(root)) }
+        val right = ArrayDeque<Part>().apply { addLast(Part(other.root)) }
+        fun expand(parts: ArrayDeque<Part>) {
+            val node = parts.removeLast().node
+            node.right?.let { parts.addLast(Part(it)) }
+            parts.addLast(Part(node, true))
+            node.left?.let { parts.addLast(Part(it)) }
+        }
+        while (left.isNotEmpty() && right.isNotEmpty()) {
+            val a = left.last()
+            val b = right.last()
+            if (a.node === b.node && a.lineOnly == b.lineOnly) {
+                left.removeLast()
+                right.removeLast()
+            } else if (a.lineOnly && b.lineOnly) {
+                if (a.node.line !== b.node.line && a.node.line.text != b.node.line.text) return false
+                left.removeLast()
+                right.removeLast()
+            } else {
+                if (!a.lineOnly) expand(left)
+                if (!b.lineOnly) expand(right)
+            }
+        }
+        return left.isEmpty() && right.isEmpty()
+    }
+
     fun withTabWidth(width: Int): EditorLineIndex {
         require(width in 1..8)
         if (width == tabWidth) return this

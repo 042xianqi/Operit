@@ -63,4 +63,7 @@
     <string name="workspace_editor_highlight_failed">%1$s 구문 강조에 실패했습니다: %2$s</string>
     <string name="workspace_editor_toggle_fold">현재 블록 접기/펼치기</string>
     <string name="workspace_editor_expand_all_folds">접힌 블록 모두 펼치기</string>
+    <string name="workspace_editor_move_lines_up">줄 위로 이동</string>
+    <string name="workspace_editor_move_lines_down">줄 아래로 이동</string>
+    <string name="workspace_editor_trim_trailing_whitespace">줄 끝 공백 제거</string>
 </resources>

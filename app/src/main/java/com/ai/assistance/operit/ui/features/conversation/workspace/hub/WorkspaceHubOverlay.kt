@@ -46,7 +46,8 @@ internal fun WorkspaceHubOverlay(
                     .graphicsLayer { translationX = size.width * offsetFraction }
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 1f)),
             ) {
-                content(placed)
+                // 滑出动画仍需放置内容，但编辑浮层从退出开始就不再活动。
+                content(visible)
             }
         },
     ) { measurables, constraints ->

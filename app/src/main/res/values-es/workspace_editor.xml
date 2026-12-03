@@ -63,4 +63,7 @@
     <string name="workspace_editor_highlight_failed">No se pudo resaltar la sintaxis de %1$s: %2$s</string>
     <string name="workspace_editor_toggle_fold">Plegar/desplegar el bloque actual</string>
     <string name="workspace_editor_expand_all_folds">Desplegar todos los bloques</string>
+    <string name="workspace_editor_move_lines_up">Mover líneas hacia arriba</string>
+    <string name="workspace_editor_move_lines_down">Mover líneas hacia abajo</string>
+    <string name="workspace_editor_trim_trailing_whitespace">Quitar espacios al final de las líneas</string>
 </resources>

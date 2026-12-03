@@ -130,6 +130,25 @@ class ThemeStudioSourceInteractionTest {
         }
     }
 
+    @Test fun editingAndUndoingBeforeRecompositionRestoresTheCleanSaveButton() {
+        val state = studio()
+        val original = state.sourceText
+        try {
+            compose.onNodeWithContentDescription(context.getString(R.string.studio_save_draft)).assertIsNotEnabled()
+            compose.runOnIdle {
+                editor.replaceAllText(original + " ")
+                assertTrue(state.hasChanges)
+                editor.undo()
+                assertEquals(original, state.sourceText)
+                assertFalse(state.sourceDirty)
+                assertFalse(state.hasChanges)
+            }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(context.getString(R.string.studio_save_draft)).assertIsNotEnabled()
+            compose.runOnIdle { assertEquals(original, editor.getText()) }
+        } finally { state.session.dispose() }
+    }
+
     @Test fun typingShowsClickableCompletionsThatCanBeUndoneAndRedone() {
         val state = studio()
         startCompletion()
