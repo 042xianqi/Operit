@@ -380,15 +380,33 @@ internal class EditorDocument(initialText: String = "") {
         )
     }
 
-    /** 单字符输入与批量替换分离，闭合符只越过仍带自动来源的字符。 */
+    /** 精确符号输入与正文替换分离，闭合符只越过仍带自动来源的字符。 */
     fun insertTypedText(text: String, language: String? = null, commentSyntax: CommentSyntax? = null): Boolean {
-        if (hasComposingRegion() || text.length != 1) {
+        if (hasComposingRegion()) {
+            replaceSelection(text, recordHistory = true)
+            return true
+        }
+        val range = normalizedSelection()
+        val opening = text.firstOrNull()
+        val wrappingClose = opening?.let(::editorClosingCharacter)
+        if (hasSelection() && opening != null && wrappingClose != null &&
+            (text.length == 1 || (text.length == 2 && text[1] == wrappingClose))) {
+            // 输入法可一次提交完整符号对；只识别准确的一对，普通正文与粘贴不进入包裹。
+            val selected = buffer.substring(range.first, range.last)
+            val reversed = selectionStart > selectionEnd
+            val start = range.first + 1
+            val end = start + selected.length
+            replaceRangeInternal(range.first, range.last, opening + selected + wrappingClose,
+                if (reversed) end else start, if (reversed) start else end, true,
+                listOf(EditorAutoPair(range.first, end, opening, wrappingClose)))
+            return true
+        }
+        if (text.length != 1) {
             replaceSelection(text, recordHistory = true)
             return true
         }
         val syntax = commentSyntax ?: language?.let(CommentSyntaxRegistry::forLanguage)
         val char = text.single()
-        val range = normalizedSelection()
         val cursor = range.first
         if (!hasSelection()) {
             val generated = autoPairs.firstOrNull {
@@ -408,16 +426,6 @@ internal class EditorDocument(initialText: String = "") {
             }
         }
         val closing = editorClosingCharacter(char)
-        if (closing != null && hasSelection()) {
-            val selected = buffer.substring(range.first, range.last)
-            val reversed = selectionStart > selectionEnd
-            val start = range.first + 1
-            val end = start + selected.length
-            replaceRangeInternal(range.first, range.last, char + selected + closing,
-                if (reversed) end else start, if (reversed) start else end, true,
-                listOf(EditorAutoPair(range.first, end, char, closing)))
-            return true
-        }
         if (closing != null && editorShouldAutoPair(buffer, cursor, char, syntax)) {
             replaceRangeInternal(cursor, cursor, "$char$closing", cursor + 1, cursor + 1, true,
                 listOf(EditorAutoPair(cursor, cursor + 1, char, closing)))
@@ -910,16 +918,19 @@ internal class EditorDocument(initialText: String = "") {
             collapseSelection(0)
             return
         }
-        val safeOffset = offset.coerceIn(0, buffer.length)
-        val anchor = when {
-            safeOffset < buffer.length && isWordChar(buffer[safeOffset]) -> safeOffset
-            safeOffset > 0 && isWordChar(buffer[safeOffset - 1]) -> safeOffset - 1
-            safeOffset < buffer.length -> safeOffset
-            else -> buffer.length - 1
+        val safeOffset = editorSnapOffsetToCharacterBoundary(buffer, offset)
+        val anchor = if (safeOffset < buffer.length) safeOffset else previousCursorOffset(safeOffset)
+        if (buffer[anchor].isWhitespace()) {
+            // 连续空白包含缩进和空行，遇到实际正文即停止，不能跳回左侧单词。
+            var start = anchor
+            var end = anchor + 1
+            while (start > 0 && buffer[start - 1].isWhitespace()) start--
+            while (end < buffer.length && buffer[end].isWhitespace()) end++
+            setSelection(start, end)
+            return
         }
-
         if (!isWordChar(buffer[anchor])) {
-            setSelection(anchor, min(anchor + 1, buffer.length))
+            setSelection(anchor, nextCursorOffset(anchor))
             return
         }
 

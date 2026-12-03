@@ -843,6 +843,7 @@ fun WorkspaceManager(
                                             session = editorSessions.getOrPut(fileInfo.key) { EditorSession(fileInfo.content, WorkspaceChangeAccess.backend(context, fileInfo.environment)) },
                                             readOnly = editorSession?.readOnly == true,
                                             enableCompletion = false,
+                                            isActive = isVisible,
                                             code = fileInfo.content,
                                             language = fileLanguage,
                                             fileKey = fileInfo.key,

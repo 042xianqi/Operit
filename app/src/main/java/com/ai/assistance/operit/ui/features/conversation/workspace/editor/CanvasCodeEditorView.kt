@@ -292,6 +292,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     private var preferredColumnCells: Int? = null
     private var editorTypeface: Typeface = Typeface.MONOSPACE
 
+    private var hostActive = true
+    private val pressedShiftKeys = mutableSetOf<Int>()
     private var selectionMenuVisible = false
     private var selectionMenuListener: ((EditorSelectionMenuState?) -> Unit)? = null
     private var activeDragHandle = DragHandle.NONE
@@ -376,9 +378,9 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                     }
                     longPressSelectionStarted = true
                     val offset = screenToOffset(e.x, e.y)
-                    // 空白行没有可见选区，仍在触点定位并提供插入菜单。
+                    // 纯空白行参与连续空白选择，有正文的行尾之外仍提供插入菜单。
                     val line = document.getLineForOffset(offset)
-                    if (document.getLineText(line).isBlank() || (offset == document.getLineEnd(line) && e.x > offsetToPoint(offset).x)) document.collapseSelection(offset)
+                    if (document.getLineText(line).isNotBlank() && offset == document.getLineEnd(line) && e.x > offsetToPoint(offset).x) document.collapseSelection(offset)
                     else document.selectWordAt(offset)
                     ensureCursorVisible()
                     notifySelectionChanged()
@@ -456,6 +458,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (isReleased) {
             return
         }
+        pressedShiftKeys.clear()
         caretBlink.dispose()
         clearFolding()
         edgeBounce.dispose()
@@ -483,6 +486,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     fun bindSession(session: EditorSession) {
         if (boundSession === session) return
+        pressedShiftKeys.clear()
         hideScrollIndicator()
         lastImeSelection = null
         caretAnchor = null
@@ -743,7 +747,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     private fun notifyDiagnostic() {
         val point = getCursorScreenPosition()
         val visible = point.y in 0..height && point.x in 0..width
-        diagnosticListener?.invoke(if (visible && hasFocus() && hasWindowFocus() && !document.hasSelection() && !hasComposingText()) {
+        diagnosticListener?.invoke(if (hostActive && visible && hasFocus() && hasWindowFocus() && !document.hasSelection() && !hasComposingText()) {
             diagnostics.firstOrNull { it.contains(document.selectionEnd) }
         } else null)
         popupAnchorListener?.invoke()
@@ -935,7 +939,9 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             completionRequest = null
             updateCompletion()
         } else {
+            pressedShiftKeys.clear()
             completionEnterKeyCode = null
+            dismissSelectionMenu()
             hideCompletions()
         }
         updateCaretBlink(restart = hasWindowFocus)
@@ -950,6 +956,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        pressedShiftKeys.clear()
         hideScrollIndicator()
         edgeBounce.cancel()
         stopRenderThread()
@@ -970,13 +977,21 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
+        if (visibility != View.VISIBLE && isAttachedToWindow) {
+            pressedShiftKeys.clear()
+            dismissSelectionMenu()
+            hideCompletions()
+            diagnosticListener?.invoke(null)
+        }
         if (isAttachedToWindow) updateCaretBlink()
     }
 
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         if (gainFocus) { completionRequest = null; updateCompletion() } else {
+            pressedShiftKeys.clear()
             completionEnterKeyCode = null
+            dismissSelectionMenu()
             hideCompletions()
         }
         updateCaretBlink(restart = gainFocus)
@@ -986,7 +1001,13 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     override fun onCheckIsTextEditor(): Boolean = !readOnly
 
     override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
-        if (isReleased) return false
+        if (isReleased || !hostActive) return false
+        updateShiftKeyState(event)
+        // Shift 导航属于编辑器选区，非组词状态下在输入法拦截方向键之前处理。
+        if (event.action == KeyEvent.ACTION_DOWN && isShiftPressed(event) && !event.isAltPressed && !hasComposingText() &&
+            keyCode in setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_MOVE_HOME, KeyEvent.KEYCODE_MOVE_END)) return handleKeyEvent(event)
         if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
             if (completionEnterKeyCode == keyCode) {
                 if (event.action == KeyEvent.ACTION_UP) {
@@ -996,7 +1017,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) return true
             }
             // 普通实体回车会先交给输入法，候选应在这一入口完成接受，避免被转换为换行。
-            if (event.action == KeyEvent.ACTION_DOWN && !event.isShiftPressed && !event.isCtrlPressed &&
+            if (event.action == KeyEvent.ACTION_DOWN && !isShiftPressed(event) && !event.isCtrlPressed &&
                 !event.isAltPressed && !hasComposingText() && acceptSelectedCompletion()) {
                 completionEnterKeyCode = keyCode
                 return true
@@ -1014,6 +1035,22 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         } else {
             super.onKeyDown(keyCode, event)
         }
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (updateShiftKeyState(event)) return true
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private fun isShiftPressed(event: KeyEvent): Boolean = event.isShiftPressed || pressedShiftKeys.isNotEmpty()
+
+    private fun updateShiftKeyState(event: KeyEvent): Boolean {
+        if (event.keyCode != KeyEvent.KEYCODE_SHIFT_LEFT && event.keyCode != KeyEvent.KEYCODE_SHIFT_RIGHT) return false
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> pressedShiftKeys.add(event.keyCode)
+            KeyEvent.ACTION_UP -> pressedShiftKeys.remove(event.keyCode)
+        }
+        return true
     }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo?): InputConnection {
@@ -1149,8 +1186,11 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     private fun handleKeyEvent(event: KeyEvent): Boolean {
+        if (!hostActive) return false
+        if (updateShiftKeyState(event)) return true
+        val shiftPressed = isShiftPressed(event)
         val ctrlPressed = event.isCtrlPressed
-        if (!ctrlPressed && !event.isAltPressed && completionItems.isNotEmpty() && !hasComposingText()) {
+        if (!ctrlPressed && !shiftPressed && !event.isAltPressed && completionItems.isNotEmpty() && !hasComposingText()) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                     val delta = if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
@@ -1159,7 +1199,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                     return true
                 }
                 KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    if (!event.isShiftPressed && acceptSelectedCompletion()) return true
+                    if (!shiftPressed && acceptSelectedCompletion()) return true
                 }
                 KeyEvent.KEYCODE_ESCAPE -> { hideCompletions(); return true }
             }
@@ -1208,14 +1248,14 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                     return true
                 }
                 if (hasComposingText()) return false
-                return insertEditorNewline(acceptCompletion = !event.isShiftPressed && !ctrlPressed && !event.isAltPressed)
+                return insertEditorNewline(acceptCompletion = !shiftPressed && !ctrlPressed && !event.isAltPressed)
             }
 
             KeyEvent.KEYCODE_TAB -> {
                 if (readOnly) {
                     return true
                 }
-                if (event.isShiftPressed) {
+                if (shiftPressed) {
                     if (document.unindentSelection(options.indentWidth)) {
                         onDocumentMutated()
                     }
@@ -1227,22 +1267,22 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             }
 
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                moveCursorHorizontal(-1, event.isShiftPressed)
+                moveCursorHorizontal(-1, shiftPressed)
                 return true
             }
 
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                moveCursorHorizontal(1, event.isShiftPressed)
+                moveCursorHorizontal(1, shiftPressed)
                 return true
             }
 
             KeyEvent.KEYCODE_DPAD_UP -> {
-                moveCursorVertical(-1, event.isShiftPressed)
+                moveCursorVertical(-1, shiftPressed)
                 return true
             }
 
             KeyEvent.KEYCODE_DPAD_DOWN -> {
-                moveCursorVertical(1, event.isShiftPressed)
+                moveCursorVertical(1, shiftPressed)
                 return true
             }
 
@@ -1250,7 +1290,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                 val layout = visualLayout()
                 val line = layout.rowForOffset(document.selectionEnd)
                 val target = if (ctrlPressed) 0 else layout.rows[line].start
-                if (event.isShiftPressed) {
+                if (shiftPressed) {
                     document.setSelection(document.selectionStart, target)
                 } else {
                     document.collapseSelection(target)
@@ -1267,7 +1307,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                 val layout = visualLayout()
                 val line = layout.rowForOffset(document.selectionEnd)
                 val target = if (ctrlPressed) document.length() else layout.rows[line].end
-                if (event.isShiftPressed) {
+                if (shiftPressed) {
                     document.setSelection(document.selectionStart, target)
                 } else {
                     document.collapseSelection(target)
@@ -1283,13 +1323,13 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
         if (ctrlPressed) {
             when (event.keyCode) {
-                KeyEvent.KEYCODE_BACKSLASH -> if (event.isShiftPressed) {
+                KeyEvent.KEYCODE_BACKSLASH -> if (shiftPressed) {
                     jumpToMatchingBracket()
                     return true
                 }
                 KeyEvent.KEYCODE_S -> {
                     keyCommandListener?.invoke(
-                        if (event.isShiftPressed) EditorKeyCommand.SAVE_AS else EditorKeyCommand.SAVE
+                        if (shiftPressed) EditorKeyCommand.SAVE_AS else EditorKeyCommand.SAVE
                     )
                     return true
                 }
@@ -1387,7 +1427,8 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                 document.selectionEnd
             }
         var target = currentCaret
-        repeat(abs(delta)) {
+        // 普通方向键先收拢选区，只有原本就是插入点时才跨过一个完整符号。
+        if (extendSelection || !document.hasSelection()) repeat(abs(delta)) {
             target =
                 if (delta < 0) {
                     document.previousCursorOffset(target)
@@ -1586,7 +1627,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         val anchor = CaretAnchor(snapshot.owner, snapshot.version, document.selectionStart, document.selectionEnd)
         val changed = caretAnchor != anchor
         caretAnchor = anchor
-        caretBlink.update(!isReleased && isAttachedToWindow && isShown && holder.surface.isValid &&
+        caretBlink.update(hostActive && !isReleased && isAttachedToWindow && isShown && holder.surface.isValid &&
             hasFocus() && hasWindowFocus() && !readOnly && !document.hasSelection(), restart || changed)
     }
 
@@ -1823,7 +1864,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     private fun updateCompletion(force: Boolean = false) {
-        if (!completionEnabled || readOnly || document.hasSelection() || hasComposingText() || !hasFocus() || !hasWindowFocus()) {
+        if (!hostActive || !completionEnabled || readOnly || document.hasSelection() || hasComposingText() || !hasFocus() || !hasWindowFocus()) {
             hideCompletions()
             return
         }
@@ -1843,7 +1884,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                     } else emptyList<CompletionItem>() to ""
                 }
                 if (!ownsSnapshot(snapshot) || completionRequest != request || provider !== completionProvider ||
-                    !completionEnabled || readOnly || !hasFocus() || !hasWindowFocus() || document.hasSelection() ||
+                    !hostActive || !completionEnabled || readOnly || !hasFocus() || !hasWindowFocus() || document.hasSelection() ||
                     document.selectionEnd != cursor || hasComposingText()) return@launch
                 completionItems = result.first
                 completionPrefix = result.second
@@ -2624,6 +2665,24 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         )
     }
 
+    internal fun setHostActive(active: Boolean) {
+        if (hostActive == active || isReleased) return
+        hostActive = active
+        if (!active) {
+            pressedShiftKeys.clear()
+            completionEnterKeyCode = null
+            dismissSelectionMenu()
+            hideCompletions()
+            diagnosticListener?.invoke(null)
+            clearFocus()
+        } else {
+            completionRequest = null
+            updateCompletion()
+            notifyDiagnostic()
+        }
+        updateCaretBlink()
+    }
+
     internal fun setSelectionMenuListener(listener: ((EditorSelectionMenuState?) -> Unit)?) {
         selectionMenuListener = listener
     }
@@ -2634,12 +2693,13 @@ class CanvasCodeEditorView @JvmOverloads constructor(
     }
 
     private fun showSelectionMenu() {
+        if (!hostActive) return
         selectionMenuVisible = true
         updateSelectionMenu()
     }
 
     private fun updateSelectionMenu() {
-        if (!selectionMenuVisible || width <= 0 || height <= 0) {
+        if (!hostActive || !selectionMenuVisible || width <= 0 || height <= 0) {
             selectionMenuListener?.invoke(null)
             return
         }
@@ -2839,9 +2899,10 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         }
 
         override fun sendKeyEvent(event: KeyEvent?): Boolean {
-            if (event == null || event.action != KeyEvent.ACTION_DOWN) {
-                return true
-            }
+            if (event == null || !hostActive) return true
+            // 输入法可以独立发送修饰键，抬键也必须处理，避免 Shift 一直残留。
+            if (updateShiftKeyState(event)) return true
+            if (event.action != KeyEvent.ACTION_DOWN) return true
             if (handleKeyEvent(event)) {
                 return true
             }

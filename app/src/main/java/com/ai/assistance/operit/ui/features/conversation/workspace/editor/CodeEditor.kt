@@ -35,6 +35,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.ai.assistance.operit.ui.main.components.LocalIsCurrentScreen
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -83,8 +89,22 @@ fun CodeEditor(
     onDocumentChange: (() -> Unit)? = null,
     completionProvider: CompletionProvider? = null,
     diagnostics: EditorDiagnosticSnapshot? = null,
+    isActive: Boolean = true,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var hostStarted by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            hostStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val editorActive = isActive && LocalIsCurrentScreen.current && hostStarted
+    val latestEditorActive = rememberUpdatedState(editorActive)
     val preferences = remember(context) { WorkspaceBrowserPreferences(context) }
     val browserSettings by preferences.settings.collectAsState(initial = WorkspaceBrowserSettings())
     val settings = browserSettings.editor.copy(wordWrap = browserSettings.wordWrap)
@@ -131,7 +151,17 @@ fun CodeEditor(
             )
     }
 
-    BackHandler(enabled = selectionMenu != null) { editorRefState.value?.dismissSelectionMenu() }
+    // 工作区可保留在组合中，独立浮层必须服从活动页面而非等待原生视图销毁。
+    SideEffect {
+        editorRefState.value?.setHostActive(editorActive)
+        if (!editorActive) {
+            selectionMenu = null
+            cursorDiagnostic = null
+            showCompletions = false
+            completionItems = emptyList()
+        }
+    }
+    BackHandler(enabled = editorActive && selectionMenu != null) { editorRefState.value?.dismissSelectionMenu() }
     Column(modifier = modifier.fillMaxSize().background(theme.background)) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth().background(theme.background)) {
                 AndroidView(
@@ -160,7 +190,8 @@ fun CodeEditor(
                         editorRefState.value = view
                         latestEditorRef.value?.invoke(view)
                         view.setKeyCommandListener(latestOnKeyCommand.value)
-                        view.setSelectionMenuListener { selectionMenu = it }
+                        view.setSelectionMenuListener { selectionMenu = if (latestEditorActive.value) it else null }
+                        view.setHostActive(editorActive)
                         view.bindSession(editorSession)
                         view.setEditorTheme(theme)
                         view.setEditorSettings(settings)
@@ -174,7 +205,7 @@ fun CodeEditor(
                         view.setCompletionProvider(completionProvider)
                         view.setCompletionEnabled(enableCompletion)
                         view.setDiagnosticListener { item ->
-                            cursorDiagnostic = if (item != null && dismissedDiagnostic == (item to editorSession.document.selectionEnd)) null else item
+                            cursorDiagnostic = if (!latestEditorActive.value || (item != null && dismissedDiagnostic == (item to editorSession.document.selectionEnd))) null else item
                         }
                         view.setPopupAnchorListener { updatePopupAnchor(view) }
                         view.setViewportBottomPadding(keyboardAvoidancePaddingPx)
@@ -195,8 +226,8 @@ fun CodeEditor(
                                         items: List<CompletionItem>,
                                         prefix: String
                                     ) {
-                                        completionItems = items
-                                        showCompletions = items.isNotEmpty()
+                                        completionItems = if (latestEditorActive.value) items else emptyList()
+                                        showCompletions = completionItems.isNotEmpty()
                                         updatePopupAnchor(view)
                                     }
 
@@ -239,7 +270,7 @@ fun CodeEditor(
                     }
                 )
 
-                selectionMenu?.let { selected ->
+                if (editorActive) selectionMenu?.let { selected ->
                     EditorSelectionToolbar(selected, readOnly) { action ->
                         val editor = editorRefState.value
                         if (editor != null) {
@@ -257,13 +288,13 @@ fun CodeEditor(
                     }
                 }
 
-                if (!showCompletions) cursorDiagnostic?.let { diagnostic ->
+                if (editorActive && !showCompletions) cursorDiagnostic?.let { diagnostic ->
                     EditorDiagnosticPopup(diagnostic, popupOffset, popupBottomLimit, popupAboveOffset) {
                         dismissedDiagnostic = diagnostic to editorSession.document.selectionEnd
                         cursorDiagnostic = null
                     }
                 }
-                if (showCompletions && completionItems.isNotEmpty()) {
+                if (editorActive && showCompletions && completionItems.isNotEmpty()) {
                     CompletionPopup(
                         completionItems = completionItems,
                         theme = theme,
@@ -340,6 +371,7 @@ class NativeCodeEditor @JvmOverloads constructor(
     fun setFontSizeListener(listener: ((Float) -> Unit)?) { if (!isReleased) canvasEditorView.setFontSizeListener(listener) }
     internal fun setSelectionMenuListener(listener: ((EditorSelectionMenuState?) -> Unit)?) { if (!isReleased) canvasEditorView.setSelectionMenuListener(listener) }
     internal fun dismissSelectionMenu() { if (!isReleased) canvasEditorView.dismissSelectionMenu() }
+    internal fun setHostActive(active: Boolean) { if (!isReleased) canvasEditorView.setHostActive(active) }
     internal fun performSelectionAction(action: EditorSelectionAction) { if (!isReleased) canvasEditorView.performSelectionAction(action) }
     fun performEditorAction(action: EditorAction) { if (!isReleased) canvasEditorView.performEditorAction(action) }
     fun replaceEditorRange(start: Int, end: Int, text: String) { if (!isReleased) canvasEditorView.replaceEditorRange(start, end, text) }

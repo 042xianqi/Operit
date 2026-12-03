@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.ui.features.management.settings.screens.theme.studio
 
+import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.compose.foundation.layout.fillMaxSize
@@ -174,6 +175,22 @@ class ThemeStudioCompletionEditingTest {
             assertTrue(field("completionProvider") is JavaScriptCompletionProvider)
             assertFalse(items().any { it.label == "appearance" })
             assertEquals("context.app", editor.getText())
+        }
+    }
+
+    @Test fun shiftArrowExtendsTheTextSelectionInsteadOfCyclingCompletionCandidates() {
+        show("con\nnext")
+        compose.runOnIdle { assertTrue(input().setSelection(3, 3)) }
+        awaitCompletion()
+        compose.runOnIdle {
+            assertTrue(items().any { it.label == "const" })
+            val event = KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, 0, KeyEvent.META_SHIFT_ON)
+            assertTrue(input().sendKeyEvent(event))
+            assertEquals(3, session.status.selectionStart)
+            assertEquals(7, session.status.selectionEnd)
+            assertTrue(items().isEmpty())
+            assertEquals("con\nnext", editor.getText())
+            assertFalse(session.status.canUndo)
         }
     }
 
