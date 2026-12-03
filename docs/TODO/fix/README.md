@@ -195,3 +195,5 @@
 
 - [包创作技能安装修复](plugin-creator-skill-setup/index.md)
 - [请求逐次结果与错误明细](token-request-attempt-outcomes/index.md)：重试失败单列、已有本地错误分类、持久化迁移与请求详情。
+
+- [包创作技能下载字节错位](skill-install-range-download/index.md)
