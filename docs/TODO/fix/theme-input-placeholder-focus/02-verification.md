@@ -30,6 +30,12 @@
 
 上传后发起 `assembleDebug` 和 Android Tests；启动请求、运行创建、编译及 JVM 结果、设备用例执行分别记录。
 
+## 设备测试编译修正
+
+首次远端 [Android Tests 运行](https://github.com/3316891527/Operit/actions/runs/46934015221) 在 `Compile Android instrumentation tests` 步骤失败。`AppInputLifecycleAndroidTest` 将返回 `Unit` 的 `performTextInput` 与需要节点接收者的 `assertIsFocused` 连写，产生接收者类型不匹配。
+
+输入动作与后续焦点断言已拆为两条语句，仍先输入草稿，再断言当前节点有焦点。本批两个输入回归文件的其余文本输入调用已核对，没有在输入动作之后继续调用节点方法。修正提交重新发起远端 Debug 构建和 Android Tests，设备测试编译结果与实际设备断言分别记录。
+
 ## 手机验收
 
 1. 应用现有自定义主题，将输入框占位符设为空；分别在经典、Agent 普通与透明样式中点击输入框、收起再弹出键盘，全程不能闪现默认提示

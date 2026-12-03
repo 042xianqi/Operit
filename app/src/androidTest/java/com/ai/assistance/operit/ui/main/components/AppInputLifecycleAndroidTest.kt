@@ -51,7 +51,9 @@ class AppInputLifecycleAndroidTest {
                 }
             }
         }
-        compose.onNodeWithTag("editor").performClick().performTextInput("保留草稿").assertIsFocused()
+        // 文本输入动作返回 Unit，焦点断言需要在节点上单独执行。
+        compose.onNodeWithTag("editor").performClick().performTextInput("保留草稿")
+        compose.onNodeWithTag("editor").assertIsFocused()
         compose.runOnIdle { owner.registry.currentState = Lifecycle.State.CREATED }
         compose.onNodeWithTag("editor").assertIsNotFocused()
         compose.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
