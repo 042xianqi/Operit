@@ -63,4 +63,7 @@
     <string name="workspace_editor_highlight_failed">Falha no realce de sintaxe de %1$s: %2$s</string>
     <string name="workspace_editor_toggle_fold">Recolher/expandir bloco atual</string>
     <string name="workspace_editor_expand_all_folds">Expandir todos os blocos recolhidos</string>
+    <string name="workspace_editor_move_lines_up">Mover linhas para cima</string>
+    <string name="workspace_editor_move_lines_down">Mover linhas para baixo</string>
+    <string name="workspace_editor_trim_trailing_whitespace">Remover espaços no fim das linhas</string>
 </resources>

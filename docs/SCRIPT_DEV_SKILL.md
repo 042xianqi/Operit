@@ -9,7 +9,7 @@ description: 用于 Operit Sandbox Package 开发。
 
 使用带完整安装器的新 APK，在“包管理 → 脚本 → 快速创作你的插件”点击“安装或更新”。安装器、技能说明和类型声明随 APK 提供，界面通过宿主的结构化 `script run` 命令执行，明确等待最多 600000 ms。
 
-安装器不依赖旧的枚举工具。完整开发文档来自 `3316891527/OperitAI-Toolpkg-Dev-Docs`，示例包来自 `3316891527/Operit` 的 `app/src/main/assets/packages/`。每次安装先固定各仓库 `main` 的提交，再按完整目录树下载；正文、README、LICENSE、嵌套目录和配套素材均保留。类型声明来自当前 APK，以便对照当前宿主。
+安装器从 `3316891527/OperitAI-Toolpkg-Dev-Docs` 同步开发文档，从 `3316891527/Operit` 的 `app/src/main/assets/packages/` 同步示例包。每次安装先固定各仓库 `main` 的提交，再读取完整 Git 树，从 GitHub 下载文档提交和示例子树的两个 ZIP。正文、README、LICENSE、嵌套目录和配套素材均保留。类型声明来自当前 APK，以便对照当前宿主。
 
 已经安装后，也可以先激活 `operit_editor` 包，再调用 `operit_editor:operit_editor` 手动更新。参数示例：
 
@@ -53,9 +53,9 @@ SandboxPackage_DEV/
 
 完整文档以 `references/toolpkg_developer_documentation/index.md` 为入口，不再固定为某个篇数。当前候选调查时，文档仓库有 47 个文件；实际数量与来源提交记录在 `install-manifest.json`，安装时以实时完整目录为准。
 
-每个远端文件下载后均校验原始字节数及 Git blob SHA-1。下载失败、文件内容不符、目录树截断或入口缺失都会报告失败；返回“脚本正常完成”不能代替业务安装成功。界面只有收到全部资料校验通过的安装回执才显示成功。
+安装器流式读取 ZIP 条目，按 Git 树逐文件校验原始字节数及 Git blob SHA-1。下载失败、条目缺失、重复、超出 Git 树范围或内容不符都会报告失败。界面收到全部资料校验通过的安装回执后才显示成功。
 
-完整资料先准备在 `/sdcard/Download/Operit/.skill-install/SandboxPackage_DEV/<安装标识>/`。完成后切换正式技能目录，旧版本保存在 `/sdcard/Download/Operit/.skill-backups/SandboxPackage_DEV/<安装标识>/`，路径同时记录在回执中。已有自定义脚本和其他非安装器管理的文件会保留。失败时正式资料不由半成品替换，已启动的并行下载也要全部结束后才返回错误。
+完整资料先准备在 `/sdcard/Download/Operit/.skill-install/SandboxPackage_DEV/<安装标识>/`。校验通过后切换正式技能目录，旧版本保存在 `/sdcard/Download/Operit/.skill-backups/SandboxPackage_DEV/<安装标识>/`，路径同时记录在回执中。安装器保留自定义脚本和其他非安装器管理的文件。下载或校验失败时报告错误，并保留当前技能目录。
 
 开始新的 Sandbox Package 开发任务前，先从应用更新技能，或重新执行当前本地安装器。若怀疑资料陈旧或缺失，统一重跑并核对清单，不要用零散文件掩盖一次失败的安装。当前 APK 的类型声明、在线文档来源和示例来源分别记录，不应将安装成功理解为示例已在设备启用。
 

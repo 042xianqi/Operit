@@ -9,10 +9,16 @@ const SandboxPackageDevInstaller = (function () {
   const DOCS_RELATIVE = 'references/toolpkg_developer_documentation';
   const EXAMPLES_RELATIVE = 'examples/packages';
   const ASSET_ROOT = 'sandboxpackage-dev';
-  const MAX_DOWNLOAD_CONCURRENCY = 8;
   const File = Java.type('java.io.File');
-  const NioFiles = Java.type('java.nio.file.Files');
+  const FileInputStream = Java.type('java.io.FileInputStream');
   const FileOutputStream = Java.type('java.io.FileOutputStream');
+  const ByteStreams = Java.type('kotlin.io.ByteStreamsKt');
+  const Os = Java.type('android.system.Os');
+  const OsConstants = Java.type('android.system.OsConstants');
+  const Url = Java.type('java.net.URL');
+  const BufferedInputStream = Java.type('java.io.BufferedInputStream');
+  const ZipInputStream = Java.type('java.util.zip.ZipInputStream');
+  const Channels = Java.type('java.nio.channels.Channels');
   const InstallerFiles = Java.type('com.ai.assistance.operit.util.SandboxPackageInstallerFiles');
   const AssetCopyUtils = Java.type('com.ai.assistance.operit.util.AssetCopyUtils');
   const context = Java.getApplicationContext();
@@ -37,8 +43,13 @@ const SandboxPackageDevInstaller = (function () {
 
   function copyFile(source, target) {
     ensureDirectory(target.getParentFile());
-    const output = new FileOutputStream(target);
-    try { NioFiles.copy(source.toPath(), output); } finally { output.close(); }
+    const input = new FileInputStream(source);
+    try {
+      const output = new FileOutputStream(target);
+      try { ByteStreams.copyTo(input, output, 8192); } finally { output.close(); }
+    } finally {
+      input.close();
+    }
   }
 
   // 仅替换安装器管理的资料，保留技能目录中的自定义脚本与其他文件。
@@ -52,7 +63,10 @@ const SandboxPackageDevInstaller = (function () {
       const source = children[index];
       const name = prefix + String(source.getName());
       if (managed.includes(name)) continue;
-      if (NioFiles.isSymbolicLink(source.toPath())) throw new Error(`Symbolic link is not supported: ${source}`);
+      // Path 实现了 Iterable，过桥转换时会递归展开。直接读取文件自身的模式。
+      if (OsConstants.S_ISLNK(Os.lstat(source.getAbsolutePath()).st_mode)) {
+        throw new Error(`Symbolic link is not supported: ${source}`);
+      }
       const target = new File(output, String(source.getName()));
       if (source.isDirectory()) {
         ensureDirectory(target);
@@ -100,6 +114,15 @@ const SandboxPackageDevInstaller = (function () {
     if (tree.truncated !== false || !Array.isArray(tree.tree)) {
       throw new Error(`Incomplete repository tree: ${repository}`);
     }
+    // 示例 ZIP 使用固定提交解析出的子树，避免下载整个应用仓库。
+    let archiveRef = revision;
+    if (prefix) {
+      const subtree = tree.tree.find(entry => entry.path === prefix.slice(0, -1));
+      if (!subtree || subtree.type !== 'tree' || subtree.mode !== '040000' || !/^[0-9a-f]{40}$/.test(subtree.sha)) {
+        throw new Error(`Invalid repository subtree: ${repository}/${prefix}`);
+      }
+      archiveRef = subtree.sha;
+    }
     const seen = new Set();
     const files = [];
     for (const entry of tree.tree) {
@@ -112,45 +135,67 @@ const SandboxPackageDevInstaller = (function () {
       const key = path.toLowerCase();
       if (seen.has(key)) throw new Error(`Duplicate repository path: ${path}`);
       seen.add(key);
-      const encoded = entry.path.split('/').map(encodeURIComponent).join('/');
-      files.push({ path, size: entry.size, sha: entry.sha,
-        destination: `${destination}/${path}`,
-        url: `https://cdn.jsdelivr.net/gh/${repository}@${revision}/${encoded}` });
+      files.push({ path, size: entry.size, sha: entry.sha, destination: `${destination}/${path}` });
     }
     if (files.length === 0) throw new Error(`Empty repository snapshot: ${repository}/${prefix}`);
-    return { repository, revision, files };
+    return { repository, revision, archiveRef, files };
   }
 
-  function verifyFile(item) {
+  function extractVerifiedFile(archive, source, item) {
+    const target = new File(item.destination);
+    ensureDirectory(target.getParentFile());
+    const output = new FileOutputStream(target);
+    try {
+      // 只写入 Git 树记录的长度，并读取到条目末尾以触发 ZIP 校验。
+      const channel = output.getChannel();
+      let copied = 0;
+      while (copied < item.size) {
+        const count = channel.transferFrom(source, copied, item.size - copied);
+        if (count === 0) break;
+        copied += count;
+      }
+      if (archive.read() !== -1) throw new Error(`Downloaded size mismatch: ${item.path}`);
+    } finally {
+      output.close();
+    }
     InstallerFiles.verifyGitBlob(item.destination, item.size, item.sha);
   }
 
-  async function downloadFiles(items) {
-    let nextIndex = 0;
-    let failed = false;
-    let verified = 0;
-    async function worker() {
-      while (!failed && nextIndex < items.length) {
-        const item = items[nextIndex++];
-        try {
-          ensureDirectory(new File(item.destination).getParentFile());
-          logStep(`Downloading -> ${item.path}`);
-          const operation = await Tools.Files.download(item.url, item.destination, 'android');
-          if (operation.successful !== true) throw new Error(`Download failed: ${item.path}: ${operation.details}`);
-          verifyFile(item);
-          verified += 1;
-        } catch (error) {
-          failed = true;
-          throw error;
+  function downloadSnapshot(snapshot) {
+    const url = `https://codeload.github.com/${snapshot.repository}/zip/${snapshot.archiveRef}`;
+    const archiveRoot = `${snapshot.repository.split('/')[1]}-${snapshot.archiveRef}/`;
+    const remaining = new Map(snapshot.files.map(item => [archiveRoot + item.path, item]));
+    const connection = new Url(url).openConnection();
+    try {
+      connection.setRequestMethod('GET');
+      connection.setConnectTimeout(15000);
+      connection.setReadTimeout(30000);
+      connection.setInstanceFollowRedirects(false);
+      logStep(`Downloading archive -> ${snapshot.repository}@${snapshot.archiveRef}`);
+      const status = connection.getResponseCode();
+      if (status !== 200) throw new Error(`HTTP ${status}: ${url}`);
+      const archive = new ZipInputStream(new BufferedInputStream(connection.getInputStream()));
+      try {
+        const source = Channels.newChannel(archive);
+        for (let entry = archive.getNextEntry(); entry !== null; entry = archive.getNextEntry()) {
+          if (entry.isDirectory()) continue;
+          const name = String(entry.getName());
+          const item = remaining.get(name);
+          if (!item) throw new Error(`Unexpected or duplicate archive entry: ${name}`);
+          extractVerifiedFile(archive, source, item);
+          remaining.delete(name);
         }
+        if (remaining.size !== 0) {
+          const first = remaining.values().next().value;
+          throw new Error(`Incomplete archive: ${snapshot.repository}: missing ${first.path} (${remaining.size} files)`);
+        }
+      } finally {
+        archive.close();
       }
+      return snapshot.files.length;
+    } finally {
+      connection.disconnect();
     }
-    // 所有已启动的下载均结束后才能完成脚本，避免失败回执之后还有任务继续写盘。
-    const settled = await Promise.allSettled(Array.from({ length: Math.min(MAX_DOWNLOAD_CONCURRENCY, items.length) }, worker));
-    const failure = settled.find(result => result.status === 'rejected');
-    if (failure) throw failure.reason;
-    if (verified !== items.length) throw new Error(`Incomplete download: ${verified}/${items.length}`);
-    return verified;
   }
 
   function publish(stage, root, backup) {
@@ -187,7 +232,7 @@ const SandboxPackageDevInstaller = (function () {
     const docs = await repositorySnapshot('3316891527/OperitAI-Toolpkg-Dev-Docs', '', `${stagePath}/${DOCS_RELATIVE}`);
     if (!docs.files.some(file => file.path === 'index.md')) throw new Error('Documentation entry index.md is missing');
     const examples = await repositorySnapshot('3316891527/Operit', 'app/src/main/assets/packages/', `${stagePath}/${EXAMPLES_RELATIVE}`);
-    const verified = await downloadFiles(docs.files.concat(examples.files));
+    const verified = downloadSnapshot(docs) + downloadSnapshot(examples);
     // 下载完成后才复制自定义文件，避免把整个下载期间的修改留在旧快照中。
     if (root.exists()) copyExisting(root, stage);
     const manifest = {
