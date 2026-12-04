@@ -25,6 +25,7 @@ import com.ai.assistance.operit.ui.main.navigation.RouteEntrySource
 import com.ai.assistance.operit.ui.main.navigation.RouteRuntime
 import com.ai.assistance.operit.ui.common.composedsl.ComposeDslFilePickerHostRegistry
 import com.ai.assistance.operit.ui.common.composedsl.ComposeDslWebViewHostRegistry
+import com.ai.assistance.operit.services.floating.ToolPkgFloatingWindowRuntime
 import com.ai.assistance.operit.util.logging.AppLogger
 import com.ai.assistance.operit.util.media.ImagePoolManager
 import com.ai.assistance.operit.util.android.LocaleUtils
@@ -98,6 +99,7 @@ class JsEngine(private val context: Context) {
         val toolRuntimeContext: ToolExecutionManager.ToolRuntimeContext?,
         val packageName: String?,
         val toolPkgApiVersion: ToolPkgApiVersion?,
+        val toolPkgContainerName: String?,
         val toolPkgLogSnapshot: JsToolPkgExecutionContext.LogSnapshot,
         val runtimeMonitorCall: ToolPkgRuntimeMonitor.CallHandle?,
         val runtimeFailureMessage: AtomicReference<String?>,
@@ -366,6 +368,7 @@ class JsEngine(private val context: Context) {
                     ?.let { ToolExecutionManager.ToolRuntimeContext(callerChatId = it) },
             packageName = params["__operit_package_name"]?.toString(),
             toolPkgApiVersion = toolPkgApiVersion,
+            toolPkgContainerName = (params["__operit_ui_package_name"] as? String)?.trim(),
             toolPkgLogSnapshot = toolPkgExecutionContext.capture(script, functionName, params),
             runtimeMonitorCall = runtimeMonitorCall,
             runtimeFailureMessage = AtomicReference(null),
@@ -1870,6 +1873,57 @@ class JsEngine(private val context: Context) {
         }
 
         @JavascriptInterface
+        fun invokeToolPkgFloatingWindowCommand(
+            callbackId: String,
+            callId: String,
+            operation: String,
+            argsJson: String
+        ) {
+            val normalizedCallback = callbackId.trim()
+            if (normalizedCallback.isEmpty()) {
+                return
+            }
+            // 通过宿主保存的调用会话确定版本和容器身份。
+            val session = resolveExecutionSession(callId)
+            val owner = session?.toolPkgContainerName
+            val version = session?.toolPkgApiVersion
+            if (owner.isNullOrBlank() || version == null || version < ToolPkgApiCompatibility.floatingWindowApiVersion) {
+                sendToolPkgFloatingWindowResult(
+                    normalizedCallback,
+                    "ToolPkg.ui.floatingWindows requires an active ToolPkg API ${ToolPkgApiCompatibility.API_VERSION_1_1_0} context",
+                    true
+                )
+                return
+            }
+            ToolPkgFloatingWindowRuntime.enqueue {
+                try {
+                    val value = ToolPkgFloatingWindowRuntime.command(
+                        engineContext = context,
+                        owner = owner,
+                        operation = operation,
+                        argsJson = argsJson
+                    )
+                    val envelope = JSONObject()
+                        .put("success", true)
+                        .put("value", value ?: JSONObject.NULL)
+                    sendToolPkgFloatingWindowResult(normalizedCallback, envelope.toString(), false)
+                } catch (error: Throwable) {
+                    AppLogger.e(
+                        TAG,
+                        "ToolPkg.ui.floatingWindows invoke failed: ${error.message}",
+                        error
+                    )
+                    sendToolPkgFloatingWindowResult(
+                        normalizedCallback,
+                        error.message?.trim().orEmpty()
+                            .ifBlank { "ToolPkg.ui.floatingWindows call failed" },
+                        true
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun measureComposeText(payloadJson: String): String {
             return JsNativeInterfaceDelegates.measureComposeText(
                 context = context,
@@ -2638,6 +2692,30 @@ class JsEngine(private val context: Context) {
                 )
             } catch (e: Exception) {
                 AppLogger.e(TAG, "Error sending ToolPkg.ipc result to JavaScript: ${e.message}", e)
+            }
+        }
+
+        /** ToolPkg.ui.floatingWindows 复用 ipc 的 JSON 信封与字符串回调脚本模式。 */
+        private fun sendToolPkgFloatingWindowResult(callbackId: String, result: String, isError: Boolean) {
+            if (!canScheduleQuickJsWork()) {
+                return
+            }
+            try {
+                ensureQuickJs()
+                val jsCode =
+                    JsNativeInterfaceDelegates.buildStringResultCallbackScript(
+                        callbackId = callbackId,
+                        result = result,
+                        isError = isError
+                    )
+                launchQuickJsEvaluation(
+                    script = jsCode,
+                    onError = { e ->
+                        AppLogger.e(TAG, "Error sending floating window result to JavaScript: ${e.message}", e)
+                    }
+                )
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "Error sending floating window result to JavaScript: ${e.message}", e)
             }
         }
 

@@ -75,11 +75,18 @@ internal object ToolPkgApiCompatibility {
     const val LEGACY_API_VERSION = "1.0.0"
     const val API_VERSION_1_0_1 = "1.0.1"
     const val API_VERSION_1_0_1_INTRODUCED_IN_OPERIT = "1.12.1+4"
+    const val API_VERSION_1_1_0 = "1.1.0"
+
+    // 沿用上游引入版本，Kong 构建由本代码向加载器和市场提供支持集合。
+    const val API_VERSION_1_1_0_INTRODUCED_IN_OPERIT = "1.12.2"
 
     private val legacyApiVersion = ToolPkgApiVersion.parse(LEGACY_API_VERSION)
     private val apiVersion101 = ToolPkgApiVersion.parse(API_VERSION_1_0_1)
     private val apiVersion101IntroducedIn =
         OperitVersion.parse(API_VERSION_1_0_1_INTRODUCED_IN_OPERIT)
+    val floatingWindowApiVersion = ToolPkgApiVersion.parse(API_VERSION_1_1_0)
+    private val apiVersion110IntroducedIn =
+        OperitVersion.parse(API_VERSION_1_1_0_INTRODUCED_IN_OPERIT)
 
     fun parseDeclaredApiVersion(apiVersion: String): ToolPkgApiVersion {
         return ToolPkgApiVersion.parse(apiVersion.trim().ifBlank { LEGACY_API_VERSION })
@@ -91,6 +98,9 @@ internal object ToolPkgApiCompatibility {
             add(legacyApiVersion)
             if (currentVersion >= apiVersion101IntroducedIn) {
                 add(apiVersion101)
+            }
+            if (currentVersion >= apiVersion110IntroducedIn) {
+                add(floatingWindowApiVersion)
             }
         }
     }
@@ -109,7 +119,9 @@ internal object ToolPkgApiCompatibility {
             "ToolPkg API version '$declaredVersion' is not supported by Operit $operitVersion. " +
                 "Supported ToolPkg API versions: ${supportedVersions.joinToString(", ")}. " +
                 "ToolPkg API $API_VERSION_1_0_1 requires Operit " +
-                "$API_VERSION_1_0_1_INTRODUCED_IN_OPERIT or newer."
+                "$API_VERSION_1_0_1_INTRODUCED_IN_OPERIT or newer, and " +
+                "$API_VERSION_1_1_0 requires Operit " +
+                "$API_VERSION_1_1_0_INTRODUCED_IN_OPERIT or newer."
         }
         return declaredVersion
     }
