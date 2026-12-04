@@ -25,3 +25,5 @@ branch: fix/editor-native-textmate
 独立 JVM 验证使用实际语法资源与原生 JNI 库，29 项回归通过。242 种已登记语言均完成加载与简单文本分词。测试覆盖规则顺序、捕获范围、UTF-16、动态终点、普通与文档行注释终止及反斜杠续行。
 
 Android 验收使用同一设备和同一份文件，比较正式版 `2.0.0+3` 与 Debug APK 从正文出现到着色的耗时。Debug 目标约 2～3 秒，结果待实机验证。
+
+Clang 为 Oniguruma 生成表中的空槽产生了大量 `-Wmissing-field-initializers` 警告。同一提交的 PR 检查记录了 6,095 条这类警告，随后完成 `assembleDebug`。CMake 对 Unicode、EUC-JP 和 Shift-JIS 生成表所在的三个编译单元禁用这项诊断。

@@ -17,6 +17,17 @@ FetchContent_Declare(operit_oniguruma
 FetchContent_MakeAvailable(operit_oniguruma)
 set_target_properties(onig PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    # 生成表用 {-1} 标记空槽，未列出的字段按 C 规则初始化为零。
+    set_property(SOURCE
+        "${operit_oniguruma_SOURCE_DIR}/src/unicode.c"
+        "${operit_oniguruma_SOURCE_DIR}/src/euc_jp_prop.c"
+        "${operit_oniguruma_SOURCE_DIR}/src/sjis_prop.c"
+        TARGET_DIRECTORY onig
+        APPEND PROPERTY COMPILE_OPTIONS -Wno-missing-field-initializers
+    )
+endif()
+
 add_library(workspace_oniguruma SHARED native_scanner.cpp)
 target_compile_features(workspace_oniguruma PRIVATE cxx_std_17)
 set_target_properties(workspace_oniguruma PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
