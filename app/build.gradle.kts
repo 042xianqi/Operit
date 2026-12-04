@@ -15,6 +15,7 @@ import java.util.zip.ZipOutputStream
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.attributes.Usage
 import org.gradle.api.tasks.Sync
+import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -29,7 +30,7 @@ plugins {
 }
 
 // 将任务保留在当前构建脚本中，避免 Lint K2 分析 apply 引入的脚本时崩溃。
-// 固定上游发布物，仅移除坐标转换与动态终点引用相关的四个类，由应用修正版提供。
+// 校验上游发布物，保留 TM4E 分词与捕获接口并移除旧的扫描实现和兼容修正涉及的类。
 val textMateLibrary = extensions.getByType<VersionCatalogsExtension>().named("libs").findLibrary("sora-textmate").get()
 val workspaceTextMateEngine = configurations.create("workspaceTextMateEngine") {
     isCanBeConsumed = false
@@ -47,7 +48,11 @@ val prepareWorkspaceTextMateEngine = tasks.register("prepareWorkspaceTextMateEng
         val expectedSha256 = "909576591348f999b318ef601568a208550ee1c0cae375d70626f70f2b7c63ba"
         val actualSha256 = MessageDigest.getInstance("SHA-256").digest(original.readBytes()).joinToString("") { "%02x".format(it) }
         check(actualSha256 == expectedSha256) { "TextMate AAR changed; review the workspace compatibility patches before upgrading" }
-        val replacedClasses = setOf(
+        val removedClasses = setOf(
+            "org/eclipse/tm4e/core/internal/oniguruma/OnigScanner.class",
+            "org/eclipse/tm4e/core/internal/oniguruma/OnigSearcher.class",
+            "org/eclipse/tm4e/core/internal/oniguruma/OnigRegExp.class",
+            "org/eclipse/tm4e/core/internal/oniguruma/OnigResult.class",
             "org/eclipse/tm4e/core/internal/rule/RegExpSource.class",
             "org/eclipse/tm4e/core/internal/oniguruma/OnigString.class",
             "org/eclipse/tm4e/core/internal/oniguruma/OnigString\$MultiByteString.class",
@@ -69,7 +74,7 @@ val prepareWorkspaceTextMateEngine = tasks.register("prepareWorkspaceTextMateEng
                                 var item = classes.nextEntry
                                 while (item != null) {
                                     val current = item
-                                    if (current.name in replacedClasses) {
+                                    if (current.name in removedClasses) {
                                         removed += current.name
                                     } else {
                                         patched.putNextEntry(ZipEntry(current.name).apply { time = 0L })
@@ -88,12 +93,45 @@ val prepareWorkspaceTextMateEngine = tasks.register("prepareWorkspaceTextMateEng
                 }
             }
         }
-        check(removed == replacedClasses) { "TextMate class inventory changed: $removed" }
+        check(removed == removedClasses) { "TextMate class inventory changed: $removed" }
         Files.move(temporary.toPath(), output.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
 }
 // 文件依赖保留任务关联，所有编译与打包变体都会先取得唯一的修正版 AAR。
 dependencies.add("implementation", files(patchedTextMateAar).builtBy(prepareWorkspaceTextMateEngine))
+
+// 本机 JVM 测试通过同一 JNI 扫描器执行语法回归，加载宿主架构的动态库。
+val workspaceOnigurumaSource = layout.projectDirectory.dir("src/main/cpp/workspace_oniguruma")
+val workspaceOnigurumaHostBuild = layout.buildDirectory.dir("workspace-textmate/oniguruma-host/cmake")
+val workspaceOnigurumaHostLibrary = layout.buildDirectory.dir("workspace-textmate/oniguruma-host/lib")
+val workspaceOnigurumaJavaHome = System.getProperty("java.home")
+val configureWorkspaceOnigurumaHost = tasks.register<Exec>("configureWorkspaceOnigurumaHost") {
+    inputs.dir(workspaceOnigurumaSource).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property("javaHome", workspaceOnigurumaJavaHome)
+    outputs.file(workspaceOnigurumaHostBuild.map { it.file("CMakeCache.txt") })
+    val libraryDir = workspaceOnigurumaHostLibrary.get().asFile.absolutePath
+    commandLine(
+        "cmake", "-S", workspaceOnigurumaSource.asFile.absolutePath,
+        "-B", workspaceOnigurumaHostBuild.get().asFile.absolutePath,
+        "-DCMAKE_BUILD_TYPE=Release", "-DOPERIT_JAVA_HOME=$workspaceOnigurumaJavaHome",
+        "-DCMAKE_LIBRARY_OUTPUT_DIRECTORY_RELEASE=$libraryDir", "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=$libraryDir",
+    )
+}
+val buildWorkspaceOnigurumaHost = tasks.register<Exec>("buildWorkspaceOnigurumaHost") {
+    dependsOn(configureWorkspaceOnigurumaHost)
+    inputs.dir(workspaceOnigurumaSource).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(workspaceOnigurumaHostBuild.map { it.file("CMakeCache.txt") })
+    outputs.file(workspaceOnigurumaHostLibrary.map { it.file(System.mapLibraryName("workspace_oniguruma")) })
+    commandLine(
+        "cmake", "--build", workspaceOnigurumaHostBuild.get().asFile.absolutePath,
+        "--config", "Release", "--target", "workspace_oniguruma", "--parallel", "2",
+    )
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(buildWorkspaceOnigurumaHost)
+    val libraryDir = workspaceOnigurumaHostLibrary.get().asFile.absolutePath
+    systemProperty("java.library.path", libraryDir + File.pathSeparator + System.getProperty("java.library.path"))
+}
 
 // 此独立发行分支在 GitHub Actions 中生成固定签名的 Kong 共存包。
 val ciPreviewRelease = providers.environmentVariable("GITHUB_ACTIONS").orNull == "true"
@@ -991,8 +1029,6 @@ dependencies {
     implementation(libs.gson)
     // TextMate 引擎由兼容脚本引入；配套模块提供其日志与匹配工具，不替换现有编辑器控件。
     implementation(libs.sora.editor)
-    implementation(libs.jcodings)
-    implementation(libs.joni)
     implementation(libs.snakeyaml.engine)
     implementation(libs.jdt.annotation)
 
