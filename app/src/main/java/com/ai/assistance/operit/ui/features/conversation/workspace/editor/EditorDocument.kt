@@ -5,6 +5,9 @@ import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editin
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorClosingCharacter
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorReindentPaste
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorShouldAutoPair
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorPreviousWordOffset
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorNextWordOffset
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorSelectionPair
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -12,7 +15,6 @@ import kotlin.math.min
 private const val EDITOR_TAB_SPACES = 4
 private const val ZERO_WIDTH_JOINER = 0x200D
 private const val COMBINING_KEYCAP = 0x20E3
-private const val MAX_SYMBOL_BACKTRACK_CODE_POINTS = 12
 
 internal fun editorCellWidth(char: Char): Int {
     if (char == '\t') {
@@ -133,18 +135,39 @@ internal fun editorPreviousSymbolOffset(text: CharSequence, offset: Int): Int {
         return 0
     }
 
-    var probe = safeOffset
-    repeat(MAX_SYMBOL_BACKTRACK_CODE_POINTS) {
-        probe = editorPreviousCharacterOffset(text, probe)
-        if (editorNextSymbolOffset(text, probe) >= safeOffset) {
-            return probe
+    // 先越过附着标记，再沿连接符回到完整符号起点，不能在末个码点提前结束。
+    fun withoutExtenders(offset: Int): Int {
+        var start = offset
+        while (start > 0) {
+            val point = Character.codePointAt(text, start)
+            if (!isVariationSelector(point) && !isEmojiModifier(point) && !isCombiningMark(point) && point != COMBINING_KEYCAP) break
+            val previous = editorPreviousCharacterOffset(text, start)
+            if (text[previous] == '\n' || text[previous] == '\t') break
+            start = previous
         }
-        if (probe <= 0) {
-            return 0
-        }
+        return start
     }
-
-    return editorPreviousCharacterOffset(text, safeOffset)
+    var start = withoutExtenders(editorPreviousCharacterOffset(text, safeOffset))
+    if (isRegionalIndicator(Character.codePointAt(text, start))) {
+        var count = 1
+        var probe = start
+        while (probe > 0) {
+            val previous = editorPreviousCharacterOffset(text, probe)
+            if (!isRegionalIndicator(Character.codePointAt(text, previous))) break
+            count++
+            probe = previous
+        }
+        return if (count % 2 == 0) editorPreviousCharacterOffset(text, start) else start
+    }
+    if (Character.codePointAt(text, start) == ZERO_WIDTH_JOINER && start > 0) {
+        start = withoutExtenders(editorPreviousCharacterOffset(text, start))
+    }
+    while (start > 0) {
+        val joiner = editorPreviousCharacterOffset(text, start)
+        if (Character.codePointAt(text, joiner) != ZERO_WIDTH_JOINER) break
+        start = if (joiner == 0) 0 else withoutExtenders(editorPreviousCharacterOffset(text, joiner))
+    }
+    return start
 }
 
 internal fun editorCellWidth(
@@ -287,6 +310,23 @@ internal class EditorDocument(initialText: String = "") {
             field = value
             indexedText = EditorTextSnapshot(indexedText.lines.withTabWidth(value), version, indexedText.owner)
         }
+    private var savedText = indexedText
+    private var savedFileExists = true
+    val hasUnsavedChanges: Boolean
+        get() = !savedFileExists || !indexedText.lines.hasSameContent(savedText.lines)
+
+    /** 成功写盘后使用点击时的快照，编辑版本号不代表正文仍然不同。 */
+    fun markSaved(snapshot: EditorTextSnapshot) {
+        savedText = snapshot
+        savedFileExists = true
+    }
+
+    /** 外部磁盘变更可保留本地编辑，但磁盘内容必须成为新的比较基线。 */
+    fun updateSavedContent(content: String, exists: Boolean) {
+        savedText = EditorTextSnapshot(EditorLineIndex.fromText(content, tabWidth), version, indexedText.owner)
+        savedFileExists = exists
+    }
+
     private val buffer = SpannableStringBuilder(initialText)
     private val undoStack = ArrayDeque<EditorEditCommand>()
     private val redoStack = ArrayDeque<EditorEditCommand>()
@@ -380,15 +420,43 @@ internal class EditorDocument(initialText: String = "") {
         )
     }
 
-    /** 单字符输入与批量替换分离，闭合符只越过仍带自动来源的字符。 */
+    /** 精确符号输入与正文替换分离，闭合符只越过仍带自动来源的字符。 */
     fun insertTypedText(text: String, language: String? = null, commentSyntax: CommentSyntax? = null): Boolean {
-        if (hasComposingRegion() || text.length != 1) {
+        if (hasComposingRegion()) {
             replaceSelection(text, recordHistory = true)
             return true
         }
-        val syntax = commentSyntax ?: language?.let(CommentSyntaxRegistry::forLanguage)
-        val char = text.single()
         val range = normalizedSelection()
+        val syntax = commentSyntax ?: language?.let(CommentSyntaxRegistry::forLanguage)
+        val opening = text.firstOrNull()
+        val wrappingClose = opening?.let(::editorClosingCharacter)
+        if (hasSelection() && opening != null && wrappingClose != null &&
+            (text.length == 1 || (text.length == 2 && text[1] == wrappingClose))) {
+            // 输入法可一次提交完整符号对；只识别准确的一对，普通正文与粘贴不进入包裹。
+            val reversed = selectionStart > selectionEnd
+            val pair = editorSelectionPair(buffer, range.first, range.last, opening, wrappingClose, syntax)
+            if (pair != null) {
+                val start = pair.first
+                val end = pair.last - 1
+                replaceRangeInternal(pair.first, pair.last + 1, buffer.substring(pair.first + 1, pair.last),
+                    if (reversed) end else start, if (reversed) start else end, true,
+                    preciseEdits = listOf(OffsetEdit(pair.first, 1, 0), OffsetEdit(pair.last, 1, 0)))
+            } else {
+                val selected = buffer.substring(range.first, range.last)
+                val start = range.first + 1
+                val end = start + selected.length
+                replaceRangeInternal(range.first, range.last, opening + selected + wrappingClose,
+                    if (reversed) end else start, if (reversed) start else end, true,
+                    listOf(EditorAutoPair(range.first, end, opening, wrappingClose)),
+                    listOf(OffsetEdit(range.first, 0, 1), OffsetEdit(range.last, 0, 1)))
+            }
+            return true
+        }
+        if (text.length != 1) {
+            replaceSelection(text, recordHistory = true)
+            return true
+        }
+        val char = text.single()
         val cursor = range.first
         if (!hasSelection()) {
             val generated = autoPairs.firstOrNull {
@@ -408,16 +476,6 @@ internal class EditorDocument(initialText: String = "") {
             }
         }
         val closing = editorClosingCharacter(char)
-        if (closing != null && hasSelection()) {
-            val selected = buffer.substring(range.first, range.last)
-            val reversed = selectionStart > selectionEnd
-            val start = range.first + 1
-            val end = start + selected.length
-            replaceRangeInternal(range.first, range.last, char + selected + closing,
-                if (reversed) end else start, if (reversed) start else end, true,
-                listOf(EditorAutoPair(range.first, end, char, closing)))
-            return true
-        }
         if (closing != null && editorShouldAutoPair(buffer, cursor, char, syntax)) {
             replaceRangeInternal(cursor, cursor, "$char$closing", cursor + 1, cursor + 1, true,
                 listOf(EditorAutoPair(cursor, cursor + 1, char, closing)))
@@ -624,6 +682,19 @@ internal class EditorDocument(initialText: String = "") {
         )
     }
 
+    fun previousWordOffset(offset: Int): Int = editorPreviousWordOffset(buffer, offset)
+    fun nextWordOffset(offset: Int): Int = editorNextWordOffset(buffer, offset)
+
+    fun deleteWord(backward: Boolean): Boolean {
+        finishComposingText()
+        val range = normalizedSelection()
+        val start = if (hasSelection() || !backward) range.first else previousWordOffset(range.first)
+        val end = if (hasSelection() || backward) range.last else nextWordOffset(range.last)
+        if (start == end) return false
+        replaceRangeInternal(start, end, "", start, start, true)
+        return true
+    }
+
     fun deleteSurroundingCodePoints(beforeLength: Int, afterLength: Int) {
         val wasComposing = hasComposingRegion()
         finishComposingText()
@@ -711,6 +782,66 @@ internal class EditorDocument(initialText: String = "") {
             }
             else -> return false
         }
+        return true
+    }
+
+    fun canMoveSelectedLines(direction: Int): Boolean {
+        require(direction == -1 || direction == 1)
+        val (first, last) = selectedLineBounds()
+        return if (direction < 0) first > 0 else last < lineCount() - 1
+    }
+
+    /** 只交换真实行内容和原有分隔符，选区端点跟随原行块。 */
+    fun moveSelectedLines(direction: Int): Boolean {
+        finishComposingText()
+        if (!canMoveSelectedLines(direction)) return false
+        val (first, last) = selectedLineBounds()
+        val blockStart = getLineStart(first)
+        val blockEnd = getLineEnd(last)
+        val neighbor = if (direction < 0) first - 1 else last + 1
+        val neighborStart = getLineStart(neighbor)
+        val neighborEnd = getLineEnd(neighbor)
+        val block = buffer.substring(blockStart, blockEnd)
+        val neighborText = buffer.substring(neighborStart, neighborEnd)
+        val start = min(blockStart, neighborStart)
+        val end = max(blockEnd, neighborEnd)
+        val replacement = if (direction < 0) block + "\n" + neighborText else neighborText + "\n" + block
+        val movedStart = if (direction < 0) start else start + neighborText.length + 1
+        val movedLimit = movedStart + block.length + if (direction < 0 || end < length()) 1 else 0
+        fun moved(offset: Int): Int = (movedStart + offset - blockStart).coerceIn(movedStart, movedLimit)
+        val afterStart = moved(selectionStart)
+        val afterEnd = moved(selectionEnd)
+        if (replacement == buffer.substring(start, end)) {
+            setSelection(afterStart, afterEnd)
+            return false
+        }
+        replaceRangeInternal(start, end, replacement, afterStart, afterEnd, true)
+        return true
+    }
+
+    /** 仅显式清理 ASCII 行尾空白，逐处映射选区、自动配对来源及搜索区域。 */
+    fun trimTrailingWhitespace(): Boolean {
+        finishComposingText()
+        val edits = ArrayList<OffsetEdit>()
+        for (line in 0 until lineCount()) {
+            val start = getLineStart(line)
+            val end = getLineEnd(line)
+            var trimmed = end
+            while (trimmed > start && (buffer[trimmed - 1] == ' ' || buffer[trimmed - 1] == '\t')) trimmed--
+            if (trimmed < end) edits += OffsetEdit(trimmed, end - trimmed, 0)
+        }
+        if (edits.isEmpty()) return false
+        val replacement = buildString {
+            var cursor = 0
+            for (edit in edits) {
+                append(buffer, cursor, edit.position)
+                cursor = edit.position + edit.removedLength
+            }
+            append(buffer, cursor, buffer.length)
+        }
+        replaceRangeInternal(0, buffer.length, replacement,
+            mapOffsetAfterEdits(selectionStart, edits), mapOffsetAfterEdits(selectionEnd, edits), true,
+            preciseEdits = edits)
         return true
     }
 
@@ -910,16 +1041,27 @@ internal class EditorDocument(initialText: String = "") {
             collapseSelection(0)
             return
         }
-        val safeOffset = offset.coerceIn(0, buffer.length)
-        val anchor = when {
-            safeOffset < buffer.length && isWordChar(buffer[safeOffset]) -> safeOffset
-            safeOffset > 0 && isWordChar(buffer[safeOffset - 1]) -> safeOffset - 1
-            safeOffset < buffer.length -> safeOffset
-            else -> buffer.length - 1
+        val safeOffset = editorSnapOffsetToCharacterBoundary(buffer, offset)
+        val line = getLineForOffset(safeOffset)
+        val lineStart = getLineStart(line)
+        val lineEnd = getLineEnd(line)
+        fun inlineWhitespace(offset: Int): Boolean = buffer[offset].isWhitespace() && buffer[offset] != '\n' && buffer[offset] != '\r'
+        if (safeOffset == lineEnd && (lineStart == lineEnd || (safeOffset < buffer.length && !inlineWhitespace(lineEnd - 1)))) {
+            collapseSelection(safeOffset)
+            return
         }
-
+        val anchor = if (safeOffset < lineEnd) safeOffset else previousCursorOffset(safeOffset)
+        if (inlineWhitespace(anchor)) {
+            // 连续行内空白不能吞掉前一行的换行或下一行的缩进。
+            var start = anchor
+            var end = anchor + 1
+            while (start > lineStart && inlineWhitespace(start - 1)) start--
+            while (end < lineEnd && inlineWhitespace(end)) end++
+            setSelection(start, end)
+            return
+        }
         if (!isWordChar(buffer[anchor])) {
-            setSelection(anchor, min(anchor + 1, buffer.length))
+            setSelection(anchor, nextCursorOffset(anchor))
             return
         }
 
@@ -1039,6 +1181,7 @@ internal class EditorDocument(initialText: String = "") {
         afterSelectionEnd: Int,
         recordHistory: Boolean,
         generatedPairs: List<EditorAutoPair> = emptyList(),
+        preciseEdits: List<OffsetEdit> = emptyList(),
     ) {
         typedBrace = null
         val safeStart = start.coerceIn(0, buffer.length)
@@ -1052,8 +1195,14 @@ internal class EditorDocument(initialText: String = "") {
             return
         }
 
-        val nextAutoPairs = autoPairs.mapNotNull { it.afterEdit(safeStart, safeEnd, replacement.length) } + generatedPairs
-        val nextSearchScope = trackedSearchScope?.afterEdit(safeStart, safeEnd, replacement.length)
+        val edits = if (preciseEdits.isEmpty()) listOf(OffsetEdit(safeStart, safeEnd - safeStart, replacement.length))
+            else preciseEdits.sortedByDescending { it.position }
+        val nextAutoPairs = edits.fold(autoPairs) { pairs, edit ->
+            pairs.mapNotNull { it.afterEdit(edit.position, edit.position + edit.removedLength, edit.insertedLength) }
+        } + generatedPairs
+        val nextSearchScope = edits.fold(trackedSearchScope) { scope, edit ->
+            scope?.afterEdit(edit.position, edit.position + edit.removedLength, edit.insertedLength)
+        }
         val command = if (recordHistory) {
             EditorEditCommand(
                 start = safeStart,

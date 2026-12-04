@@ -63,4 +63,7 @@
     <string name="workspace_editor_highlight_failed">Evidențierea sintaxei pentru %1$s a eșuat: %2$s</string>
     <string name="workspace_editor_toggle_fold">Restrânge/extinde blocul curent</string>
     <string name="workspace_editor_expand_all_folds">Extinde toate blocurile restrânse</string>
+    <string name="workspace_editor_move_lines_up">Mută liniile în sus</string>
+    <string name="workspace_editor_move_lines_down">Mută liniile în jos</string>
+    <string name="workspace_editor_trim_trailing_whitespace">Elimină spațiile de la sfârșitul liniilor</string>
 </resources>

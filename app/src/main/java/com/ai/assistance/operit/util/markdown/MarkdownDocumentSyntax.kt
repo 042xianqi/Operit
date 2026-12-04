@@ -11,7 +11,8 @@ internal object MarkdownDocumentSyntax {
     private val definition = Regex("^ {0,3}\\[([^]\\n]+)]:[ \\t]*(.*)$")
     private val quote = Regex("^ {0,3}> ?")
     private val fence = Regex("^ {0,3}(`{3,}|~{3,})(.*)$")
-    private val htmlStart = Regex("^ {0,3}<([A-Za-z][A-Za-z0-9:-]*)(?:[ \\t/>]|$)")
+    // 工具调用和结果的协议标签可带下划线及随机后缀，内部源码与普通 Markdown 分界。
+    private val htmlStart = Regex("^ {0,3}<([A-Za-z][A-Za-z0-9_:-]*)(?:[ \\t/>]|$)")
     private val htmlBlocks = setOf("address", "article", "aside", "blockquote", "details", "dialog", "div", "dl", "fieldset", "figure", "figcaption", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "html", "iframe", "main", "nav", "ol", "p", "pre", "section", "style", "summary", "table", "ul")
     private val voidTags = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr")
     private fun label(value: String): String = value.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")

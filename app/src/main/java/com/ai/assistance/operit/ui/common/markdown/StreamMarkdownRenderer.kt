@@ -566,7 +566,8 @@ private fun <T> StreamMarkdownRendererInternal(
         } else {
             val rollbackNodes =
                 withContext(Dispatchers.Default) {
-                    parseMarkdownToNodes(rollbackPrefix)
+                    // 恢复原文要和后续增量使用同一分块规则，保留未闭合工具块与精确的续写位置。
+                    parseNativeMarkdownToNodes(rollbackPrefix)
                 }
             // Keep nodes that still match the prefix so only the revoked tail is redrawn.
             replaceRollbackTail(

@@ -63,4 +63,7 @@
     <string name="workspace_editor_highlight_failed">%1$s の構文ハイライトに失敗しました：%2$s</string>
     <string name="workspace_editor_toggle_fold">現在のブロックを折りたたむ/展開</string>
     <string name="workspace_editor_expand_all_folds">すべての折りたたみを展開</string>
+    <string name="workspace_editor_move_lines_up">行を上へ移動</string>
+    <string name="workspace_editor_move_lines_down">行を下へ移動</string>
+    <string name="workspace_editor_trim_trailing_whitespace">行末の空白を削除</string>
 </resources>

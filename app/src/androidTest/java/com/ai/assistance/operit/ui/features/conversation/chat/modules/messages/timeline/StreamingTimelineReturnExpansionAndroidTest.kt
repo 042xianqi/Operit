@@ -34,6 +34,7 @@ import com.ai.assistance.operit.ui.common.markdown.MarkdownGroupedItem
 import com.ai.assistance.operit.ui.common.markdown.NoopMarkdownNodeGrouper
 import com.ai.assistance.operit.ui.common.markdown.StreamMarkdownRendererState
 import com.ai.assistance.operit.ui.common.markdown.XmlContentRenderer
+import com.ai.assistance.operit.util.markdown.MarkdownProcessorType
 import com.ai.assistance.operit.util.stream.MutableSharedStreamImpl
 import com.ai.assistance.operit.util.stream.Stream
 import java.util.concurrent.atomic.AtomicReference
@@ -182,49 +183,77 @@ class StreamingTimelineReturnExpansionAndroidTest {
         }
     }
 
-    private fun verifyIncompleteBlock(prefix: String, tail: String, expected: String) {
+    private fun verifyIncompleteBlock(
+        type: MarkdownProcessorType,
+        prefix: String,
+        whileAway: String,
+        continuation: String,
+        close: String,
+        history: String? = null,
+    ) {
         val source = MutableSharedStreamImpl<String>(replay = Int.MAX_VALUE)
-        runBlocking { source.emit(prefix) }
         val visible = mutableStateOf(true)
         val renderer = AtomicReference<StreamMarkdownRendererState>()
+        val misplaced = AtomicReference<MarkdownProcessorType>()
         val message = ChatMessage(sender = "ai", timestamp = 102L, contentStream = source)
+        val lead = "开始处理。\n" + history?.let { "$it\n" }.orEmpty()
         composeRule.setContent {
             MaterialTheme {
                 if (visible.value) {
                     val entries = rememberChatTimelineEntries(
                         listOf(message), "incomplete-return", true, true, ToolCollapseMode.ALL,
                     )
-                    SideEffect { renderer.set(entries.firstOrNull()?.slice?.state) }
+                    val state = entries.firstOrNull()?.slice?.state
+                    val nodes = state?.renderNodes?.toList().orEmpty()
+                    SideEffect {
+                        renderer.set(state)
+                        // 记录每一帧的错误归属，收尾时重新生成卡片也掩盖不了中途外露。
+                        nodes.firstOrNull { node ->
+                            node.type != type && ("块内标记" in node.content || "</tool" in node.content)
+                        }?.let { misplaced.compareAndSet(null, it.type) }
+                    }
                 } else {
                     Text("其他页面")
                 }
             }
         }
-        fun awaitPrefix() {
-            composeRule.waitUntil(20_000) {
-                renderer.get()?.collectedContent?.toString() == prefix
+        fun awaitBlock(block: String) {
+            val expected = listOfNotNull(history, block)
+            fun shown() = renderer.get()?.renderNodes?.filter { it.type == type }?.map { it.content }.orEmpty()
+            composeRule.waitUntil(20_000) { misplaced.get() != null || shown() == expected }
+            composeRule.runOnIdle {
+                assertEquals("块内原文出现在其他类型的节点中", null, misplaced.get())
+                assertEquals(expected, shown())
             }
         }
         try {
-            awaitPrefix()
+            composeRule.waitUntil(20_000) { source.subscriptionCount > 0 }
+            runBlocking { source.emit(lead + prefix) }
+            awaitBlock(prefix)
             composeRule.runOnIdle {
                 visible.value = false
                 renderer.set(null)
             }
             composeRule.waitUntil(20_000) { source.subscriptionCount == 0 }
+            runBlocking { source.emit(whileAway) }
             composeRule.runOnIdle { visible.value = true }
-            awaitPrefix()
-            runBlocking {
-                source.emit(tail)
-                source.close()
+            val restored = prefix + whileAway
+            awaitBlock(restored)
+            runBlocking { source.emit(continuation) }
+            val growing = restored + continuation
+            awaitBlock(growing)
+            val answer = "\n恢复后正文"
+            runBlocking { source.emit(close + answer) }
+            awaitBlock(growing + close)
+            composeRule.waitUntil(20_000) {
+                renderer.get()?.renderNodes?.any { it.type == MarkdownProcessorType.PLAIN_TEXT && "恢复后正文" in it.content } == true
             }
+            composeRule.runOnIdle { assertFalse(requireNotNull(renderer.get()).streamParsingCompletedSuccessfully) }
+            source.close()
             composeRule.waitUntil(20_000) { renderer.get()?.streamParsingCompletedSuccessfully == true }
             composeRule.runOnIdle {
-                val state = requireNotNull(renderer.get())
-                assertEquals(prefix + tail, state.collectedContent.toString())
-                val content = state.renderNodes.joinToString("") { it.content }
-                assertEquals(1, content.windowed(expected.length).count { it == expected })
-                assertTrue(content.contains("恢复后正文"))
+                assertEquals(lead + growing + close + answer, requireNotNull(renderer.get()).collectedContent.toString())
+                assertEquals(null, misplaced.get())
             }
         } finally {
             source.close()
@@ -233,17 +262,33 @@ class StreamingTimelineReturnExpansionAndroidTest {
 
     @Test fun anOpenToolResultContinuesWithoutRepeatingItsRestoredPrefix() {
         verifyIncompleteBlock(
-            "<tool_result name=\"read_file\"><content>前缀😀",
-            "后缀</content></tool_result>\n恢复后正文",
-            "前缀😀后缀",
+            type = MarkdownProcessorType.XML_BLOCK,
+            history = "<tool_Q7a9 name=\"read_file\"><param name=\"path\">Sample.kt</param></tool_Q7a9>",
+            prefix = "<tool_result_6nnP name=\"read_file\"><content>package example\n/**\n * 块内标记·源码\n */",
+            whileAway = "\nprivate fun extractBody(raw: String) = raw.trim()",
+            continuation = "\n// 块内标记·续写😀",
+            close = "</content></tool_result_6nnP>",
+        )
+    }
+
+    @Test fun aCompletedResultAndAnOpenToolCallKeepSeparateCardBodiesOnReturn() {
+        verifyIncompleteBlock(
+            type = MarkdownProcessorType.XML_BLOCK,
+            history = "<tool_result_X1 name=\"read_file\"><content>/**\n * 块内标记·历史\n */\nval n = 1</content></tool_result_X1>",
+            prefix = "<tool_sMwH name=\"create_file\"><param name=\"new\"># 块内标记·标题\n- 列表",
+            whileAway = "\r\n> 块内标记·引用",
+            continuation = "\n```kotlin\nval n = 1\n```",
+            close = "</param></tool_sMwH>",
         )
     }
 
     @Test fun anOpenCodeFenceContinuesWithoutRepeatingItsRestoredPrefix() {
         verifyIncompleteBlock(
-            "```kotlin\nval prefix = \"前缀😀\"\n",
-            "val suffix = \"后缀\"\n```\n恢复后正文",
-            "val prefix = \"前缀😀\"\nval suffix = \"后缀\"",
+            type = MarkdownProcessorType.CODE_BLOCK,
+            prefix = "```kotlin\nval prefix = \"前缀😀\"",
+            whileAway = "\nval pending = 1",
+            continuation = "\nval suffix = \"块内标记·后缀\"",
+            close = "\n```\n",
         )
     }
 

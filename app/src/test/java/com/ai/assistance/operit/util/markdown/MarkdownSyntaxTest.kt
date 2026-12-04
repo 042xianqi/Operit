@@ -62,6 +62,22 @@ class MarkdownSyntaxTest {
         assertTrue(MarkdownDocumentSyntax.blocks(document.body).none { it.kind == MarkdownSourceKind.HTML })
     }
 
+    @Test fun toolCallsAndResultsKeepMarkdownLinesInsideTheirOuterTag() {
+        for ((tag, wrapper) in listOf("tool" to "param", "tool_sMwH" to "param", "tool_result" to "content", "tool_result_6nnP" to "content")) {
+            val inner = if (wrapper == "param") "<param name=\"text\">" else "<content>"
+            val prefix = "<$tag name=\"example\">$inner\n/**\n * 源码注释\n */\n- 数据行\n> 引用行\n[ref]: local.md\n[TOC]"
+            val complete = "$prefix</$wrapper></$tag>"
+            for (xml in listOf(prefix, complete)) {
+                val doc = MarkdownDocumentSyntax.prepare(xml)
+                assertEquals(xml, doc.body)
+                assertEquals(listOf(MarkdownSourceBlock(MarkdownSourceKind.NATIVE, "$xml\n")), MarkdownDocumentSyntax.blocks(doc.body))
+            }
+            val blocks = MarkdownDocumentSyntax.blocks("$complete\n- 真正的列表")
+            assertEquals(listOf(MarkdownSourceKind.NATIVE, MarkdownSourceKind.UNORDERED_ITEM), blocks.map { it.kind })
+            assertEquals("$complete\n", blocks.first().content)
+        }
+    }
+
     @Test fun convertsSetextWithoutConvertingFencedExamples() {
         val document = MarkdownDocumentSyntax.prepare("Title\n===\n\nSubtitle\n---\n\n```text\nHidden\n===\n```")
         assertTrue(document.body.startsWith("# Title\n"))

@@ -195,6 +195,29 @@ class ThemeStudioDraftStateTest {
         }
     }
 
+    @Test fun returningToInitialSourceClearsBothPendingAndSavedDraftChanges() = withProject { state, _ ->
+        val original = state.sourceText
+        state.setSource(original + " ")
+        assertTrue(state.sourceDirty)
+        assertTrue(state.hasChanges)
+        state.setSource(original)
+        assertFalse(state.sourceDirty)
+        assertFalse(state.hasChanges)
+    }
+
+    @Test fun returningToSavedSynchronizedFormattingDoesNotLeaveAPendingFlag() = withProject { state, _ ->
+        val raw = "{ \"apiVersion\" : 1, \"surfaces\" : {} }\n"
+        state.setSource(raw)
+        assertTrue(state.synchronizeSource())
+        assertTrue(runBlocking { state.saveProjectDraft() })
+        state.setSource(raw + " ")
+        assertTrue(state.hasChanges)
+        assertTrue(state.sourceDirty)
+        state.setSource(raw)
+        assertFalse(state.sourceDirty)
+        assertFalse(state.hasChanges)
+    }
+
     @Test fun synchronizedFormattingSurvivesSavingFromAnotherFile() = withProject { state, reopen ->
         val raw = "{ \"apiVersion\" : 1, \"surfaces\" : {} }\n"
         state.setSource(raw)

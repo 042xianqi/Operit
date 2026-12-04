@@ -63,4 +63,7 @@
     <string name="workspace_editor_highlight_failed">Syntax highlighting failed for %1$s: %2$s</string>
     <string name="workspace_editor_toggle_fold">Fold/unfold current block</string>
     <string name="workspace_editor_expand_all_folds">Expand all folds</string>
+    <string name="workspace_editor_move_lines_up">Move lines up</string>
+    <string name="workspace_editor_move_lines_down">Move lines down</string>
+    <string name="workspace_editor_trim_trailing_whitespace">Trim trailing whitespace</string>
 </resources>

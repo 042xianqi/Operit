@@ -63,4 +63,7 @@
     <string name="workspace_editor_highlight_failed">Penyerlahan sintaks untuk %1$s gagal: %2$s</string>
     <string name="workspace_editor_toggle_fold">Lipat/buka blok semasa</string>
     <string name="workspace_editor_expand_all_folds">Buka semua lipatan</string>
+    <string name="workspace_editor_move_lines_up">Alih baris ke atas</string>
+    <string name="workspace_editor_move_lines_down">Alih baris ke bawah</string>
+    <string name="workspace_editor_trim_trailing_whitespace">Buang ruang kosong hujung baris</string>
 </resources>
