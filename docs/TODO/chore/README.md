@@ -8,6 +8,7 @@
 
 ## 计划索引
 
+- [2.0.0+3 发行准备](release-2.0.0-plus3/index.md)
 - [2.0.0+2 发行准备](release-2.0.0-plus2/index.md)
 
 - [Operit Kong 2.0.0 正式更新历史](kong-2-release-history/index.md)
