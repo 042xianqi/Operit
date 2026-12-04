@@ -205,50 +205,31 @@ class MemoryAutoSaveScheduler(
         repository.markProcessing(candidateIds)
 
         try {
-            val messages =
+            val conversationHistory =
                 if (isSelectedUserBatch) {
-                    val selectedMessages =
-                        withContext(Dispatchers.IO) {
-                            candidates
-                                .mapNotNull { candidate ->
-                                    chatContentDao.getMessageByTimestamp(
-                                        chatId = chatId,
-                                        timestamp = candidate.triggerMessageTimestamp
-                                    )?.toChatMessage()
-                                }
+                    withContext(Dispatchers.IO) {
+                        candidates.mapNotNull { candidate ->
+                            chatContentDao.getMessageByTimestamp(
+                                chatId = chatId,
+                                timestamp = candidate.triggerMessageTimestamp
+                            )?.toChatMessage()
                         }
-                    selectedMessages
-                        .filter { it.sender == "user" && it.content.isNotBlank() }
+                    }.filter { it.sender == "user" && it.content.isNotBlank() }
                         .sortedBy { it.timestamp }
+                        .map { "user" to it.content }
                 } else {
                     val latestTriggerTimestamp = candidates.maxOf { it.triggerMessageTimestamp }
                     withContext(Dispatchers.IO) {
-                        chatContentDao.getMessagesForChatBeforeTimestampDesc(
+                        chatContentDao.getAutomaticMemoryHistory(
                             chatId = chatId,
                             maxTimestamp = latestTriggerTimestamp,
                             limit = MAX_MESSAGES_PER_BATCH
                         )
-                    }.asReversed().map { it.toChatMessage() }
-                }
-
-            if (messages.isEmpty()) {
-                AppLogger.w(TAG, "未找到候选对应消息，直接清理候选: profileId=$profileId, chatId=$chatId")
-                repository.deleteCandidates(candidateIds)
-                return
-            }
-
-            val conversationHistory =
-                messages
-                    .filter { message -> message.sender == "user" || message.sender == "ai" }
-                    .map { message ->
-                        val role =
-                            if (message.sender == "user") {
-                                "user"
-                            } else {
-                            "assistant"
-                            }
+                    }.map { message ->
+                        val role = if (message.sender == "user") "user" else "assistant"
                         role to message.content
                     }
+                }
 
             if (conversationHistory.isEmpty() || conversationHistory.none { it.first == "user" }) {
                 AppLogger.w(TAG, "候选消息缺少有效用户上下文，直接清理候选: profileId=$profileId, chatId=$chatId")

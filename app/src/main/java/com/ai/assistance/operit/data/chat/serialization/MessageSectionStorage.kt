@@ -12,11 +12,11 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import com.ai.assistance.operit.core.chat.protocol.MessageSectionCodec
-import com.ai.assistance.operit.core.tools.protocol.ToolResult
 import com.ai.assistance.operit.data.model.MessageSection
 
 /** 数据库 sections 列和 CSV 单元格共用的纯 JSON 数组格式。 */
 object MessageSectionStorage {
+    internal const val LEGACY_PREFIX = "operit-sections:1:"
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun encode(sections: List<MessageSection>): String = json.encodeToString(sections)
@@ -56,7 +56,7 @@ object MessageSectionStorage {
     }
 
     private fun decodeStored(stored: String): List<MessageSection> {
-        if (stored.startsWith("operit-sections:1:")) return decodeLegacy(stored)
+        if (stored.startsWith(LEGACY_PREFIX)) return decodeLegacy(stored)
         // 规范数组直接解码，避免长工具结果先生成完整 JSON 树，再生成片段对象。
         if (stored.firstOrNull { !it.isWhitespace() } == '[') {
             return json.decodeFromString<List<MessageSection>>(stored)
@@ -75,28 +75,27 @@ object MessageSectionStorage {
 
     /** 只在旧库升级、旧备份导入时调用，保留已写入的开发版前缀记录。 */
     fun decodeLegacy(content: String): List<MessageSection> {
-        val marker = "operit-sections:1:"
-        if (!content.startsWith(marker)) return restoreToolResultContent(MessageSectionCodec.parse(content))
-        val envelope = json.parseToJsonElement(content.removePrefix(marker)).jsonObject
+        if (!content.startsWith(LEGACY_PREFIX)) return restoreToolResultContent(MessageSectionCodec.parse(content))
+        val envelope = json.parseToJsonElement(content.removePrefix(LEGACY_PREFIX)).jsonObject
         return decodeLegacySections(envelope.getValue("sections"))
     }
 
     internal fun decodeLegacySections(element: JsonElement): List<MessageSection> {
         return element.jsonArray.map { item ->
             val fields = item.jsonObject.toMutableMap()
-            val name = fields.getValue("type").jsonPrimitive.content.substringAfterLast('.')
-            val type = when (name) {
-                "Text" -> "text"
-                "Thinking" -> "thinking"
-                "ToolCall" -> "tool_call"
-                "ToolResult" -> "tool_result"
-                "Protocol" -> "protocol"
-                "Search" -> "search"
-                "Status" -> "status"
-                else -> name
-            }
-            fields["type"] = JsonPrimitive(type)
+            fields["type"] = JsonPrimitive(normalizeLegacyType(fields.getValue("type").jsonPrimitive.content))
             json.decodeFromJsonElement<MessageSection>(JsonObject(fields))
         }.let(::restoreToolResultContent)
+    }
+
+    internal fun normalizeLegacyType(type: String): String = when (val name = type.substringAfterLast('.')) {
+        "Text" -> MessageSection.Text.TYPE
+        "Thinking" -> MessageSection.Thinking.TYPE
+        "ToolCall" -> MessageSection.ToolCall.TYPE
+        "ToolResult" -> MessageSection.ToolResult.TYPE
+        "Protocol" -> MessageSection.Protocol.TYPE
+        "Search" -> MessageSection.Search.TYPE
+        "Status" -> MessageSection.Status.TYPE
+        else -> name
     }
 }
