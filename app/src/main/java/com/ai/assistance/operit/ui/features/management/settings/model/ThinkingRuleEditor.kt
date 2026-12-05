@@ -46,6 +46,7 @@ internal val thinkingControlChoices =
 
 internal val thinkingMatchFieldChoices =
     listOf(
+        "modelId" to "模型 ID",
         "modelContains" to "模型包含",
         "modelPrefix" to "模型前缀",
         "modelSuffix" to "模型后缀",
@@ -54,6 +55,7 @@ internal val thinkingMatchFieldChoices =
         "lastSegmentPrefix" to "后段前缀",
         "lastSegmentContains" to "后段包含",
         "lastSegmentRegex" to "后段正则",
+        "endpointHost" to "端点域名",
         "endpointSuffix" to "端点后缀"
     )
 

@@ -10,12 +10,13 @@ class OpenCodeThinkingConfigurationTest {
         ThinkingQualityMappingRegistry.resolve(
             providerTypeId = ApiProviderType.OPENCODE.name,
             modelName = modelName,
+            apiEndpoint = "https://opencode.ai/inference",
             thinkingConfigurations = ModelThinkingConfigDefaults.forProvider(ApiProviderType.OPENCODE.name)
         )
 
     @Test
-    fun opencodeZhipuProviderSegmentUsesGlmEffortConfig() {
-        val mapping = mapping("zhipu/glm-5.3")
+    fun opencodeUsesItsOwnModelCatalogForGlmEffort() {
+        val mapping = mapping("glm-5.3")
 
         assertEquals(ThinkingQualityControl.LEVELS, mapping.control)
         assertEquals("reasoning_effort", mapping.parameterLabel)
@@ -23,29 +24,18 @@ class OpenCodeThinkingConfigurationTest {
     }
 
     @Test
-    fun opencodeZaiOrgProviderSegmentUsesGlmEffortConfig() {
-        val mapping = mapping("zai-org/glm-4.6")
+    fun opencodeUsesThePublishedGeminiLevels() {
+        val mapping = mapping("gemini-4-neon")
 
         assertEquals(ThinkingQualityControl.LEVELS, mapping.control)
-        assertEquals(listOf("low", "high", "max"), mapping.options.map { it.id })
+        assertEquals("thinkingConfig.thinkingLevel", mapping.parameterLabel)
+        assertEquals(listOf("LOW", "MEDIUM", "HIGH", "XHIGH"), mapping.options.map { it.id })
     }
 
     @Test
-    fun opencodeGoogleProviderSegmentUsesGeminiThinkingLevelConfig() {
-        val mapping = mapping("google/gemini-2.5-pro")
-
-        assertEquals(ThinkingQualityControl.LEVELS, mapping.control)
-        assertEquals("thinkingLevel", mapping.parameterLabel)
-        assertEquals(listOf("LOW", "MEDIUM", "HIGH"), mapping.options.map { it.id })
-    }
-
-    @Test
-    fun opencodeUnknownProviderKeepsGenericChatEffortConfig() {
+    fun anUncataloguedModelMayUseAnExplicitRule() {
         val mapping = mapping("custom-provider/custom-thinking-model")
-
-        assertEquals(ThinkingQualityControl.LEVELS, mapping.control)
-        assertEquals("reasoning_effort", mapping.parameterLabel)
-        assertEquals(listOf("low", "medium", "high"), mapping.options.map { it.id })
+        assertEquals(ThinkingQualityControl.UNSUPPORTED, mapping.control)
     }
 
     @Test

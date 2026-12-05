@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.api.chat.model
 
+import com.ai.assistance.operit.data.collects.ApiProviderConfigs
 import com.ai.assistance.operit.data.collects.ModelThinkingConfigDefaults
 import com.ai.assistance.operit.data.config.model.ApiProviderType
 import com.ai.assistance.operit.data.config.model.ModelConfigData
@@ -13,7 +14,7 @@ class ModelConfigConnectionTesterThinkingTest {
     fun levelMappingUsesTheFirstConfiguredOptionForConnectionTests() {
         val config = configFor(
             provider = ApiProviderType.OPENAI,
-            model = "gpt-5",
+            model = "gpt-6.1-sol",
         )
 
         val request = resolveConnectionTestThinking(config, config.modelName)
@@ -26,7 +27,7 @@ class ModelConfigConnectionTesterThinkingTest {
     fun toggleOnlyMappingEnablesThinkingWithoutAnOptionId() {
         val config = configFor(
             provider = ApiProviderType.ZHIPU,
-            model = "glm-4.7-thinking",
+            model = "glm-4.7",
         )
 
         val request = resolveConnectionTestThinking(config, config.modelName)
@@ -51,7 +52,7 @@ class ModelConfigConnectionTesterThinkingTest {
     @Test
     fun testUsesLowestLevelEvenWhenSavedChoiceIsHighOrStale() {
         for (saved in listOf("high", "outdated", "")) {
-            val config = configFor(ApiProviderType.OPENAI_RESPONSES, "gpt-5").copy(thinkingOptionId = saved)
+            val config = configFor(ApiProviderType.OPENAI_RESPONSES, "gpt-6.1-sol").copy(thinkingOptionId = saved)
             val request = resolveConnectionTestThinking(config, config.modelName)
             assertEquals("low", request.thinkingOptionId)
             assertEquals(saved, config.thinkingOptionId)
@@ -60,7 +61,7 @@ class ModelConfigConnectionTesterThinkingTest {
 
     @Test
     fun requiredThinkingWithNoSavedChoiceUsesFirstConfiguredLevel() {
-        val config = configFor(ApiProviderType.GOOGLE, "gemini-3-flash")
+        val config = configFor(ApiProviderType.GOOGLE, "gemini-3-flash-preview")
         val request = resolveConnectionTestThinking(config, config.modelName)
         assertTrue(request.enableThinking)
         assertEquals("MINIMAL", request.thinkingOptionId)
@@ -85,6 +86,7 @@ class ModelConfigConnectionTesterThinkingTest {
             apiProviderType = provider,
             apiProviderTypeId = provider.name,
             modelName = model,
+            apiEndpoint = ApiProviderConfigs.getDefaultApiEndpoint(provider),
             thinkingConfigurations = ModelThinkingConfigDefaults.forProvider(provider.name),
         )
 }

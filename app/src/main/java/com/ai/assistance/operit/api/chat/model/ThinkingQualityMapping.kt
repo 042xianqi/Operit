@@ -5,6 +5,7 @@ import com.ai.assistance.operit.data.config.model.ApiProviderType
 import com.ai.assistance.operit.data.config.model.ModelParameter
 import com.ai.assistance.operit.data.config.model.ParameterCategory
 import com.ai.assistance.operit.data.config.model.ParameterValueType
+import java.net.URI
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
@@ -233,6 +234,7 @@ private data class ThinkingConfigurationRule(
     val parameterLabel: String,
     val reasoningRequired: Boolean,
     val endpointSuffixes: List<String>,
+    val endpointHosts: Set<String>,
     val disabledValue: String?,
     val enabledActions: List<ThinkingQualityJsonAction>,
     val disabledActions: List<ThinkingQualityJsonAction>,
@@ -246,6 +248,10 @@ private data class ThinkingConfigurationRule(
     }
 
     private fun endpointMatches(apiEndpoint: String): Boolean {
+        if (endpointHosts.isNotEmpty()) {
+            val host = runCatching { URI(apiEndpoint.trim()).host }.getOrNull()?.lowercase(Locale.US)
+            if (host !in endpointHosts) return false
+        }
         if (endpointSuffixes.isEmpty()) return true
 
         val endpoint = normalizedEndpoint(apiEndpoint)
@@ -299,6 +305,8 @@ private data class ThinkingConfigurationRule(
                 reasoningRequired = json.optBoolean("required", json.optBoolean("reasoningRequired", false)),
                 endpointSuffixes = (json.optJSONObject("match") ?: JSONObject()).stringList("endpointSuffix") +
                     json.stringList("endpointSuffix"),
+                endpointHosts = ((json.optJSONObject("match") ?: JSONObject()).stringList("endpointHost") +
+                    json.stringList("endpointHost")).toSet(),
                 disabledValue = disabledValue,
                 enabledActions = enabledActions,
                 disabledActions = disabledActions,
@@ -309,6 +317,7 @@ private data class ThinkingConfigurationRule(
 }
 
 private data class ThinkingModelMatcher(
+    val modelIds: Set<String>,
     val modelPrefix: List<String>,
     val modelContains: List<String>,
     val modelSuffix: List<String>,
@@ -326,7 +335,8 @@ private data class ThinkingModelMatcher(
         val first = segments.firstOrNull().orEmpty()
         val last = segments.lastOrNull() ?: model
 
-        return modelPrefix.any { model.startsWith(it) } ||
+        return model in modelIds ||
+            modelPrefix.any { model.startsWith(it) } ||
             modelContains.any { model.contains(it) } ||
             modelSuffix.any { model.endsWith(it) } ||
             modelRegex.any { Regex(it, RegexOption.IGNORE_CASE).containsMatchIn(modelName) } ||
@@ -337,7 +347,8 @@ private data class ThinkingModelMatcher(
     }
 
     private fun isEmpty(): Boolean =
-        modelPrefix.isEmpty() &&
+        modelIds.isEmpty() &&
+            modelPrefix.isEmpty() &&
             modelContains.isEmpty() &&
             modelSuffix.isEmpty() &&
             modelRegex.isEmpty() &&
@@ -349,6 +360,7 @@ private data class ThinkingModelMatcher(
     companion object {
         fun fromJson(match: JSONObject, root: JSONObject): ThinkingModelMatcher =
             ThinkingModelMatcher(
+                modelIds = (match.stringList("modelId") + root.stringList("modelId")).toSet(),
                 modelPrefix = match.stringList("modelPrefix") + root.stringList("modelPrefix"),
                 modelContains = match.stringList("modelContains") + root.stringList("modelContains"),
                 modelSuffix = match.stringList("modelSuffix") + root.stringList("modelSuffix"),

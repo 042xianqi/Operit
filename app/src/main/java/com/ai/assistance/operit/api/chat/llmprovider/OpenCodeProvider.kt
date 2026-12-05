@@ -2,6 +2,7 @@ package com.ai.assistance.operit.api.chat.llmprovider
 
 import android.content.Context
 import com.ai.assistance.operit.BuildConfig
+import com.ai.assistance.operit.data.collects.OpenCodeCatalogRoutes
 import com.ai.assistance.operit.core.chat.hooks.PromptTurn
 import com.ai.assistance.operit.data.config.model.ApiProviderType
 import com.ai.assistance.operit.data.config.model.ModelConfigData
@@ -13,6 +14,8 @@ import com.ai.assistance.operit.data.stats.ProviderUsageSnapshot
 import com.ai.assistance.operit.util.logging.AppLogger
 import com.ai.assistance.operit.core.chat.context.ChatUtils
 import com.ai.assistance.operit.util.stream.Stream
+import java.util.Locale
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
@@ -27,7 +30,7 @@ import com.ai.assistance.operit.api.chat.model.ThinkingConfigurationApplier
 class OpenCodeProvider private constructor(
     private val delegate: AIService,
     private val baseEndpoint: String,
-    private val modelName: String,
+    private val configuredModelName: String,
     private val protocol: ApiProviderType,
     private val apiKeyProvider: ApiKeyProvider,
     private val thinkingConfigurations: String,
@@ -63,7 +66,7 @@ class OpenCodeProvider private constructor(
     ): Stream<String> {
         val (thinkingMapping, opencodeParameters) = ThinkingConfigurationApplier.modelParameters(
             providerTypeId = ApiProviderType.OPENCODE.name,
-            modelName = modelName,
+            modelName = configuredModelName,
             apiEndpoint = baseEndpoint,
             thinkingConfigurations = thinkingConfigurations,
             enableThinking = enableThinking,
@@ -131,7 +134,7 @@ class OpenCodeProvider private constructor(
             return OpenCodeProvider(
                 delegate = routed,
                 baseEndpoint = config.apiEndpoint,
-                modelName = model,
+                configuredModelName = config.modelName,
                 protocol = provider,
                 apiKeyProvider = apiKeyProvider,
                 thinkingConfigurations = config.thinkingConfigurations,
@@ -143,9 +146,11 @@ class OpenCodeProvider private constructor(
 
 internal object OpenCodeRouting {
     fun protocolFor(baseEndpoint: String, modelName: String): ApiProviderType {
-        val model = modelName.trim().lowercase()
-        val modelId = model.substringAfterLast('/')
+        val modelId = modelName.trim().lowercase(Locale.ROOT).substringAfterLast('/')
         val isGoEndpoint = isGo(baseEndpoint)
+        if (officialBase(baseEndpoint) != null) {
+            OpenCodeCatalogRoutes.protocol(modelId, isGoEndpoint)?.let { return it }
+        }
         return when {
             modelId.startsWith("gemini-") -> ApiProviderType.GEMINI_GENERIC
             modelId.startsWith("claude-") ||
@@ -155,7 +160,7 @@ internal object OpenCodeRouting {
                 ApiProviderType.ANTHROPIC_GENERIC
             modelId.startsWith("gpt-") ||
                 modelId.startsWith("grok-") ||
-                modelId.startsWith("muse-spark-") ->
+                modelId.startsWith("muse-") ->
                 ApiProviderType.OPENAI_RESPONSES_GENERIC
             !isGoEndpoint && modelId.startsWith("minimax-") -> ApiProviderType.OPENAI_GENERIC
             modelId.startsWith("big-pickle") ||
@@ -167,6 +172,7 @@ internal object OpenCodeRouting {
                 modelId.startsWith("ling-") ||
                 modelId.startsWith("longcat-") ||
                 modelId.startsWith("mimo-") ||
+                modelId.startsWith("mistral-") ||
                 modelId.startsWith("nemotron-") ||
                 modelId.startsWith("omen-") ||
                 modelId.startsWith("qwen3-coder") ||
@@ -180,16 +186,29 @@ internal object OpenCodeRouting {
     }
 
     fun endpointFor(baseEndpoint: String, modelName: String): String {
-        val base = normalizedBase(baseEndpoint)
-        return when (protocolFor(baseEndpoint, modelName)) {
-            ApiProviderType.OPENAI_RESPONSES_GENERIC -> "$base/responses"
-            ApiProviderType.ANTHROPIC_GENERIC -> "$base/messages"
-            ApiProviderType.GEMINI_GENERIC -> "$base/models/$modelName"
-            else -> "$base/chat/completions"
+        val base = officialBase(baseEndpoint)
+        val protocol = protocolFor(baseEndpoint, modelName)
+        if (base != null) {
+            return when (protocol) {
+                ApiProviderType.OPENAI_RESPONSES_GENERIC -> "$base/openai/v1/responses"
+                ApiProviderType.ANTHROPIC_GENERIC -> "$base/anthropic/v1/messages"
+                ApiProviderType.GEMINI_GENERIC -> "$base/google/v1beta/models/$modelName"
+                else -> "$base/openai/v1/chat/completions"
+            }
+        }
+        val configured = normalizedBase(baseEndpoint)
+        return when (protocol) {
+            ApiProviderType.OPENAI_RESPONSES_GENERIC -> "$configured/responses"
+            ApiProviderType.ANTHROPIC_GENERIC -> "$configured/messages"
+            ApiProviderType.GEMINI_GENERIC -> "$configured/models/$modelName"
+            else -> "$configured/chat/completions"
         }
     }
 
-    fun modelsEndpoint(baseEndpoint: String): String = "${normalizedBase(baseEndpoint)}/models"
+    fun modelsEndpoint(baseEndpoint: String): String {
+        val base = officialBase(baseEndpoint)
+        return if (base != null) "$base/v1/models" else "${normalizedBase(baseEndpoint)}/models"
+    }
 
     fun catalogProviderId(baseEndpoint: String): String =
         if (isGo(baseEndpoint)) "opencode-go" else "opencode"
@@ -199,12 +218,22 @@ internal object OpenCodeRouting {
         return if (trimmed.endsWith("/v1")) trimmed else "$trimmed/v1"
     }
 
-    fun apiBase(endpoint: String): String =
-        normalizedBase(endpoint.substringBefore("/models/"))
+    fun apiBase(endpoint: String): String = endpoint.substringBefore("/models/")
+
+    // 已保存的官方 Zen 入口与 Console 使用同一服务。保留自定义域名的路径契约。
+    private fun officialBase(endpoint: String): String? {
+        val url = endpoint.trim().toHttpUrlOrNull() ?: return null
+        if (!url.isHttps || url.host != "opencode.ai" || url.port != 443) return null
+        return when (url.encodedPath.trimEnd('/').removeSuffix("/v1")) {
+            "/zen", "/inference" -> "https://opencode.ai/inference"
+            "/zen/go", "/inference/go" -> "https://opencode.ai/inference/go"
+            else -> null
+        }
+    }
 
     fun isGo(endpoint: String): Boolean {
-        val trimmed = endpoint.trim().removeSuffix("/").lowercase()
-        return trimmed.endsWith("/zen/go") || trimmed.endsWith("/zen/go/v1")
+        val path = endpoint.trim().substringBefore('?').substringBefore('#').trimEnd('/').removeSuffix("/v1")
+        return path.endsWith("/zen/go", ignoreCase = true) || path.endsWith("/inference/go", ignoreCase = true)
     }
 }
 
@@ -366,7 +395,8 @@ internal class OpenCodeClaudeProvider(
     customHeaders = customHeaders,
     providerType = ApiProviderType.ANTHROPIC_GENERIC,
     enableToolCall = enableToolCall,
-    thinkingConfigurations = "[]"
+    thinkingConfigurations = "[]",
+    messagesDefaultMaxTokens = 16_384,
 ) {
     override fun addParameters(
         jsonObject: JSONObject,

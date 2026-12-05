@@ -329,6 +329,11 @@ object AIServiceFactory {
             configId = config.id,
         )
     }
+    private val responsesEndpointProviders = setOf(ApiProviderType.XAI, ApiProviderType.DOUBAO, ApiProviderType.MIMO)
+    private val messagesEndpointProviders = setOf(
+        ApiProviderType.DEEPSEEK, ApiProviderType.MINIMAX, ApiProviderType.MIMO, ApiProviderType.XUNFEI,
+    )
+
     private fun buildService(
         config: ModelConfigData,
         modelConfigManager: ModelConfigManager,
@@ -370,6 +375,40 @@ object AIServiceFactory {
         val supportsVideo = config.enableDirectVideoProcessing
         // Tool Call支持标志
         val enableToolCall = config.enableToolCall
+
+        val requestPath = config.apiEndpoint.trim().substringBefore('?').substringBefore('#').trimEnd('/')
+        // 这些提供商在不同端点提供不同请求协议，规则随同一端点匹配实际请求体。
+        if (requestPath.endsWith("/responses", ignoreCase = true) && providerType in responsesEndpointProviders) {
+            return OpenAIResponsesProvider(
+                responsesApiEndpoint = config.apiEndpoint,
+                apiKeyProvider = apiKeyProvider,
+                modelName = config.modelName,
+                client = httpClient,
+                customHeaders = customHeaders,
+                responsesProviderType = providerType,
+                supportsVision = supportsVision,
+                supportsAudio = supportsAudio,
+                supportsVideo = supportsVideo,
+                enableToolCall = enableToolCall,
+                thinkingConfigurations = config.thinkingConfigurations,
+                thinkingOptionId = config.thinkingOptionId,
+            )
+        }
+        if (requestPath.endsWith("/messages", ignoreCase = true) && providerType in messagesEndpointProviders) {
+            return ClaudeProvider(
+                apiEndpoint = config.apiEndpoint,
+                apiKeyProvider = apiKeyProvider,
+                modelName = config.modelName,
+                client = httpClient,
+                customHeaders = customHeaders,
+                providerType = providerType,
+                enableToolCall = enableToolCall,
+                thinkingConfigurations = config.thinkingConfigurations,
+                thinkingOptionId = config.thinkingOptionId,
+                messagesDefaultMaxTokens = 16_384,
+                useBearerAuthentication = providerType == ApiProviderType.MINIMAX || providerType == ApiProviderType.MIMO,
+            )
+        }
 
         return when (providerType) {
             // OpenAI格式，支持原生和兼容OpenAI API的服务

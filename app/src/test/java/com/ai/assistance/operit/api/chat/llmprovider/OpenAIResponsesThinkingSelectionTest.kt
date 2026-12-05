@@ -33,7 +33,7 @@ class OpenAIResponsesThinkingSelectionTest {
     private class ExposedProvider : OpenAIResponsesProvider(
         responsesApiEndpoint = "https://example.test/v1/responses",
         apiKeyProvider = SingleApiKeyProvider("test-key"),
-        modelName = "gpt-5",
+        modelName = "gpt-6.1-sol",
         client = OkHttpClient(),
         thinkingConfigurations = ModelThinkingConfigDefaults.forProvider("OPENAI_RESPONSES"),
         thinkingOptionId = "high",
