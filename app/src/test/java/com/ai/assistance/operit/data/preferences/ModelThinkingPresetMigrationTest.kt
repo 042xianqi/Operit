@@ -34,7 +34,7 @@ class ModelThinkingPresetMigrationTest {
 
     @Test
     fun upgradesUntouchedDefaultsKeepsValidPreferenceAndPreservesUnknownConfigFields() {
-        val migrated = migrate(oldRules)
+        val migrated = migrate(storedConfig(oldRules))
         assertEquals(ModelThinkingConfigDefaults.forProvider("XAI"), migrated.getValue("thinkingConfigurations").jsonPrimitive.content)
         assertEquals("medium", migrated.getValue("thinkingOptionId").jsonPrimitive.content)
         assertEquals(JsonPrimitive(42), migrated["futureMetadata"])
@@ -42,23 +42,43 @@ class ModelThinkingPresetMigrationTest {
 
     @Test
     fun preservesAnyUserEditedOrExplicitlyDisabledRuleList() {
-        for (rules in listOf(oldRules.replace("xhigh\", \"label", "custom\", \"label"), "[]", """{"rules":$oldRules,"marker":true}""")) {
-            assertEquals(rules, migrate(rules).getValue("thinkingConfigurations").jsonPrimitive.content)
+        val customRules = oldRules.replace("\"value\": \"xhigh\"", "\"value\": \"custom\"")
+        val wrappedRules = """{"rules":$oldRules,"marker":true}"""
+        for (rules in listOf(customRules, "[]", wrappedRules)) {
+            val original = storedConfig(rules)
+            assertEquals(original, migrate(original))
         }
     }
 
-    private fun migrate(rules: String): JsonObject {
+    @Test
+    fun preservesConfigWithOmittedDefaultRuleList() {
+        val original = storedConfig()
+        assertEquals(null, original["thinkingConfigurations"])
+        assertEquals(original, migrate(original))
+    }
+
+    private fun storedConfig(rules: String? = null): JsonObject {
         val json = ModelConfigManager.json
-        val key = stringPreferencesKey("config_grok")
         val config = ModelConfigData(
             id = "grok", name = "Grok", apiProviderType = ApiProviderType.XAI,
             apiEndpoint = "https://api.x.ai/v1/chat/completions", modelName = "grok-4.7",
-            thinkingConfigurations = rules, thinkingOptionId = "medium",
+            thinkingOptionId = "medium",
         )
-        val original = json.parseToJsonElement(json.encodeToString(config)).jsonObject
+        val fields = json.parseToJsonElement(json.encodeToString(config)).jsonObject.toMutableMap()
+        fields["futureMetadata"] = JsonPrimitive(42)
+        if (rules != null) {
+            // 测试显式保存的空列表时，需要写入序列化器会省略的默认字段。
+            fields["thinkingConfigurations"] = JsonPrimitive(rules)
+        }
+        return JsonObject(fields)
+    }
+
+    private fun migrate(original: JsonObject): JsonObject {
+        val json = ModelConfigManager.json
+        val key = stringPreferencesKey("config_grok")
         val preferences = mutablePreferencesOf(
             ModelConfigManager.CONFIG_LIST_KEY to "[\"grok\"]",
-            key to JsonObject(original + ("futureMetadata" to JsonPrimitive(42))).toString(),
+            key to original.toString(),
         )
         ModelConfigManager.migratePreferencesFromVersionSix(preferences)
         val first = preferences[key]!!
