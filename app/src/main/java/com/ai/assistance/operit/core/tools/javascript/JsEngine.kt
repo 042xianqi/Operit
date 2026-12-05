@@ -1860,13 +1860,16 @@ class JsEngine(private val context: Context) {
                             payloadJson = payloadJson,
                             timeoutSec = timeoutSec
                         )
-                    sendToolPkgIpcResult(normalizedCallback, resultJson, false)
+                    sendToolPkgStringResult(
+                        normalizedCallback, resultJson, false, apiName = "ToolPkg.ipc"
+                    )
                 } catch (error: Throwable) {
                     AppLogger.e(TAG, "ToolPkg.ipc async invoke failed: ${error.message}", error)
-                    sendToolPkgIpcResult(
+                    sendToolPkgStringResult(
                         normalizedCallback,
                         error.message?.trim().orEmpty().ifBlank { "ToolPkg.ipc async invoke failed" },
-                        true
+                        true,
+                        apiName = "ToolPkg.ipc"
                     )
                 }
             }.start()
@@ -1888,10 +1891,11 @@ class JsEngine(private val context: Context) {
             val owner = session?.toolPkgContainerName
             val version = session?.toolPkgApiVersion
             if (owner.isNullOrBlank() || version == null || version < ToolPkgApiCompatibility.floatingWindowApiVersion) {
-                sendToolPkgFloatingWindowResult(
+                sendToolPkgStringResult(
                     normalizedCallback,
                     "ToolPkg.ui.floatingWindows requires an active ToolPkg API ${ToolPkgApiCompatibility.API_VERSION_1_1_0} context",
-                    true
+                    true,
+                    apiName = "ToolPkg.ui.floatingWindows"
                 )
                 return
             }
@@ -1906,18 +1910,21 @@ class JsEngine(private val context: Context) {
                     val envelope = JSONObject()
                         .put("success", true)
                         .put("value", value ?: JSONObject.NULL)
-                    sendToolPkgFloatingWindowResult(normalizedCallback, envelope.toString(), false)
+                    sendToolPkgStringResult(
+                        normalizedCallback, envelope.toString(), false, apiName = "ToolPkg.ui.floatingWindows"
+                    )
                 } catch (error: Throwable) {
                     AppLogger.e(
                         TAG,
                         "ToolPkg.ui.floatingWindows invoke failed: ${error.message}",
                         error
                     )
-                    sendToolPkgFloatingWindowResult(
+                    sendToolPkgStringResult(
                         normalizedCallback,
                         error.message?.trim().orEmpty()
                             .ifBlank { "ToolPkg.ui.floatingWindows call failed" },
-                        true
+                        true,
+                        apiName = "ToolPkg.ui.floatingWindows"
                     )
                 }
             }
@@ -2674,8 +2681,13 @@ class JsEngine(private val context: Context) {
             }
         }
 
-        /** ToolPkg.ipc 的 JSON 信封必须继续以字符串交给回调。 */
-        private fun sendToolPkgIpcResult(callbackId: String, result: String, isError: Boolean) {
+        /** 通过 QuickJS 函数参数传递 ToolPkg 的 JSON 信封或错误文本。 */
+        private fun sendToolPkgStringResult(
+            callbackId: String,
+            result: String,
+            isError: Boolean,
+            apiName: String
+        ) {
             if (!canScheduleQuickJsWork()) {
                 return
             }
@@ -2687,35 +2699,11 @@ class JsEngine(private val context: Context) {
                     argsJson = argsJson,
                     callSite = "quickjs/runtime/string-result.call",
                     onError = { e ->
-                        AppLogger.e(TAG, "Error sending ToolPkg.ipc result to JavaScript: ${e.message}", e)
+                        AppLogger.e(TAG, "Error sending $apiName result to JavaScript: ${e.message}", e)
                     }
                 )
             } catch (e: Exception) {
-                AppLogger.e(TAG, "Error sending ToolPkg.ipc result to JavaScript: ${e.message}", e)
-            }
-        }
-
-        /** ToolPkg.ui.floatingWindows 复用 ipc 的 JSON 信封与字符串回调脚本模式。 */
-        private fun sendToolPkgFloatingWindowResult(callbackId: String, result: String, isError: Boolean) {
-            if (!canScheduleQuickJsWork()) {
-                return
-            }
-            try {
-                ensureQuickJs()
-                val jsCode =
-                    JsNativeInterfaceDelegates.buildStringResultCallbackScript(
-                        callbackId = callbackId,
-                        result = result,
-                        isError = isError
-                    )
-                launchQuickJsEvaluation(
-                    script = jsCode,
-                    onError = { e ->
-                        AppLogger.e(TAG, "Error sending floating window result to JavaScript: ${e.message}", e)
-                    }
-                )
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Error sending floating window result to JavaScript: ${e.message}", e)
+                AppLogger.e(TAG, "Error sending $apiName result to JavaScript: ${e.message}", e)
             }
         }
 
