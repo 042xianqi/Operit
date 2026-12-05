@@ -145,7 +145,10 @@ internal object OfficialThinkingPresets {
             add(rule(
                 "antigravity-${group.id}-variant", group.name, provider, group.modelIds().map { it.replace(".", "[.]") },
                 AntigravityThinkingVariants.PARAMETER_PATH,
-                options = group.levels.map { level -> option(level, level.uppercase(Locale.ROOT)) },
+                options = group.levels.map { level ->
+                    val id = level.uppercase(Locale.ROOT)
+                    option(value = level, id = id, label = id)
+                },
                 required = true,
                 enable = if (group.includeThoughts) listOf(action(GEMINI_THOUGHTS, true)) else emptyList(),
             ))
