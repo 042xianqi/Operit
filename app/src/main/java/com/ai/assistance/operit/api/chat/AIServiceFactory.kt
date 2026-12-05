@@ -337,8 +337,12 @@ object AIServiceFactory {
     }
 
     // 插件目录查询用于选模型，入口允许模型 ID 留空。
-    internal suspend fun listToolPkgModels(config: ModelConfigData, context: Context): List<ModelOption> {
-        val service = requireNotNull(createToolPkgService(config, config.apiProviderTypeId.trim())) {
+    internal suspend fun listToolPkgModels(
+        config: ModelConfigData,
+        context: Context,
+        serviceFactory: (ModelConfigData) -> AIService? = ::createToolPkgService,
+    ): List<ModelOption> {
+        val service = requireNotNull(serviceFactory(config)) {
             "ToolPkg AI provider not found: ${config.apiProviderTypeId}"
         }
         return try {
@@ -348,8 +352,8 @@ object AIServiceFactory {
         }
     }
 
-    private fun createToolPkgService(config: ModelConfigData, providerTypeId: String): AIService? =
-        ToolPkgAiProviderRegistry.get(providerTypeId)?.let { provider ->
+    private fun createToolPkgService(config: ModelConfigData): AIService? =
+        ToolPkgAiProviderRegistry.get(config.apiProviderTypeId.trim())?.let { provider ->
             ToolPkgJsAiProviderService(config = config, provider = provider)
         }
 
@@ -363,9 +367,9 @@ object AIServiceFactory {
         modelConfigManager: ModelConfigManager,
         context: Context
     ): AIService {
-        val providerTypeId = config.apiProviderTypeId.trim()
-        createToolPkgService(config, providerTypeId)?.let { return it }
+        createToolPkgService(config)?.let { return it }
 
+        val providerTypeId = config.apiProviderTypeId.trim()
         val providerType =
             ApiProviderType.fromProviderTypeId(providerTypeId)
                 ?: throw IllegalArgumentException(
