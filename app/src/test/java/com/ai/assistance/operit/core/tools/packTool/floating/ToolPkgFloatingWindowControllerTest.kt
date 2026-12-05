@@ -1,15 +1,31 @@
 package com.ai.assistance.operit.core.tools.packTool.floating
 
+import com.ai.assistance.operit.util.logging.AppLogger
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Before
 import org.junit.Test
 
 class ToolPkgFloatingWindowControllerTest {
+    private var previousSystemLogEnabled = true
+
+    @Before
+    fun disableAndroidSystemLog() {
+        // 审计会写入系统日志，纯 JVM 测试使用 AppLogger 的测试开关。
+        previousSystemLogEnabled = AppLogger.enableSystemLog
+        AppLogger.enableSystemLog = false
+    }
+
+    @After
+    fun restoreAndroidSystemLog() {
+        AppLogger.enableSystemLog = previousSystemLogEnabled
+    }
 
     private class FakeSurface(override val id: String) : ToolPkgFloatingWindowSurface {
         var alive = true
