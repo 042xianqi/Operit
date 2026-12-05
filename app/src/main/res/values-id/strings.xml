@@ -8632,4 +8632,7 @@
     <string name="workspace_editor_matching_bracket">Ke tanda kurung pasangan</string>
     <string name="studio_project_options">Opsi proyek</string>
     <string name="studio_source_problem">Detail masalah</string>
+    <string name="thinking_config_rule_name">Nama aturan penalaran</string>
+    <string name="thinking_config_rule_unnamed">Aturan penalaran tanpa nama</string>
+    <string name="thinking_config_match_alternative">Kondisi pencocokan %1$d</string>
 </resources>

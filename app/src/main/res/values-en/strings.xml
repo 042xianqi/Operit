@@ -8042,6 +8042,9 @@
 
     <string name="package_market_origin_title">External Package Source Notice</string>
     <string name="package_market_origin_message">This package is from the Operit market.\nPackage name: %1$s\nVersion: %2$s\nAuthor: %3$s\nPlease support the original author and be cautious of unauthorized resale.</string>
+    <string name="thinking_config_rule_name">Thinking rule name</string>
+    <string name="thinking_config_rule_unnamed">Unnamed thinking rule</string>
+    <string name="thinking_config_match_alternative">Match condition %1$d</string>
     <string name="thinking_config_title">Thinking Configuration</string>
     <string name="thinking_config_subtitle">Matches thinking parameters in rule order; first match takes effect</string>
     <string name="thinking_config_rule_order_hint">Rules are matched from top to bottom; the first enabled and matching rule takes effect. Use the arrows on the right side of each rule to adjust the order.</string>

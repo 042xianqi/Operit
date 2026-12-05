@@ -21,6 +21,33 @@ class OfficialThinkingPayloadTest {
     }
 
     @Test
+    fun gptGenerationsKeepDifferentLevelsAndToggleBehavior() {
+        val original = mapping("OPENAI", "gpt-5", "")
+        assertEquals(listOf("minimal", "low", "medium", "high"), original.options.map { it.id })
+        val required = mapping("OPENAI", "gpt-6.2-sol", "")
+        val optional = mapping("OPENAI", "gpt-5.6-luna", "")
+        assertEquals(listOf("low", "medium", "high", "xhigh", "max"), required.options.map { it.id })
+        assertTrue(required.reasoningRequired)
+        assertFalse(optional.reasoningRequired)
+        assertEquals("none", optional.disabledValue)
+    }
+
+    @Test
+    fun equalRequestShapesShareRulesAcrossModelFamilies() {
+        val args = ModelThinkingConfigDefaults.forProvider("OPENAI_RESPONSES")
+        val o3 = ThinkingQualityMappingRegistry.resolveMatch("OPENAI_RESPONSES", "o3", "", args)
+        val pro = ThinkingQualityMappingRegistry.resolveMatch("OPENAI_RESPONSES", "o3-pro", "", args)
+        assertEquals(requireNotNull(o3).index, requireNotNull(pro).index)
+
+        val endpoint = "https://ark.cn-beijing.volces.com/api/v3/chat/completions"
+        val ark = ModelThinkingConfigDefaults.forProvider("DOUBAO")
+        val glm = ThinkingQualityMappingRegistry.resolveMatch("DOUBAO", "glm-5-4-261123", endpoint, ark)
+        val kimi = ThinkingQualityMappingRegistry.resolveMatch("DOUBAO", "kimi-k3-1-pro-261024", endpoint, ark)
+        assertEquals(requireNotNull(glm).index, requireNotNull(kimi).index)
+        assertEquals(listOf("low", "high", "max"), glm.mapping.options.map { it.id })
+    }
+
+    @Test
     fun geminiUsesModelSpecificLevelsAndKeepsBudgetsNumeric() {
         val argon = mapping("GOOGLE", "gemini-4-argon", "")
         assertEquals(listOf("LOW", "MEDIUM", "HIGH"), argon.options.map { it.id })

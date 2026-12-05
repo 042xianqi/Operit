@@ -7208,6 +7208,9 @@
     <string name="long_pasted_text_threshold">Umbral de conversión</string>
     <string name="long_pasted_text_threshold_desc">El texto pegado que supere este número de caracteres se convertirá en archivo</string>
     <string name="long_pasted_text_threshold_unit">caracteres</string>
+    <string name="thinking_config_rule_name">Nombre de la regla de razonamiento</string>
+    <string name="thinking_config_rule_unnamed">Regla de razonamiento sin nombre</string>
+    <string name="thinking_config_match_alternative">Condición de coincidencia %1$d</string>
     <string name="thinking_config_title">Configuración de pensamiento</string>
     <string name="thinking_config_subtitle">Coincide los parámetros de pensamiento según el orden de las reglas; la primera coincidencia se aplica</string>
     <string name="thinking_config_rule_order_hint">Las reglas se aplican de arriba a abajo a los modelos; la primera regla habilitada y coincidente se aplica. Usa las flechas a la derecha de cada regla para ajustar el orden.</string>

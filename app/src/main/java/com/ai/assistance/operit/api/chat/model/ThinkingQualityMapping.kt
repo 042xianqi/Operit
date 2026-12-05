@@ -143,14 +143,14 @@ internal object ThinkingQualityMappingRegistry {
             val json = rules.getJSONObject(index)
             val rule = ThinkingConfigurationRule.fromJson(json)
             if (!rule.enabled) continue
-            val name = rule.id.ifBlank { (index + 1).toString() }
+            val name = (json.opt("name") as? String).orEmpty().ifBlank {
+                rule.id.ifBlank { (index + 1).toString() }
+            }
             require(json.optString("control", "unsupported").trim().lowercase(Locale.US) in setOf("levels", "toggle", "toggle_only", "unsupported")) {
                 "Thinking rule $name: unsupported control"
             }
-            for (key in listOf("modelRegex", "lastSegmentRegex")) {
-                ((json.optJSONObject("match") ?: JSONObject()).stringList(key) + json.stringList(key))
-                    .forEach { Regex(it, RegexOption.IGNORE_CASE) }
-            }
+            rule.condition.validateRegexes()
+            rule.alternativeMatches.forEach { it.validateRegexes() }
             if (rule.control == ThinkingQualityControl.UNSUPPORTED) continue
             listOf("enable", "enabledActions", "on", "disable", "disabledActions", "off").forEach { key ->
                 validateActions(json.opt(key), name)
@@ -229,12 +229,11 @@ private data class ThinkingConfigurationRule(
     val id: String,
     val enabled: Boolean,
     val providerIds: List<String>,
-    val matcher: ThinkingModelMatcher,
+    val condition: ThinkingRuleCondition,
+    val alternativeMatches: List<ThinkingRuleCondition>,
     val control: ThinkingQualityControl,
     val parameterLabel: String,
     val reasoningRequired: Boolean,
-    val endpointSuffixes: List<String>,
-    val endpointHosts: Set<String>,
     val disabledValue: String?,
     val enabledActions: List<ThinkingQualityJsonAction>,
     val disabledActions: List<ThinkingQualityJsonAction>,
@@ -244,7 +243,78 @@ private data class ThinkingConfigurationRule(
         val provider = providerTypeId.trim().uppercase(Locale.US)
         val providerMatches =
             providerIds.isEmpty() || providerIds.any { it.equals(provider, ignoreCase = true) }
-        return providerMatches && matcher.matches(modelName) && endpointMatches(apiEndpoint)
+        return providerMatches && (condition.matches(modelName, apiEndpoint) ||
+            alternativeMatches.any { it.matches(modelName, apiEndpoint) })
+    }
+
+    fun toMapping(): ThinkingQualityMapping =
+        ThinkingQualityMapping(
+            control = control,
+            parameterLabel = parameterLabel,
+            options = options,
+            reasoningRequired = reasoningRequired,
+            disabledValue = disabledValue,
+            enabledActions = enabledActions,
+            disabledActions = disabledActions,
+        )
+
+    companion object {
+        fun fromJson(json: JSONObject): ThinkingConfigurationRule {
+            val match = json.optJSONObject("match") ?: JSONObject()
+            val condition = ThinkingRuleCondition.fromJson(match, json)
+            val alternativeMatches = if (json.has("alternativeMatches")) {
+                require(!condition.isEmpty()) { "Thinking rule alternatives require a primary match condition" }
+                val clauses = json.getJSONArray("alternativeMatches")
+                List(clauses.length()) { index ->
+                    ThinkingRuleCondition.fromJson(clauses.getJSONObject(index)).also {
+                        require(!it.isEmpty()) { "Thinking rule alternative must specify a model or endpoint condition" }
+                    }
+                }
+            } else {
+                emptyList()
+            }
+            val parameterLabel = json.optString("parameterLabel", json.optString("label", "")).trim()
+            val enabledActions = json.actionList("enable", "enabledActions", "on")
+            val disabledActions = json.actionList("disable", "disabledActions", "off")
+            val options = json.optionList(parameterLabel)
+            val disabledValue = json.optString("disabledValue", "").trim().ifEmpty {
+                disabledActions.firstOrNull { it.path == parameterLabel }?.value as? String ?: ""
+            }.ifEmpty { null }
+
+            return ThinkingConfigurationRule(
+                id = json.optString("id", ""),
+                enabled = json.optBoolean("enabled", true),
+                providerIds = json.stringList("providers") + json.stringList("providerTypeIds"),
+                condition = condition,
+                alternativeMatches = alternativeMatches,
+                control = when (json.optString("control", "unsupported").trim().lowercase(Locale.US)) {
+                    "levels" -> ThinkingQualityControl.LEVELS
+                    "toggle_only", "toggle" -> ThinkingQualityControl.TOGGLE_ONLY
+                    else -> ThinkingQualityControl.UNSUPPORTED
+                },
+                parameterLabel = parameterLabel,
+                reasoningRequired = json.optBoolean("required", json.optBoolean("reasoningRequired", false)),
+                disabledValue = disabledValue,
+                enabledActions = enabledActions,
+                disabledActions = disabledActions,
+                options = options,
+            )
+        }
+    }
+}
+
+private data class ThinkingRuleCondition(
+    val matcher: ThinkingModelMatcher,
+    val endpointSuffixes: List<String>,
+    val endpointHosts: Set<String>,
+) {
+    fun matches(modelName: String, apiEndpoint: String): Boolean =
+        matcher.matches(modelName) && endpointMatches(apiEndpoint)
+
+    fun isEmpty(): Boolean = matcher.isEmpty() && endpointSuffixes.isEmpty() && endpointHosts.isEmpty()
+
+    fun validateRegexes() {
+        (matcher.modelRegex + matcher.lastSegmentRegex).forEach { Regex(it, RegexOption.IGNORE_CASE) }
     }
 
     private fun endpointMatches(apiEndpoint: String): Boolean {
@@ -270,49 +340,13 @@ private data class ThinkingConfigurationRule(
             .trimEnd('/')
             .lowercase(Locale.US)
 
-    fun toMapping(): ThinkingQualityMapping =
-        ThinkingQualityMapping(
-            control = control,
-            parameterLabel = parameterLabel,
-            options = options,
-            reasoningRequired = reasoningRequired,
-            disabledValue = disabledValue,
-            enabledActions = enabledActions,
-            disabledActions = disabledActions,
-        )
-
     companion object {
-        fun fromJson(json: JSONObject): ThinkingConfigurationRule {
-            val parameterLabel = json.optString("parameterLabel", json.optString("label", "")).trim()
-            val enabledActions = json.actionList("enable", "enabledActions", "on")
-            val disabledActions = json.actionList("disable", "disabledActions", "off")
-            val options = json.optionList(parameterLabel)
-            val disabledValue = json.optString("disabledValue", "").trim().ifEmpty {
-                disabledActions.firstOrNull { it.path == parameterLabel }?.value as? String ?: ""
-            }.ifEmpty { null }
-
-            return ThinkingConfigurationRule(
-                id = json.optString("id", ""),
-                enabled = json.optBoolean("enabled", true),
-                providerIds = json.stringList("providers") + json.stringList("providerTypeIds"),
-                matcher = ThinkingModelMatcher.fromJson(json.optJSONObject("match") ?: JSONObject(), json),
-                control = when (json.optString("control", "unsupported").trim().lowercase(Locale.US)) {
-                    "levels" -> ThinkingQualityControl.LEVELS
-                    "toggle_only", "toggle" -> ThinkingQualityControl.TOGGLE_ONLY
-                    else -> ThinkingQualityControl.UNSUPPORTED
-                },
-                parameterLabel = parameterLabel,
-                reasoningRequired = json.optBoolean("required", json.optBoolean("reasoningRequired", false)),
-                endpointSuffixes = (json.optJSONObject("match") ?: JSONObject()).stringList("endpointSuffix") +
-                    json.stringList("endpointSuffix"),
-                endpointHosts = ((json.optJSONObject("match") ?: JSONObject()).stringList("endpointHost") +
-                    json.stringList("endpointHost")).toSet(),
-                disabledValue = disabledValue,
-                enabledActions = enabledActions,
-                disabledActions = disabledActions,
-                options = options,
+        fun fromJson(match: JSONObject, root: JSONObject = JSONObject()): ThinkingRuleCondition =
+            ThinkingRuleCondition(
+                matcher = ThinkingModelMatcher.fromJson(match, root),
+                endpointSuffixes = match.stringList("endpointSuffix") + root.stringList("endpointSuffix"),
+                endpointHosts = (match.stringList("endpointHost") + root.stringList("endpointHost")).toSet(),
             )
-        }
     }
 }
 
@@ -346,7 +380,7 @@ private data class ThinkingModelMatcher(
             lastSegmentRegex.any { Regex(it, RegexOption.IGNORE_CASE).containsMatchIn(last) }
     }
 
-    private fun isEmpty(): Boolean =
+    fun isEmpty(): Boolean =
         modelIds.isEmpty() &&
             modelPrefix.isEmpty() &&
             modelContains.isEmpty() &&

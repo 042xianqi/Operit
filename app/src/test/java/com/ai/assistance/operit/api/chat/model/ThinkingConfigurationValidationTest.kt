@@ -27,7 +27,9 @@ class ThinkingConfigurationValidationTest {
         for (rule in listOf(
             """{"control":"toggle_only","enable":[{"path":"","value":true}]}""",
             """{"control":"toggle_only","enable":[{"path":"a..b","value":true}]}""",
-            """{"control":"toggle_only","match":{"modelRegex":["["]}}"""
+            """{"control":"toggle_only","match":{"modelRegex":["["]}}""",
+            """{"control":"toggle_only","match":{"modelId":["one"]},"alternativeMatches":[{"modelRegex":["["]}]}""",
+            """{"control":"toggle_only","match":{"modelId":["one"]},"alternativeMatches":[{}]}"""
         )) {
             assertThrows(IllegalArgumentException::class.java) {
                 ThinkingQualityMappingRegistry.validateConfigurations("[$rule]")

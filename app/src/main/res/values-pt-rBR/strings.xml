@@ -8472,4 +8472,7 @@
     <string name="workspace_editor_matching_bracket">Ir para o delimitador correspondente</string>
     <string name="studio_project_options">Opções do projeto</string>
     <string name="studio_source_problem">Detalhes do problema</string>
+    <string name="thinking_config_rule_name">Nome da regra de raciocínio</string>
+    <string name="thinking_config_rule_unnamed">Regra de raciocínio sem nome</string>
+    <string name="thinking_config_match_alternative">Condição de correspondência %1$d</string>
 </resources>

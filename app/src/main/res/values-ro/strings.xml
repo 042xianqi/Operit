@@ -7732,6 +7732,9 @@
     <string name="long_pasted_text_threshold">Prag de conversie</string>
     <string name="long_pasted_text_threshold_desc">Când textul lipit depășește acest număr de caractere, este convertit în fișier</string>
     <string name="long_pasted_text_threshold_unit">caractere</string>
+    <string name="thinking_config_rule_name">Numele regulii de raționament</string>
+    <string name="thinking_config_rule_unnamed">Regulă de raționament fără nume</string>
+    <string name="thinking_config_match_alternative">Condiție de potrivire %1$d</string>
     <string name="thinking_config_title">Configurare gândire</string>
     <string name="thinking_config_subtitle">Potrivește parametrii de gândire în ordinea regulilor; prima regulă care se potrivește este aplicată</string>
     <string name="thinking_config_rule_order_hint">Regulile sunt potrivite de sus în jos cu modelul; prima regulă activată și potrivită este aplicată. Folosiți săgețile din dreapta fiecărei reguli pentru a ajusta ordinea.</string>

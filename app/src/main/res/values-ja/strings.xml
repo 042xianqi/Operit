@@ -2798,6 +2798,9 @@
     <string name="settings_speech_services">音声サービスの設定</string>
     <string name="settings_speech_services_subtitle">TTS/STTサービス設定</string>
     <string name="settings_custom_headers_subtitle">APIリクエストヘッダフィールドの設定</string>
+    <string name="thinking_config_rule_name">思考ルール名</string>
+    <string name="thinking_config_rule_unnamed">名前のない思考ルール</string>
+    <string name="thinking_config_match_alternative">一致条件 %1$d</string>
     <string name="thinking_config_title">構成を考える</string>
     <string name="thinking_config_subtitle">思考パラメータをルール順に合わせると最初のヒットが有効となります。</string>
     <string name="thinking_config_rule_order_hint">ルールは上から下の順にモデルと一致し、最初に有効化されてヒットしたルールが有効になります。各ルールの右側にある矢印を使用して順序を調整します。</string>

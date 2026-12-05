@@ -8479,4 +8479,7 @@
     <string name="workspace_editor_matching_bracket">짝 괄호로 이동</string>
     <string name="studio_project_options">프로젝트 옵션</string>
     <string name="studio_source_problem">문제 세부정보</string>
+    <string name="thinking_config_rule_name">사고 규칙 이름</string>
+    <string name="thinking_config_rule_unnamed">이름 없는 사고 규칙</string>
+    <string name="thinking_config_match_alternative">일치 조건 %1$d</string>
 </resources>

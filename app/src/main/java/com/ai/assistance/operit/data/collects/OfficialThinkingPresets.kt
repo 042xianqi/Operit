@@ -31,22 +31,25 @@ internal object OfficialThinkingPresets {
     private fun openAiRules() = buildList<JSONObject> {
         fun addModel(
             id: String,
+            name: String,
             models: List<String>,
             efforts: List<String>,
-            chat: Boolean = true,
+            chatProviders: List<String> = openAiChat,
             canDisable: Boolean = false,
             proMode: Boolean = false,
+            responsesModels: List<String> = models,
+            responsesName: String = name,
         ) {
-            if (chat) {
+            if (chatProviders.isNotEmpty()) {
                 add(rule(
-                    "openai-chat-$id", openAiChat, models, "reasoning_effort",
+                    "openai-chat-$id", name, chatProviders, models, "reasoning_effort",
                     options = efforts.map(::option),
                     required = !canDisable,
                     disable = if (canDisable) listOf(action("reasoning_effort", "none")) else emptyList(),
                 ))
             }
             add(rule(
-                "openai-responses-$id", openAiResponses, models, "reasoning.effort",
+                "openai-responses-$id", responsesName, openAiResponses, responsesModels, "reasoning.effort",
                 options = efforts.map(::option) + if (proMode) efforts.map { effort ->
                     option(effort, "pro-$effort", "Pro · $effort", listOf(action("reasoning.mode", "pro")))
                 } else emptyList(),
@@ -55,46 +58,55 @@ internal object OfficialThinkingPresets {
                 disable = if (canDisable) listOf(action("reasoning.effort", "none")) else emptyList(),
             ))
         }
-        addModel("latest-required", dated("gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol"), fullEfforts, proMode = true)
-        addModel("latest-optional", dated("gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-terra"), fullEfforts, canDisable = true, proMode = true)
-        addModel("extra-optional", dated("gpt-5.2", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.5"), extraEfforts, canDisable = true)
-        addModel("pro", dated("gpt-5.2-pro", "gpt-5.4-pro", "gpt-5.5-pro"), extraEfforts.drop(1), chat = false)
-        addModel("codex", listOf("gpt-5[.]3-codex"), extraEfforts, chat = false)
-        addModel("optional", dated("gpt-5.1"), baseEfforts, canDisable = true)
-        addModel("gpt-5", dated("gpt-5", "gpt-5-mini", "gpt-5-nano"), listOf("minimal") + baseEfforts)
-        addModel("o3", dated("o3"), baseEfforts)
-        addModel("o3-pro", dated("o3-pro"), baseEfforts, chat = false)
-        addModel("fixed-high", dated("gpt-5-pro"), listOf("high"), chat = false)
+        addModel("latest-required", "GPT-6 Astra / 6.1 Sol / 6.2 Astra / 6.2 Sol", dated("gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol"), fullEfforts, proMode = true)
+        addModel("latest-optional", "GPT-5.6 Luna / Sol / Terra · GPT-6 Luna / Sol · 6.1 Terra", dated("gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-terra"), fullEfforts, canDisable = true, proMode = true)
+        addModel("extra-optional", "GPT-5.2 / 5.4 / 5.5", dated("gpt-5.2", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.5"), extraEfforts, canDisable = true)
+        addModel("pro", "GPT-5.2 / 5.4 / 5.5 Pro", dated("gpt-5.2-pro", "gpt-5.4-pro", "gpt-5.5-pro"), extraEfforts.drop(1), chatProviders = emptyList())
+        addModel("codex", "GPT-5.3 Codex", listOf("gpt-5[.]3-codex"), extraEfforts, chatProviders = emptyList())
+        addModel("optional", "GPT-5.1", dated("gpt-5.1"), baseEfforts, canDisable = true)
+        addModel("gpt-5", "GPT-5 / mini / nano", dated("gpt-5", "gpt-5-mini", "gpt-5-nano"), listOf("minimal") + baseEfforts)
+        addModel(
+            "o3", "o3", dated("o3"), baseEfforts,
+            chatProviders = listOf("OPENAI"),
+            responsesModels = dated("o3", "o3-pro"),
+            responsesName = "o3 / o3 Pro",
+        )
+        add(rule(
+            "openai-chat-o3-grok-45", "o3 / Grok 4.5", listOf("OPENAI_GENERIC"), dated("o3"),
+            "reasoning_effort", baseEfforts.map(::option), required = true,
+            alternativeMatches = listOf(modelMatch(listOf("grok-4[.]5"), listOf("/chat/completions"))),
+        ))
+        addModel("fixed-high", "GPT-5 Pro", dated("gpt-5-pro"), listOf("high"), chatProviders = emptyList())
     }
 
     // https://ai.google.dev/gemini-api/docs/generate-content/thinking
     private fun geminiRules() = buildList<JSONObject> {
         val google = listOf("GOOGLE", "GEMINI_GENERIC")
-        fun addLevels(id: String, models: List<String>, levels: List<String>) {
+        fun addLevels(id: String, name: String, models: List<String>, levels: List<String>) {
             add(rule(
-                "gemini-$id", google, models, GEMINI_LEVEL,
+                "gemini-$id", name, google, models, GEMINI_LEVEL,
                 options = levels.map { option(it.uppercase(Locale.US)) },
                 required = true,
                 enable = listOf(action(GEMINI_THOUGHTS, true)),
             ))
         }
-        addLevels("4-neon-hydrogen", listOf("gemini-4-(neon|hydrogen)"), extraEfforts)
+        addLevels("4-neon-hydrogen", "Gemini 4 Neon / Hydrogen", listOf("gemini-4-(neon|hydrogen)"), extraEfforts)
         // 2.5 Pro 和 3.7 Flash 的 Google 直连别名已指向 3.8 Flash。
-        addLevels("standard-levels", listOf("gemini-4-(carbon|argon)", "gemini-3[.](7|8)-flash", "gemini-2[.]5-pro", "gemini-3[.]1-pro-preview(?:-customtools)?"), baseEfforts)
+        addLevels("standard-levels", "Gemini 4 Carbon / Argon · Gemini Flash / Pro · LOW–HIGH", listOf("gemini-4-(carbon|argon)", "gemini-3[.](7|8)-flash", "gemini-2[.]5-pro", "gemini-3[.]1-pro-preview(?:-customtools)?"), baseEfforts)
         // 2.5 Flash 的 Google 直连别名已指向 3.5 Flash-Lite。
-        addLevels("minimal-levels", listOf("gemini-3[.]6-flash", "gemini-3[.]5-flash(?:-lite)?", "gemini-3[.]1-flash-lite", "gemini-3-flash-preview", "gemini-2[.]5-flash", "gemini-robotics-er-2-preview"), listOf("minimal") + baseEfforts)
-        addLevels("flash-lite-image", listOf("gemini-3[.]1-flash-lite-image"), listOf("minimal", "high"))
-        fun addBudget(id: String, models: List<String>, minimum: Int) {
+        addLevels("minimal-levels", "Gemini Flash / Lite / Robotics · MINIMAL–HIGH", listOf("gemini-3[.]6-flash", "gemini-3[.]5-flash(?:-lite)?", "gemini-3[.]1-flash-lite", "gemini-3-flash-preview", "gemini-2[.]5-flash", "gemini-robotics-er-2-preview"), listOf("minimal") + baseEfforts)
+        addLevels("flash-lite-image", "Gemini 3.1 Flash-Lite Image", listOf("gemini-3[.]1-flash-lite-image"), listOf("minimal", "high"))
+        fun addBudget(id: String, name: String, models: List<String>, minimum: Int) {
             add(rule(
-                "gemini-$id", google, models, GEMINI_BUDGET,
+                "gemini-$id", name, google, models, GEMINI_BUDGET,
                 options = (listOf(minimum, 1024, 4096, 8192, 16_384, 24_576).distinct()).map { option(it) } +
                     option(-1, "-1", "Dynamic (-1)"),
                 enable = listOf(action(GEMINI_THOUGHTS, true)),
                 disable = listOf(action(GEMINI_THOUGHTS, false), action(GEMINI_BUDGET, 0)),
             ))
         }
-        addBudget("25-flash-lite-budget", listOf("gemini-2[.]5-flash-lite(?:-preview-09-2025)?"), 512)
-        addBudget("robotics-16-budget", listOf("gemini-robotics-er-1[.]6-preview"), 1)
+        addBudget("25-flash-lite-budget", "Gemini 2.5 Flash-Lite · Token Budget", listOf("gemini-2[.]5-flash-lite(?:-preview-09-2025)?"), 512)
+        addBudget("robotics-16-budget", "Gemini Robotics ER 1.6 · Token Budget", listOf("gemini-robotics-er-1[.]6-preview"), 1)
     }
 
     // https://platform.claude.com/docs/en/build-with-claude/effort
@@ -102,26 +114,26 @@ internal object OfficialThinkingPresets {
         val claude = listOf("ANTHROPIC", "ANTHROPIC_GENERIC")
         val adaptive = listOf(action("thinking.type", "adaptive"), action("thinking.display", "summarized"))
         val off = listOf(action("thinking.type", "disabled"))
-        fun addEffort(id: String, models: List<String>, efforts: List<String>, offActions: List<JSONObject> = off) {
+        fun addEffort(id: String, name: String, models: List<String>, efforts: List<String>, offActions: List<JSONObject> = off) {
             add(rule(
-                "claude-$id", claude, models, "output_config.effort",
+                "claude-$id", name, claude, models, "output_config.effort",
                 options = efforts.map(::option), required = offActions.isEmpty(),
                 enable = adaptive, disable = offActions,
             ))
         }
-        addEffort("always-adaptive", listOf("claude-(?:fable|mythos)-5(?:-[12])?", "claude-mythos-preview", "claude-opus-5-5"), fullEfforts, emptyList())
-        addEffort("sonnet-55", listOf("claude-sonnet-5-5"), fullEfforts, listOf(action("thinking.type", "between_tools")))
-        addEffort("opus-sonnet-haiku", listOf("claude-opus-(?:5|4[-.][78])", "claude-sonnet-5", "claude-haiku-5-5"), fullEfforts)
-        addEffort("46", listOf("claude-(?:opus|sonnet)-4[-.]6"), baseEfforts + "max")
+        addEffort("always-adaptive", "Claude Fable / Mythos / Opus 5.5", listOf("claude-(?:fable|mythos)-5(?:-[12])?", "claude-mythos-preview", "claude-opus-5-5"), fullEfforts, emptyList())
+        addEffort("sonnet-55", "Claude Sonnet 5.5", listOf("claude-sonnet-5-5"), fullEfforts, listOf(action("thinking.type", "between_tools")))
+        addEffort("opus-sonnet-haiku", "Claude Opus 4.7–5 / Sonnet 5 / Haiku 5.5", listOf("claude-opus-(?:5|4[-.][78])", "claude-sonnet-5", "claude-haiku-5-5"), fullEfforts)
+        addEffort("46", "Claude Opus / Sonnet 4.6", listOf("claude-(?:opus|sonnet)-4[-.]6"), baseEfforts + "max")
         // Messages 的手动预算必须低于 max_tokens，默认请求允许选择到 8192。
         val budgets = listOf(1024, 4096, 8192)
         add(rule(
-            "claude-haiku-45-budget", claude, listOf("claude-haiku-4-5(?:-20251001)?", "claude-haiku-4[.]5"), "thinking.budget_tokens",
+            "claude-haiku-45-budget", "Claude Haiku 4.5 · Token Budget", claude, listOf("claude-haiku-4-5(?:-20251001)?", "claude-haiku-4[.]5"), "thinking.budget_tokens",
             options = budgets.map { option(it) },
             enable = listOf(action("thinking.type", "enabled")), disable = off,
         ))
         add(rule(
-            "claude-opus-45-budget-effort", claude, listOf("claude-opus-4-5(?:-20251101)?", "claude-opus-4[.]5"), "thinking.budget_tokens",
+            "claude-opus-45-budget-effort", "Claude Opus 4.5 · Budget / Effort", claude, listOf("claude-opus-4-5(?:-20251101)?", "claude-opus-4[.]5"), "thinking.budget_tokens",
             options = budgets.map { option(it) } + baseEfforts.map { effort ->
                 option(1024, "effort-$effort", "Effort · $effort", listOf(action("output_config.effort", effort)))
             },
@@ -131,31 +143,40 @@ internal object OfficialThinkingPresets {
 
     // https://docs.grok.com/developers/model-capabilities/text/reasoning
     private fun grokRules() = buildList<JSONObject> {
-        fun addEffort(id: String, models: List<String>, efforts: List<String>, canDisable: Boolean = false) {
+        fun addEffort(
+            id: String,
+            name: String,
+            models: List<String>,
+            efforts: List<String>,
+            canDisable: Boolean = false,
+            chatProviders: List<String> = listOf("XAI", "OPENAI_GENERIC"),
+            responsesModels: List<String> = models,
+            responsesName: String = name,
+        ) {
             val options = efforts.map(::option)
             add(rule(
-                "grok-chat-$id", listOf("XAI", "OPENAI_GENERIC"), models, "reasoning_effort", options,
+                "grok-chat-$id", "$name · Chat", chatProviders, models, "reasoning_effort", options,
                 endpointSuffix = listOf("/chat/completions"),
                 required = !canDisable,
                 disable = if (canDisable) listOf(action("reasoning_effort", "none")) else emptyList(),
             ))
             add(rule(
-                "grok-responses-$id", listOf("XAI", "OPENAI_RESPONSES_GENERIC"), models, "reasoning.effort", options,
+                "grok-responses-$id", "$responsesName · Responses", listOf("XAI", "OPENAI_RESPONSES_GENERIC"),
+                responsesModels, "reasoning.effort", options,
                 endpointSuffix = listOf("/responses"),
                 required = !canDisable,
                 disable = if (canDisable) listOf(action("reasoning.effort", "none")) else emptyList(),
             ))
         }
-        addEffort("46-47", listOf("grok-4[.][67]"), extraEfforts)
-        addEffort("45", listOf("grok-4[.]5"), baseEfforts)
-        addEffort("43", listOf("grok-4[.]3"), listOf("low", "medium"), canDisable = true)
+        addEffort(
+            "46-47", "Grok 4.6 / 4.7", listOf("grok-4[.][67]"), extraEfforts,
+            responsesModels = listOf("grok-4[.][67]", "grok-4[.]20-multi-agent(?:-0309)?"),
+            responsesName = "Grok 4.6 / 4.7 / 4.20 Multi-Agent",
+        )
+        addEffort("45", "Grok 4.5", listOf("grok-4[.]5"), baseEfforts, chatProviders = listOf("XAI"))
+        addEffort("43", "Grok 4.3", listOf("grok-4[.]3"), listOf("low", "medium"), canDisable = true)
         add(rule(
-            "grok-responses-multi-agent", listOf("XAI", "OPENAI_RESPONSES_GENERIC"),
-            listOf("grok-4[.]20-multi-agent(?:-0309)?"), "reasoning.effort", extraEfforts.map(::option), required = true,
-            endpointSuffix = listOf("/responses"),
-        ))
-        add(rule(
-            "grok-420-fixed-reasoning", listOf("XAI", "OPENAI_RESPONSES_GENERIC"),
+            "grok-420-fixed-reasoning", "Grok 4.20 Reasoning", listOf("XAI", "OPENAI_RESPONSES_GENERIC"),
             listOf("grok-4[.]20(?:-0309)?-reasoning"), "", required = true,
         ))
     }
@@ -164,8 +185,14 @@ internal object OfficialThinkingPresets {
         id.replace(".", "[.]") + "(?:-[0-9]{4}-[0-9]{2}-[0-9]{2})?"
     }
 
+    private fun modelMatch(models: List<String>, endpointSuffix: List<String>): JSONObject = JSONObject().apply {
+        put("lastSegmentRegex", JSONArray(models.map { "^(?:$it)$" }))
+        if (endpointSuffix.isNotEmpty()) put("endpointSuffix", JSONArray(endpointSuffix))
+    }
+
     private fun rule(
         id: String,
+        name: String,
         providers: List<String>,
         models: List<String>,
         path: String,
@@ -174,13 +201,13 @@ internal object OfficialThinkingPresets {
         enable: List<JSONObject> = emptyList(),
         disable: List<JSONObject> = emptyList(),
         endpointSuffix: List<String> = emptyList(),
+        alternativeMatches: List<JSONObject> = emptyList(),
     ): JSONObject = JSONObject().apply {
         put("id", id)
+        put("name", name)
         put("providers", JSONArray(providers))
-        put("match", JSONObject().apply {
-            put("lastSegmentRegex", JSONArray(models.map { "^(?:$it)$" }))
-            if (endpointSuffix.isNotEmpty()) put("endpointSuffix", JSONArray(endpointSuffix))
-        })
+        put("match", modelMatch(models, endpointSuffix))
+        if (alternativeMatches.isNotEmpty()) put("alternativeMatches", JSONArray(alternativeMatches))
         put("control", if (options.isEmpty()) "toggle_only" else "levels")
         put("parameterLabel", path)
         if (options.isNotEmpty()) put("options", JSONArray(options))

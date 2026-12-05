@@ -4,5 +4,6 @@
 
 1. [官方目录与请求契约](01_official_contracts.md)
 2. [配置升级与验收](02_verification.md)
+3. [预设名称与合并](03_preset_names.md)
 
 操作入口参见[思考规则、档位和模型连接测试](../../../doc-src/dev-core/thinking_configuration.md)。

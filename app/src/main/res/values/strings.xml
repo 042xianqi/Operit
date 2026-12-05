@@ -3273,6 +3273,9 @@
     <string name="settings_speech_services_subtitle">TTS/STT服务设置</string>
     <string name="settings_custom_headers">自定义请求头</string>
     <string name="settings_custom_headers_subtitle">API请求头字段配置</string>
+    <string name="thinking_config_rule_name">思考配置名称</string>
+    <string name="thinking_config_rule_unnamed">未命名思考配置</string>
+    <string name="thinking_config_match_alternative">匹配条件 %1$d</string>
     <string name="thinking_config_title">思考配置</string>
     <string name="thinking_config_subtitle">按规则顺序匹配思考参数，首条命中生效</string>
     <string name="thinking_config_rule_order_hint">规则会从上到下依次匹配模型，第一条启用且命中的规则生效。使用每条规则右侧的箭头调整顺序。</string>
