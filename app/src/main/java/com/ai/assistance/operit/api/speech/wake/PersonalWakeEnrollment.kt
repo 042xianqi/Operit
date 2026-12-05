@@ -2,14 +2,11 @@ package com.ai.assistance.operit.api.speech.wake
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
+import com.ai.assistance.operit.api.speech.audio.OnnxSileroVad
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
-import com.ai.assistance.operit.api.speech.audio.OnnxSileroVad
 
 object PersonalWakeEnrollment {
 
@@ -23,30 +20,13 @@ object PersonalWakeEnrollment {
         val sampleRate = 16000
         val frameSize = 512
 
-        val minBufferSize = AudioRecord.getMinBufferSize(
-            sampleRate,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-
-        val audioRecord = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
-            sampleRate,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            (minBufferSize.coerceAtLeast(frameSize) * 2)
-        )
-
-        val vad = OnnxSileroVad(
-            context = context.applicationContext,
+        withPersonalWakeCapture(
+            context = context,
             sampleRate = sampleRate,
             frameSize = frameSize,
-            mode = OnnxSileroVad.Mode.NORMAL,
+            vadMode = OnnxSileroVad.Mode.NORMAL,
             speechDurationMs = 60,
-            silenceDurationMs = 300,
-        )
-
-        try {
+        ) { audioRecord, vad ->
             val buffer = ShortArray(frameSize)
             val speech = ArrayList<Short>()
 
@@ -58,7 +38,7 @@ object PersonalWakeEnrollment {
             audioRecord.startRecording()
 
             while (true) {
-                // 切换页签时中止采集，并由 finally 释放麦克风。
+                // 切换页签时中止采集，并释放麦克风。
                 coroutineContext.ensureActive()
                 val now = System.currentTimeMillis()
                 if (now - startedAt > maxRecordMs) break
@@ -83,27 +63,14 @@ object PersonalWakeEnrollment {
                 }
             }
 
-            if (!seenSpeech) return@withContext null
-            if (speechMs < minSpeechMs) return@withContext null
+            if (!seenSpeech) return@withPersonalWakeCapture null
+            if (speechMs < minSpeechMs) return@withPersonalWakeCapture null
 
             val pcm = ShortArray(speech.size)
             for (i in pcm.indices) {
                 pcm[i] = speech[i]
             }
             PersonalWakeFeatureExtractor.extractFeatures(pcm, pcm.size)
-        } finally {
-            try {
-                audioRecord.stop()
-            } catch (_: Exception) {
-            }
-            try {
-                audioRecord.release()
-            } catch (_: Exception) {
-            }
-            try {
-                vad.close()
-            } catch (_: Exception) {
-            }
         }
     }
 }
