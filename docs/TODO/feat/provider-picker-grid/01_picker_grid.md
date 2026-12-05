@@ -7,3 +7,5 @@
 `ApiProviderPickerAndroidTest` 检查手机两列布局、大字号单列、长名称的渲染边界、插件分组与选择回执，以及搜索和清空。设备执行待验收。
 
 [DONE]
+
+Grok 使用 Operit2 的方形 xAI 标识，加载后随主题前景色着色。[上游 SVG](https://github.com/AAswordman/Operit2/blob/16117c5880dc7396cb8a9beac019d352f3fa8290/apps/flutter/app/assets/model_logos/XAI.svg)
