@@ -16,14 +16,12 @@ import android.annotation.SuppressLint
 import androidx.annotation.StringRes
 import com.ai.assistance.operit.util.logging.AppLogger
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.ai.assistance.operit.ui.theme.script.text.ThemeBasicTextField as BasicTextField
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -137,44 +135,6 @@ private fun ProviderRegionWarningType.messageResource(): Int =
         ProviderRegionWarningType.OVERSEAS -> R.string.overseas_provider_warning
         ProviderRegionWarningType.INTERNATIONAL_PROXY -> R.string.international_proxy_provider_warning
     }
-
-private data class ProviderSelectionOption(
-    val id: String,
-    val displayName: String
-)
-
-private data class ProviderSelectionGroup(
-    @StringRes val titleResId: Int,
-    val providers: List<ProviderSelectionOption>
-)
-
-private val genericCompatibleProviderOrder =
-    listOf(
-        ApiProviderType.OPENAI_GENERIC,
-        ApiProviderType.OPENAI_RESPONSES_GENERIC,
-        ApiProviderType.GEMINI_GENERIC,
-        ApiProviderType.ANTHROPIC_GENERIC
-    )
-
-private val modelAggregationProviderOrder =
-    listOf(
-        ApiProviderType.SILICONFLOW,
-        ApiProviderType.OPENROUTER,
-        ApiProviderType.OPENCODE,
-        ApiProviderType.FOUR_ROUTER,
-        ApiProviderType.NVIDIA,
-        ApiProviderType.PPINFRA,
-        ApiProviderType.NOVITA
-    )
-
-private val localModelProviderOrder =
-    listOf(
-        ApiProviderType.LMSTUDIO,
-        ApiProviderType.OLLAMA,
-        ApiProviderType.OPENAI_LOCAL,
-        ApiProviderType.MNN,
-        ApiProviderType.LLAMA_CPP
-    )
 
 @Composable
 @SuppressLint("MissingPermission")
@@ -694,17 +654,18 @@ fun ModelApiSettingsSection(
 
             if (showApiProviderDialog) {
                 ApiProviderDialog(
+                        selectedProviderTypeId = selectedProviderTypeId,
                         onDismissRequest = { showApiProviderDialog = false },
-                        onProviderSelected = { provider ->
-                            selectedProviderTypeId = provider.id
+                        onProviderSelected = { providerId ->
+                            selectedProviderTypeId = providerId
 
                             // 对有默认模型名的供应商，视为“有强制内容”：切换时总是重置为该供应商默认模型名
-                            val hasForcedModelName = getDefaultModelName(provider.id).isNotEmpty()
+                            val hasForcedModelName = getDefaultModelName(providerId).isNotEmpty()
                             if (hasForcedModelName) {
-                                modelNameInput = getDefaultModelName(provider.id)
+                                modelNameInput = getDefaultModelName(providerId)
                             } else if (modelNameInput.isEmpty() || isDefaultModelName(modelNameInput)) {
                                 // 通用/无默认模型名的供应商仍沿用旧逻辑
-                                modelNameInput = getDefaultModelName(provider.id)
+                                modelNameInput = getDefaultModelName(providerId)
                             }
 
                             showApiProviderDialog = false
@@ -1898,57 +1859,6 @@ internal fun getProviderDisplayName(providerTypeId: String, context: android.con
     return ToolPkgAiProviderRegistry.get(providerTypeId)?.displayName ?: providerTypeId
 }
 
-private fun providerSelectionOptions(
-    providers: List<ApiProviderType>,
-    context: android.content.Context
-): List<ProviderSelectionOption> =
-    providers.map { provider ->
-        ProviderSelectionOption(
-            id = provider.name,
-            displayName = getBuiltInProviderDisplayName(provider, context)
-        )
-    }
-
-private fun getProviderSelectionGroups(context: android.content.Context): List<ProviderSelectionGroup> {
-    val groupedProviders =
-        (genericCompatibleProviderOrder + modelAggregationProviderOrder + localModelProviderOrder).toSet()
-    val dedicatedProviders =
-        ApiProviderType.values().filter { provider -> provider !in groupedProviders }
-
-    val toolPkgProviders =
-        ToolPkgAiProviderRegistry.list().map { provider ->
-            ProviderSelectionOption(
-                id = provider.providerId,
-                displayName = provider.displayName
-            )
-        }
-
-    return listOf(
-        ProviderSelectionGroup(
-            titleResId = R.string.provider_section_generic_compatible,
-            providers = providerSelectionOptions(genericCompatibleProviderOrder, context)
-        ),
-        ProviderSelectionGroup(
-            titleResId = R.string.provider_section_proprietary,
-            providers = providerSelectionOptions(dedicatedProviders, context) + toolPkgProviders
-        ),
-        ProviderSelectionGroup(
-            titleResId = R.string.provider_section_aggregation,
-            providers = providerSelectionOptions(modelAggregationProviderOrder, context)
-        ),
-        ProviderSelectionGroup(
-            titleResId = R.string.provider_section_local,
-            providers = providerSelectionOptions(localModelProviderOrder, context)
-        )
-    )
-}
-
-private fun ProviderSelectionOption.matches(query: String): Boolean {
-    return displayName.contains(query, ignoreCase = true) ||
-        id.contains(query, ignoreCase = true)
-}
-
-
 @Composable
 internal fun SettingsSectionHeader(
         icon: ImageVector,
@@ -2395,237 +2305,5 @@ private fun forwardTypeName(type: Int): String {
         6 -> "OpenGL"
         7 -> "Vulkan"
         else -> "CPU"
-    }
-}
-
-@Composable
-private fun ApiProviderDialog(
-        onDismissRequest: () -> Unit,
-        onProviderSelected: (ProviderSelectionOption) -> Unit
-) {
-    val context = LocalContext.current
-    val providerGroups = remember { getProviderSelectionGroups(context) }
-    var searchQuery by remember { mutableStateOf("") }
-    
-    val filteredProviderGroups = remember(searchQuery, providerGroups) {
-        val normalizedQuery = searchQuery.trim()
-        if (normalizedQuery.isEmpty()) {
-            providerGroups
-        } else {
-            providerGroups
-                .map { group ->
-                    group.copy(
-                        providers = group.providers.filter { provider ->
-                            provider.matches(normalizedQuery)
-                        }
-                    )
-                }
-                .filter { group -> group.providers.isNotEmpty() }
-        }
-    }
-
-    Dialog(onDismissRequest = onDismissRequest) {
-        Surface(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
-                shape = MaterialTheme.shapes.extraLarge,
-                tonalElevation = 6.dp,
-                shadowElevation = 8.dp
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                // 标题和搜索框
-                Text(
-                        stringResource(R.string.select_api_provider_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                )
-                
-                // 搜索框
-                OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text(stringResource(R.string.search_providers), fontSize = 14.sp) },
-                        leadingIcon = {
-                            Icon(
-                                    Icons.Default.Search,
-                                    contentDescription = stringResource(R.string.search),
-                                    modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(
-                                        onClick = { searchQuery = "" },
-                                        modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                            Icons.Default.Clear,
-                                            contentDescription = stringResource(R.string.clear),
-                                            modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                        shape = RoundedCornerShape(8.dp)
-                )
-
-                // 提供商列表
-                androidx.compose.foundation.lazy.LazyColumn(
-                        modifier = Modifier.weight(1f)
-                ) {
-                    filteredProviderGroups.forEachIndexed { groupIndex, group ->
-                        item(key = "provider-section-${group.titleResId}") {
-                            Text(
-                                text = stringResource(group.titleResId),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier =
-                                    Modifier.padding(
-                                        start = 4.dp,
-                                        top = if (groupIndex == 0) 0.dp else 12.dp,
-                                        bottom = 4.dp
-                                    )
-                            )
-                        }
-
-                        items(
-                            count = group.providers.size,
-                            key = { index -> group.providers[index].id }
-                        ) { index ->
-                            val provider = group.providers[index]
-                            // 美化的提供商选项
-                            Surface(
-                                    modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 4.dp)
-                                            .clickable { onProviderSelected(provider) },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                            ) {
-                                Row(
-                                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 16.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    // 提供商图标（优先显示品牌 Logo，缺失时回退到首字母色块）
-                                    val providerLogo =
-                                            rememberProviderLogoPainter(provider.id, 32.dp)
-                                    if (providerLogo != null) {
-                                        Box(
-                                                modifier = Modifier
-                                                        .size(32.dp)
-                                                        .background(
-                                                                getProviderColor(provider.id).copy(alpha = 0.14f),
-                                                                CircleShape
-                                                        ),
-                                                contentAlignment = Alignment.Center
-                                        ) {
-                                            Image(
-                                                    painter = providerLogo,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(24.dp),
-                                            )
-                                        }
-                                    } else {
-                                        Box(
-                                                modifier = Modifier
-                                                        .size(32.dp)
-                                                        .background(
-                                                                getProviderColor(provider.id),
-                                                                CircleShape
-                                                        ),
-                                                contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                    text = provider.displayName.firstOrNull()?.toString() ?: "?",
-                                                    color = MaterialTheme.colorScheme.onPrimary,
-                                                    style = MaterialTheme.typography.bodyLarge,
-                                                    fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.width(16.dp))
-
-                                    Text(
-                                            text = provider.displayName,
-                                            style = MaterialTheme.typography.bodyLarge
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                
-                // 底部按钮
-                Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                        horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismissRequest) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                }
-            }
-        }
-    }
-}
-
-// 为不同提供商生成不同的颜色
-@Composable
-private fun getProviderColor(providerTypeId: String): androidx.compose.ui.graphics.Color {
-    val provider = ApiProviderType.fromProviderTypeId(providerTypeId)
-    if (provider == null) {
-        val palette = listOf(
-            MaterialTheme.colorScheme.primary,
-            MaterialTheme.colorScheme.secondary,
-            MaterialTheme.colorScheme.tertiary,
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.secondaryContainer
-        )
-        val paletteIndex = kotlin.math.abs(providerTypeId.lowercase().hashCode()) % palette.size
-        return palette[paletteIndex]
-    }
-    return when (provider) {
-        ApiProviderType.OPENAI -> MaterialTheme.colorScheme.primary
-        ApiProviderType.XAI -> MaterialTheme.colorScheme.primary.copy(alpha = 0.94f)
-        ApiProviderType.OPENAI_RESPONSES -> MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)
-        ApiProviderType.OPENAI_CODEX -> MaterialTheme.colorScheme.primary.copy(alpha = 0.98f)
-        ApiProviderType.ANTIGRAVITY -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.95f)
-        ApiProviderType.OPENAI_RESPONSES_GENERIC -> MaterialTheme.colorScheme.primary.copy(alpha = 0.88f)
-        ApiProviderType.OPENAI_GENERIC -> MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
-        ApiProviderType.ANTHROPIC -> MaterialTheme.colorScheme.tertiary
-        ApiProviderType.ANTHROPIC_GENERIC -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f)
-        ApiProviderType.GOOGLE -> MaterialTheme.colorScheme.secondary
-        ApiProviderType.GEMINI_GENERIC -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.9f)
-        ApiProviderType.BAIDU -> MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
-        ApiProviderType.ALIYUN -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.8f)
-        ApiProviderType.XUNFEI -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.8f)
-        ApiProviderType.ZHIPU -> MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-        ApiProviderType.BAICHUAN -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f)
-        ApiProviderType.MOONSHOT -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)
-        ApiProviderType.MIMO -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.66f)
-        ApiProviderType.DEEPSEEK -> MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-        ApiProviderType.MISTRAL -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f)
-        ApiProviderType.SILICONFLOW -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f)
-        ApiProviderType.OPENROUTER -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)
-        ApiProviderType.OPENCODE -> MaterialTheme.colorScheme.primary.copy(alpha = 0.68f)
-        ApiProviderType.FOUR_ROUTER -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.56f)
-        ApiProviderType.NOUS_PORTAL -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.52f)
-        ApiProviderType.INFINIAI -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-        ApiProviderType.ALIPAY_BAILING -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
-        ApiProviderType.DOUBAO -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
-        ApiProviderType.NVIDIA -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
-        ApiProviderType.LMSTUDIO -> MaterialTheme.colorScheme.tertiary
-        ApiProviderType.OLLAMA -> MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
-        ApiProviderType.OPENAI_LOCAL -> MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
-        ApiProviderType.MNN -> MaterialTheme.colorScheme.secondary
-        ApiProviderType.LLAMA_CPP -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.9f)
-        ApiProviderType.PPINFRA -> MaterialTheme.colorScheme.primaryContainer
-        ApiProviderType.NOVITA -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.75f)
-        ApiProviderType.MINIMAX -> MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
-        ApiProviderType.OTHER -> MaterialTheme.colorScheme.surfaceVariant
     }
 }
