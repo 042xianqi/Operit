@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.api.chat.model
 
 import android.content.Context
+import com.ai.assistance.operit.data.api.AntigravityThinkingVariants
 import com.ai.assistance.operit.data.config.model.ApiProviderType
 import com.ai.assistance.operit.data.config.model.ModelParameter
 import com.ai.assistance.operit.data.config.model.ParameterCategory
@@ -50,6 +51,7 @@ internal data class ThinkingQualityMapping(
     val disabledValue: String? = null,
     val enabledActions: List<ThinkingQualityJsonAction> = emptyList(),
     val disabledActions: List<ThinkingQualityJsonAction> = emptyList(),
+    val defaultOptionId: String = "",
 ) {
     companion object {
         fun toggleOnly(parameterLabel: String, reasoningRequired: Boolean = false): ThinkingQualityMapping =
@@ -67,11 +69,10 @@ internal data class ThinkingQualityMapping(
         require(options.isNotEmpty()) { "Thinking level configuration has no options" }
         if (preferred.isNotBlank() && optionFor(preferred) != null) return preferred
         if (fallback.isNotBlank() && optionFor(fallback) != null) return fallback
-        return options.first().id
+        return optionFor(defaultOptionId)?.id ?: options.first().id
     }
 
-    // Tests, functional calls and providers share the same selection contract. An empty
-    // preference deliberately selects the first configured level; values are never sorted.
+    // 优先使用已选择的档位，然后使用模型变体的默认值或规则首项。
     fun resolveRequest(
         enableThinking: Boolean,
         preferredOptionId: String = "",
@@ -120,7 +121,16 @@ internal object ThinkingQualityMappingRegistry {
         for (index in 0 until rules.length()) {
             val rule = ThinkingConfigurationRule.fromJson(rules.getJSONObject(index))
             if (rule.enabled && rule.matches(providerTypeId, modelName, apiEndpoint)) {
-                return ThinkingRuleMatch(index, rule.id, rule.toMapping())
+                val mapping = rule.toMapping()
+                val defaultOptionId = if (
+                    providerTypeId.equals(ApiProviderType.ANTIGRAVITY.name, ignoreCase = true) &&
+                    mapping.parameterLabel == AntigravityThinkingVariants.PARAMETER_PATH
+                ) {
+                    AntigravityThinkingVariants.defaultOptionId(modelName)
+                } else {
+                    ""
+                }
+                return ThinkingRuleMatch(index, rule.id, mapping.copy(defaultOptionId = defaultOptionId))
             }
         }
         return null

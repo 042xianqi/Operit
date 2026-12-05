@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.data.collects
 
+import com.ai.assistance.operit.data.api.AntigravityThinkingVariants
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
@@ -11,6 +12,10 @@ internal object OfficialThinkingPresets {
     private val fullEfforts = extraEfforts + "max"
     private val openAiChat = listOf("OPENAI", "OPENAI_GENERIC")
     private val openAiResponses = listOf("OPENAI_RESPONSES", "OPENAI_RESPONSES_GENERIC")
+    private val codexResponses = listOf("OPENAI_CODEX")
+    private val gptRequiredModels = listOf("gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol")
+    private val gptOptionalSolTerraModels = listOf("gpt-5.6-sol", "gpt-5.6-terra", "gpt-6-sol", "gpt-6.1-terra")
+    private val gptLunaModels = listOf("gpt-5.6-luna", "gpt-6-luna")
     private val responsesOutput = listOf(
         action("reasoning.summary", "auto"),
         action("include", JSONArray().put("reasoning.encrypted_content")),
@@ -22,7 +27,9 @@ internal object OfficialThinkingPresets {
 
     val rules: List<JSONObject> get() = buildList {
         addAll(openAiRules())
+        addAll(codexRules())
         addAll(geminiRules())
+        addAll(antigravityRules())
         addAll(claudeRules())
         addAll(grokRules())
     }
@@ -48,18 +55,13 @@ internal object OfficialThinkingPresets {
                     disable = if (canDisable) listOf(action("reasoning_effort", "none")) else emptyList(),
                 ))
             }
-            add(rule(
-                "openai-responses-$id", responsesName, openAiResponses, responsesModels, "reasoning.effort",
-                options = efforts.map(::option) + if (proMode) efforts.map { effort ->
-                    option(effort, "pro-$effort", "Pro · $effort", listOf(action("reasoning.mode", "pro")))
-                } else emptyList(),
-                required = !canDisable,
-                enable = responsesOutput,
-                disable = if (canDisable) listOf(action("reasoning.effort", "none")) else emptyList(),
+            add(responsesRule(
+                "openai-responses-$id", responsesName, openAiResponses, responsesModels, efforts,
+                canDisable = canDisable, proMode = proMode,
             ))
         }
-        addModel("latest-required", "GPT-6 Astra / 6.1 Sol / 6.2 Astra / 6.2 Sol", dated("gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol"), fullEfforts, proMode = true)
-        addModel("latest-optional", "GPT-5.6 Luna / Sol / Terra · GPT-6 Luna / Sol · 6.1 Terra", dated("gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-terra"), fullEfforts, canDisable = true, proMode = true)
+        addModel("latest-required", "GPT-6 Astra / 6.1 Sol / 6.2 Astra / 6.2 Sol", dated(*gptRequiredModels.toTypedArray()), fullEfforts, proMode = true)
+        addModel("latest-optional", "GPT-5.6 Luna / Sol / Terra · GPT-6 Luna / Sol · 6.1 Terra", dated(*(gptLunaModels + gptOptionalSolTerraModels).toTypedArray()), fullEfforts, canDisable = true, proMode = true)
         addModel("extra-optional", "GPT-5.2 / 5.4 / 5.5", dated("gpt-5.2", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.5"), extraEfforts, canDisable = true)
         addModel("pro", "GPT-5.2 / 5.4 / 5.5 Pro", dated("gpt-5.2-pro", "gpt-5.4-pro", "gpt-5.5-pro"), extraEfforts.drop(1), chatProviders = emptyList())
         addModel("codex", "GPT-5.3 Codex", listOf("gpt-5[.]3-codex"), extraEfforts, chatProviders = emptyList())
@@ -67,16 +69,43 @@ internal object OfficialThinkingPresets {
         addModel("gpt-5", "GPT-5 / mini / nano", dated("gpt-5", "gpt-5-mini", "gpt-5-nano"), listOf("minimal") + baseEfforts)
         addModel(
             "o3", "o3", dated("o3"), baseEfforts,
-            chatProviders = listOf("OPENAI"),
             responsesModels = dated("o3", "o3-pro"),
             responsesName = "o3 / o3 Pro",
         )
-        add(rule(
-            "openai-chat-o3-grok-45", "o3 / Grok 4.5", listOf("OPENAI_GENERIC"), dated("o3"),
-            "reasoning_effort", baseEfforts.map(::option), required = true,
-            alternativeMatches = listOf(modelMatch(listOf("grok-4[.]5"), listOf("/chat/completions"))),
-        ))
         addModel("fixed-high", "GPT-5 Pro", dated("gpt-5-pro"), listOf("high"), chatProviders = emptyList())
+    }
+
+    private fun responsesRule(
+        id: String,
+        name: String,
+        providers: List<String>,
+        models: List<String>,
+        efforts: List<String>,
+        canDisable: Boolean = false,
+        proMode: Boolean = false,
+    ): JSONObject = rule(
+        id, name, providers, models, "reasoning.effort",
+        options = efforts.map(::option) + if (proMode) efforts.map { effort ->
+            option(effort, "pro-$effort", "Pro · $effort", listOf(action("reasoning.mode", "pro")))
+        } else emptyList(),
+        required = !canDisable,
+        enable = responsesOutput,
+        disable = if (canDisable) listOf(action("reasoning.effort", "none")) else emptyList(),
+    )
+
+    // Codex 共用 Responses 字段。订阅模型目录独立限定 ultra，并统一使用标准模式。
+    private fun codexRules(): List<JSONObject> {
+        fun variants(ids: List<String>) = ids.map { it.replace(".", "[.]") + "(?:-fast)?" }
+        return listOf(
+            responsesRule(
+                "codex-ultra", "GPT-5.6 / GPT-6 · ultra", codexResponses,
+                variants(gptRequiredModels + gptOptionalSolTerraModels), fullEfforts + "ultra",
+            ),
+            responsesRule(
+                "codex-max", "GPT-5.6 Luna / GPT-6 Luna · max", codexResponses,
+                variants(gptLunaModels), fullEfforts,
+            ),
+        )
     }
 
     // https://ai.google.dev/gemini-api/docs/generate-content/thinking
@@ -107,6 +136,24 @@ internal object OfficialThinkingPresets {
         }
         addBudget("25-flash-lite-budget", "Gemini 2.5 Flash-Lite · Token Budget", listOf("gemini-2[.]5-flash-lite(?:-preview-09-2025)?"), 512)
         addBudget("robotics-16-budget", "Gemini Robotics ER 1.6 · Token Budget", listOf("gemini-robotics-er-1[.]6-preview"), 1)
+    }
+
+    // https://antigravity.google/docs/cli/commands/effort
+    private fun antigravityRules() = buildList<JSONObject> {
+        val provider = listOf("ANTIGRAVITY")
+        for (group in AntigravityThinkingVariants.groups) {
+            add(rule(
+                "antigravity-${group.id}-variant", group.name, provider, group.modelIds().map { it.replace(".", "[.]") },
+                AntigravityThinkingVariants.PARAMETER_PATH,
+                options = group.levels.map { level -> option(level, level.uppercase(Locale.ROOT)) },
+                required = true,
+                enable = if (group.includeThoughts) listOf(action(GEMINI_THOUGHTS, true)) else emptyList(),
+            ))
+        }
+        add(rule(
+            "antigravity-claude-46-fixed", "Claude Opus / Sonnet 4.6 Thinking", provider,
+            listOf("claude-(?:opus|sonnet)-4-6(?:-thinking)?"), "", required = true,
+        ))
     }
 
     // https://platform.claude.com/docs/en/build-with-claude/effort
@@ -149,19 +196,18 @@ internal object OfficialThinkingPresets {
             models: List<String>,
             efforts: List<String>,
             canDisable: Boolean = false,
-            chatProviders: List<String> = listOf("XAI", "OPENAI_GENERIC"),
             responsesModels: List<String> = models,
             responsesName: String = name,
         ) {
             val options = efforts.map(::option)
             add(rule(
-                "grok-chat-$id", "$name · Chat", chatProviders, models, "reasoning_effort", options,
+                "grok-chat-$id", "$name · Chat", listOf("XAI"), models, "reasoning_effort", options,
                 endpointSuffix = listOf("/chat/completions"),
                 required = !canDisable,
                 disable = if (canDisable) listOf(action("reasoning_effort", "none")) else emptyList(),
             ))
             add(rule(
-                "grok-responses-$id", "$responsesName · Responses", listOf("XAI", "OPENAI_RESPONSES_GENERIC"),
+                "grok-responses-$id", "$responsesName · Responses", listOf("XAI"),
                 responsesModels, "reasoning.effort", options,
                 endpointSuffix = listOf("/responses"),
                 required = !canDisable,
@@ -173,10 +219,10 @@ internal object OfficialThinkingPresets {
             responsesModels = listOf("grok-4[.][67]", "grok-4[.]20-multi-agent(?:-0309)?"),
             responsesName = "Grok 4.6 / 4.7 / 4.20 Multi-Agent",
         )
-        addEffort("45", "Grok 4.5", listOf("grok-4[.]5"), baseEfforts, chatProviders = listOf("XAI"))
+        addEffort("45", "Grok 4.5", listOf("grok-4[.]5"), baseEfforts)
         addEffort("43", "Grok 4.3", listOf("grok-4[.]3"), listOf("low", "medium"), canDisable = true)
         add(rule(
-            "grok-420-fixed-reasoning", "Grok 4.20 Reasoning", listOf("XAI", "OPENAI_RESPONSES_GENERIC"),
+            "grok-420-fixed-reasoning", "Grok 4.20 Reasoning", listOf("XAI"),
             listOf("grok-4[.]20(?:-0309)?-reasoning"), "", required = true,
         ))
     }
@@ -201,13 +247,11 @@ internal object OfficialThinkingPresets {
         enable: List<JSONObject> = emptyList(),
         disable: List<JSONObject> = emptyList(),
         endpointSuffix: List<String> = emptyList(),
-        alternativeMatches: List<JSONObject> = emptyList(),
     ): JSONObject = JSONObject().apply {
         put("id", id)
         put("name", name)
         put("providers", JSONArray(providers))
         put("match", modelMatch(models, endpointSuffix))
-        if (alternativeMatches.isNotEmpty()) put("alternativeMatches", JSONArray(alternativeMatches))
         put("control", if (options.isEmpty()) "toggle_only" else "levels")
         put("parameterLabel", path)
         if (options.isNotEmpty()) put("options", JSONArray(options))

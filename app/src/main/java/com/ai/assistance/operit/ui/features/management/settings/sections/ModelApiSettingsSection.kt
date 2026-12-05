@@ -616,31 +616,24 @@ fun ModelApiSettingsSection(
             isMnnProvider -> ModelListFetcher.getMnnLocalModels(context)
             isLlamaProvider -> ModelListFetcher.getLlamaLocalModels(context)
             isToolPkgProvider -> runCatching {
-                val service =
-                    AIServiceFactory.createService(
-                        config =
-                            config.copy(
-                                apiKey = apiKeyInput,
-                                apiEndpoint = apiEndpointInput,
-                                modelName = modelNameInput,
-                                apiProviderType = ApiProviderType.OTHER,
-                                apiProviderTypeId = selectedProviderTypeId,
-                                enableDirectImageProcessing = enableDirectImageProcessingInput,
-                                enableDirectAudioProcessing = enableDirectAudioProcessingInput,
-                                enableDirectVideoProcessing = enableDirectVideoProcessingInput,
-                                enableGoogleSearch = enableGoogleSearchInput,
-                                enableCodexWebSearch = enableCodexWebSearchInput,
-                                enableClaude1hPromptCache = enableClaude1hPromptCacheInput,
-                                enableToolCall = enableToolCallInput
-                            ),
-                        modelConfigManager = configManager,
-                        context = context
-                    )
-                try {
-                    service.getModelsList(context).getOrThrow()
-                } finally {
-                    service.release()
-                }
+                AIServiceFactory.listToolPkgModels(
+                    config =
+                        config.copy(
+                            apiKey = apiKeyInput,
+                            apiEndpoint = apiEndpointInput,
+                            modelName = modelNameInput,
+                            apiProviderType = ApiProviderType.OTHER,
+                            apiProviderTypeId = selectedProviderTypeId,
+                            enableDirectImageProcessing = enableDirectImageProcessingInput,
+                            enableDirectAudioProcessing = enableDirectAudioProcessingInput,
+                            enableDirectVideoProcessing = enableDirectVideoProcessingInput,
+                            enableGoogleSearch = enableGoogleSearchInput,
+                            enableCodexWebSearch = enableCodexWebSearchInput,
+                            enableClaude1hPromptCache = enableClaude1hPromptCacheInput,
+                            enableToolCall = enableToolCallInput
+                        ),
+                    context = context
+                )
             }
 
             else ->

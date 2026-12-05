@@ -3,6 +3,7 @@ package com.ai.assistance.operit.api.chat.llmprovider
 import android.content.Context
 import com.ai.assistance.operit.data.api.AntigravityAuthManager
 import com.ai.assistance.operit.data.api.AntigravityOAuthProtocol
+import com.ai.assistance.operit.data.api.AntigravityThinkingVariants
 import com.ai.assistance.operit.data.config.model.ApiProviderType
 import com.ai.assistance.operit.data.config.model.ModelOption
 import java.nio.charset.StandardCharsets
@@ -26,6 +27,14 @@ private class AntigravityAccessTokenProvider(
 
     override suspend fun getCandidateKeyCount(): Int =
         if (authManager.authState.value == null) 0 else 1
+}
+
+// 档位是外层 model 的一部分，内部 Gemini 请求只携带协议字段。
+internal fun antigravityRequestModel(modelName: String, inner: JSONObject): String {
+    val effort = inner.remove(AntigravityThinkingVariants.PARAMETER_PATH)
+    if (effort == null) return AntigravityOAuthProtocol.runtimeModelId(modelName)
+    require(effort is String) { "Antigravity model effort must be a string" }
+    return AntigravityThinkingVariants.runtimeModelId(modelName, effort)
 }
 
 class AntigravityProvider(
@@ -62,7 +71,7 @@ class AntigravityProvider(
         val inner = JSONObject(requestBodyToString(requestBody))
         val projectId = authManager.currentProjectId()
             ?: throw IllegalStateException("Antigravity project id is unavailable")
-        val runtimeModel = AntigravityOAuthProtocol.runtimeModelId(modelName)
+        val runtimeModel = antigravityRequestModel(modelName, inner)
         val isImageModel = modelName.contains("image", ignoreCase = true)
         val requestType = if (isImageModel) "image_gen" else "agent"
 

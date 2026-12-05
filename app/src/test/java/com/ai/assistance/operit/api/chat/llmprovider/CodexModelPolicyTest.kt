@@ -9,9 +9,18 @@ import org.junit.Test
 
 class CodexModelPolicyTest {
     @Test
-    fun explicitOpenCodeModelsAreAllowed() {
-        assertTrue(CodexModelPolicy.allows("gpt-5.4"))
-        assertTrue(CodexModelPolicy.allows("gpt-5.3-codex-spark"))
+    fun namedGpt6ModelsAreAvailableThroughSubscription() {
+        for (model in listOf("gpt-6-astra", "gpt-6-sol", "gpt-6-luna")) {
+            assertTrue(model, CodexModelPolicy.allows(model))
+        }
+    }
+
+    @Test
+    fun retiredSubscriptionModelsAreExcluded() {
+        for (model in listOf("gpt-5.3-codex-spark", "gpt-5.4", "gpt-5.4-mini", "gpt-5.5")) {
+            assertFalse(model, CodexModelPolicy.allows(model))
+            assertFalse(model, CodexModelPolicy.allows("$model-fast"))
+        }
     }
 
     @Test
@@ -54,12 +63,12 @@ class CodexModelPolicyTest {
         val models = listOf(
             ModelOption("gpt-5.6-luna", "Luna"),
             ModelOption("gpt-5.5-pro", "Pro"),
-            ModelOption("gpt-5.4", "5.4"),
+            ModelOption("gpt-6-sol", "GPT-6 Sol"),
         )
 
         assertTrue(
             models.filter { CodexModelPolicy.allows(it.id) }.map { it.id } ==
-                listOf("gpt-5.6-luna", "gpt-5.4")
+                listOf("gpt-5.6-luna", "gpt-6-sol")
         )
     }
 }

@@ -3,10 +3,13 @@ package com.ai.assistance.operit.api.chat
 import com.ai.assistance.operit.api.chat.error.RequestFailureTrace
 import com.ai.assistance.operit.api.chat.error.RequestPhase
 import android.content.Context
+import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.decorator.ConfiguredStreamingAIService
 import com.ai.assistance.llama.LlamaSession
 import com.ai.assistance.operit.data.config.model.ApiProviderType
 import com.ai.assistance.operit.data.config.model.ModelConfigData
+import com.ai.assistance.operit.data.config.model.ModelOption
+import com.ai.assistance.operit.data.config.model.getModelList
 import com.ai.assistance.operit.data.preferences.ModelConfigManager
 import com.ai.assistance.operit.plugins.toolpkg.ToolPkgAiProviderRegistry
 import com.ai.assistance.operit.util.logging.AppLogger
@@ -322,6 +325,9 @@ object AIServiceFactory {
         modelConfigManager: ModelConfigManager,
         context: Context
     ): AIService {
+        require(getModelList(config.modelName).isNotEmpty()) {
+            context.getString(R.string.chat_model_configuration_missing_model)
+        }
         val rawService = buildService(config, modelConfigManager, context)
         return TokenTrackingAIService(
             delegate = ConfiguredStreamingAIService(rawService, config.enableStreamOutput),
@@ -329,6 +335,24 @@ object AIServiceFactory {
             configId = config.id,
         )
     }
+
+    // 插件目录查询用于选模型，入口允许模型 ID 留空。
+    internal suspend fun listToolPkgModels(config: ModelConfigData, context: Context): List<ModelOption> {
+        val service = requireNotNull(createToolPkgService(config, config.apiProviderTypeId.trim())) {
+            "ToolPkg AI provider not found: ${config.apiProviderTypeId}"
+        }
+        return try {
+            service.getModelsList(context).getOrThrow()
+        } finally {
+            service.release()
+        }
+    }
+
+    private fun createToolPkgService(config: ModelConfigData, providerTypeId: String): AIService? =
+        ToolPkgAiProviderRegistry.get(providerTypeId)?.let { provider ->
+            ToolPkgJsAiProviderService(config = config, provider = provider)
+        }
+
     private val responsesEndpointProviders = setOf(ApiProviderType.XAI, ApiProviderType.DOUBAO, ApiProviderType.MIMO)
     private val messagesEndpointProviders = setOf(
         ApiProviderType.DEEPSEEK, ApiProviderType.MINIMAX, ApiProviderType.MIMO, ApiProviderType.XUNFEI,
@@ -340,20 +364,16 @@ object AIServiceFactory {
         context: Context
     ): AIService {
         val providerTypeId = config.apiProviderTypeId.trim()
-        ToolPkgAiProviderRegistry.get(providerTypeId)?.let { provider ->
-            return ToolPkgJsAiProviderService(
-                config = config,
-                provider = provider
-            )
-        }
+        createToolPkgService(config, providerTypeId)?.let { return it }
 
-        val httpClient = SharedHttpClient.instance
-        val customHeaders = parseCustomHeaders(config.customHeaders)
         val providerType =
             ApiProviderType.fromProviderTypeId(providerTypeId)
                 ?: throw IllegalArgumentException(
                     "AI provider type not found or not enabled: $providerTypeId"
                 )
+
+        val httpClient = SharedHttpClient.instance
+        val customHeaders = parseCustomHeaders(config.customHeaders)
 
         // 根据配置决定使用单个API Key还是多API Key轮询。
         // Codex / 本地推理没有密钥池入口，即使旧配置里开过池子也不走池调度。

@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object AdditionalThinkingPresets {
-    val rules: List<JSONObject> get() = direct() + gateway() + local() + router() + code() + codex()
+    val rules: List<JSONObject> get() = direct() + gateway() + local() + router() + code()
 
     private fun parseRules(source: String): List<JSONObject> {
         val array = JSONArray(source)
@@ -884,7 +884,7 @@ internal object AdditionalThinkingPresets {
           "id": "antigravity-gemini-3-levels",
           "name": "Gemini 3 Flash",
           "providers": ["ANTIGRAVITY"],
-          "match": {"modelId": ["gemini-3.8-flash-high","gemini-3.8-flash","gemini-3.7-flash","gemini-3.6-flash","gemini-3.5-flash","gemini-3-flash"]},
+          "match": {"modelId": ["gemini-3.5-flash","gemini-3-flash"]},
           "control": "levels",
           "parameterLabel": "generationConfig.thinkingConfig.thinkingLevel",
           "required": true,
@@ -893,23 +893,6 @@ internal object AdditionalThinkingPresets {
           ],
           "options": [
             {"id":"MINIMAL","label":"MINIMAL","value":"MINIMAL"},
-            {"id":"LOW","label":"LOW","value":"LOW"},
-            {"id":"MEDIUM","label":"MEDIUM","value":"MEDIUM"},
-            {"id":"HIGH","label":"HIGH","value":"HIGH"}
-          ]
-        },
-        {
-          "id": "antigravity-gemini-31-pro-levels",
-          "name": "Gemini 3.1 Pro",
-          "providers": ["ANTIGRAVITY"],
-          "match": {"modelId": ["gemini-3.1-pro"]},
-          "control": "levels",
-          "parameterLabel": "generationConfig.thinkingConfig.thinkingLevel",
-          "required": true,
-          "enable": [
-            {"path":"generationConfig.thinkingConfig.includeThoughts","value":true}
-          ],
-          "options": [
             {"id":"LOW","label":"LOW","value":"LOW"},
             {"id":"MEDIUM","label":"MEDIUM","value":"MEDIUM"},
             {"id":"HIGH","label":"HIGH","value":"HIGH"}
@@ -2135,74 +2118,6 @@ internal object AdditionalThinkingPresets {
           "required": true,
           "options": [
             {"id":"max","label":"max","value":"max"}
-          ]
-        }
-        ]
-        """.trimIndent(),
-    )
-
-    // Codex 官方客户端公开目录中的 reasoning 档位。
-    private fun codex(): List<JSONObject> = parseRules(
-        """
-        [
-        {
-          "id": "codex-public-1",
-          "name": "GPT-5.6 / GPT-6 · ultra",
-          "providers": ["OPENAI_CODEX"],
-          "match": {"modelId": ["gpt-5.6-sol","gpt-5.6-sol-fast","gpt-5.6-terra","gpt-5.6-terra-fast","gpt-6-astra","gpt-6-astra-fast","gpt-6-sol","gpt-6-sol-fast","gpt-6.1-sol","gpt-6.1-sol-fast","gpt-6.1-terra","gpt-6.1-terra-fast","gpt-6.2-astra","gpt-6.2-astra-fast","gpt-6.2-sol","gpt-6.2-sol-fast"]},
-          "control": "levels",
-          "parameterLabel": "reasoning.effort",
-          "required": true,
-          "enable": [
-            {"path":"reasoning.summary","value":"auto"},
-            {"path":"include","value":["reasoning.encrypted_content"]}
-          ],
-          "options": [
-            {"id":"low","label":"low","value":"low"},
-            {"id":"medium","label":"medium","value":"medium"},
-            {"id":"high","label":"high","value":"high"},
-            {"id":"xhigh","label":"xhigh","value":"xhigh"},
-            {"id":"max","label":"max","value":"max"},
-            {"id":"ultra","label":"ultra","value":"ultra"}
-          ]
-        },
-        {
-          "id": "codex-public-2",
-          "name": "GPT-5.6 Luna / GPT-6 Luna · max",
-          "providers": ["OPENAI_CODEX"],
-          "match": {"modelId": ["gpt-5.6-luna","gpt-5.6-luna-fast","gpt-6-luna","gpt-6-luna-fast"]},
-          "control": "levels",
-          "parameterLabel": "reasoning.effort",
-          "required": true,
-          "enable": [
-            {"path":"reasoning.summary","value":"auto"},
-            {"path":"include","value":["reasoning.encrypted_content"]}
-          ],
-          "options": [
-            {"id":"low","label":"low","value":"low"},
-            {"id":"medium","label":"medium","value":"medium"},
-            {"id":"high","label":"high","value":"high"},
-            {"id":"xhigh","label":"xhigh","value":"xhigh"},
-            {"id":"max","label":"max","value":"max"}
-          ]
-        },
-        {
-          "id": "codex-public-3",
-          "name": "GPT-5.5 · xhigh",
-          "providers": ["OPENAI_CODEX"],
-          "match": {"modelId": ["gpt-5.5","gpt-5.5-fast"]},
-          "control": "levels",
-          "parameterLabel": "reasoning.effort",
-          "required": true,
-          "enable": [
-            {"path":"reasoning.summary","value":"auto"},
-            {"path":"include","value":["reasoning.encrypted_content"]}
-          ],
-          "options": [
-            {"id":"low","label":"low","value":"low"},
-            {"id":"medium","label":"medium","value":"medium"},
-            {"id":"high","label":"high","value":"high"},
-            {"id":"xhigh","label":"xhigh","value":"xhigh"}
           ]
         }
         ]

@@ -68,6 +68,14 @@ class ModelConfigConnectionTesterThinkingTest {
     }
 
     @Test
+    fun antigravityProbeUsesFirstLevelEvenWithAnExplicitHighModelVariant() {
+        val config = configFor(ApiProviderType.ANTIGRAVITY, "gemini-3.8-flash-high")
+        val request = resolveConnectionTestThinking(config, config.modelName)
+        assertTrue(request.enableThinking)
+        assertEquals("LOW", request.thinkingOptionId)
+    }
+
+    @Test
     fun probesDoNotAutomaticallyEnableThinkingWithoutJsonControls() {
         for (rules in listOf("[]", """[{"control":"unsupported"}]""")) {
             val config = configFor(ApiProviderType.OPENAI_GENERIC, "model-a").copy(

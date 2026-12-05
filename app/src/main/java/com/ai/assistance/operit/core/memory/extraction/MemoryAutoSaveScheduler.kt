@@ -10,6 +10,7 @@ import com.ai.assistance.operit.data.preferences.MemorySearchSettingsPreferences
 import com.ai.assistance.operit.data.preferences.preferencesManager
 import com.ai.assistance.operit.data.repository.MemoryAutoSaveCandidateRepository
 import com.ai.assistance.operit.util.logging.AppLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -72,6 +73,10 @@ class MemoryAutoSaveScheduler(
         }
         try {
             scanAndProcessCandidates()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            AppLogger.e(TAG, "长期记忆候选扫描失败", error)
         } finally {
             isRunning.set(false)
         }
@@ -81,9 +86,6 @@ class MemoryAutoSaveScheduler(
         val profileIds = preferencesManager.memorySpaceListFlow.first()
         if (profileIds.isEmpty()) return
 
-        val toolHandler = AIToolHandler.getInstance(context)
-        val memoryService =
-            EnhancedAIService.getAIServiceForFunction(context, FunctionType.MEMORY)
         val chatContentDao = AppDatabase.getDatabase(context).chatContentDao()
         val nowMs = System.currentTimeMillis()
 
@@ -142,9 +144,7 @@ class MemoryAutoSaveScheduler(
                         chatId = chatId,
                         candidates = selectedUserCandidates,
                         repository = repository,
-                        chatContentDao = chatContentDao,
-                        toolHandler = toolHandler,
-                        memoryService = memoryService
+                        chatContentDao = chatContentDao
                     )
                 }
                 if (automaticCandidates.isNotEmpty()) {
@@ -153,9 +153,7 @@ class MemoryAutoSaveScheduler(
                         chatId = chatId,
                         candidates = automaticCandidates,
                         repository = repository,
-                        chatContentDao = chatContentDao,
-                        toolHandler = toolHandler,
-                        memoryService = memoryService
+                        chatContentDao = chatContentDao
                     )
                 }
             }
@@ -192,8 +190,6 @@ class MemoryAutoSaveScheduler(
         candidates: List<MemoryAutoSaveCandidate>,
         repository: MemoryAutoSaveCandidateRepository,
         chatContentDao: com.ai.assistance.operit.data.dao.ChatContentDao,
-        toolHandler: AIToolHandler,
-        memoryService: com.ai.assistance.operit.api.chat.AIService
     ) {
         if (candidates.isEmpty()) return
 
@@ -274,9 +270,12 @@ class MemoryAutoSaveScheduler(
                 return
             }
 
+            // 只有候选内容可提取时才创建服务，配置错误由本批候选的失败状态记录。
+            val memoryService =
+                EnhancedAIService.getAIServiceForFunction(context, FunctionType.MEMORY)
             ConversationMemoryExtractor.saveMemoryNow(
                 context = context,
-                toolHandler = toolHandler,
+                toolHandler = AIToolHandler.getInstance(context),
                 conversationHistory = conversationHistory,
                 content = memoryContent,
                 aiService = memoryService,
@@ -287,6 +286,9 @@ class MemoryAutoSaveScheduler(
                 TAG,
                 "长期记忆候选处理成功: profileId=$profileId, chatId=$chatId, candidates=${candidateIds.size}"
             )
+        } catch (error: CancellationException) {
+            repository.markPending(candidateIds)
+            throw error
         } catch (e: Exception) {
             AppLogger.e(TAG, "长期记忆候选处理失败: profileId=$profileId, chatId=$chatId", e)
             repository.markFailed(candidateIds, e.message ?: e.javaClass.simpleName)

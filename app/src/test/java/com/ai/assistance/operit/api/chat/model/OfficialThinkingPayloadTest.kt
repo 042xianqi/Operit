@@ -1,10 +1,13 @@
 package com.ai.assistance.operit.api.chat.model
 
 import com.ai.assistance.operit.api.chat.llmprovider.OpenCodeRouting
+import com.ai.assistance.operit.api.chat.llmprovider.antigravityRequestModel
+import com.ai.assistance.operit.api.chat.llmprovider.applyGeminiThinkingConfiguration
 import com.ai.assistance.operit.data.collects.ModelThinkingConfigDefaults
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,6 +33,10 @@ class OfficialThinkingPayloadTest {
         assertTrue(required.reasoningRequired)
         assertFalse(optional.reasoningRequired)
         assertEquals("none", optional.disabledValue)
+        assertEquals(listOf("low", "medium", "high"), mapping("OPENAI", "gpt-5.1", "").options.map { it.id })
+        assertEquals(listOf("low", "medium", "high", "xhigh"), mapping("OPENAI", "gpt-5.4-mini", "").options.map { it.id })
+        assertEquals("max", body("OPENAI", "gpt-6.2-astra", "", "max", enabled = false).getString("reasoning_effort"))
+        assertEquals("none", body("OPENAI_RESPONSES", "gpt-6.1-terra", "", enabled = false).getJSONObject("reasoning").getString("effort"))
     }
 
     @Test
@@ -108,6 +115,68 @@ class OfficialThinkingPayloadTest {
         assertTrue(codex.reasoningRequired)
         assertEquals("ultra", codex.options.last().id)
         assertFalse(mapping("OPENAI_RESPONSES", "gpt-6.2-sol", "").options.any { it.id == "ultra" })
+        assertFalse(codex.options.any { it.id.startsWith("pro-") })
+        val luna = mapping("OPENAI_CODEX", "gpt-6-luna", "")
+        assertEquals("max", luna.options.last().id)
+        assertNull(luna.disabledValue)
+        val request = body("OPENAI_CODEX", "gpt-6-sol-fast", "", "ultra", enabled = false)
+        assertEquals("ultra", request.getJSONObject("reasoning").getString("effort"))
+        assertFalse(request.getJSONObject("reasoning").has("mode"))
+        assertEquals("auto", request.getJSONObject("reasoning").getString("summary"))
+        assertEquals(ThinkingQualityControl.UNSUPPORTED, mapping("OPENAI_CODEX", "gpt-5.5", "").control)
+        assertTrue(mapping("OPENAI_RESPONSES", "gpt-5.5", "").options.any { it.id == "xhigh" })
+    }
+
+    @Test
+    fun grokPresetsStayWithXaiAndLeaveTheCompatibleO3Rule() {
+        val chat = "https://api.x.ai/v1/chat/completions"
+        val responses = "https://api.x.ai/v1/responses"
+        for (provider in listOf("OPENAI", "OPENAI_GENERIC", "OPENAI_RESPONSES", "OPENAI_RESPONSES_GENERIC")) {
+            assertFalse(ModelThinkingConfigDefaults.forProvider(provider).contains("grok", ignoreCase = true))
+            assertEquals(ThinkingQualityControl.UNSUPPORTED, mapping(provider, "grok-4.5", chat).control)
+            assertEquals(ThinkingQualityControl.UNSUPPORTED, mapping(provider, "grok-4.6", responses).control)
+        }
+        assertEquals("high", body("XAI", "grok-4.5", chat, "high").getString("reasoning_effort"))
+        assertEquals("xhigh", body("XAI", "grok-4.6", responses, "xhigh").getJSONObject("reasoning").getString("effort"))
+        assertEquals("high", body("OPENAI_GENERIC", "o3", chat, "high").getString("reasoning_effort"))
+    }
+
+    @Test
+    fun antigravityGeminiUsesTheModelVariantAndKeepsItsThoughtDisplayFlag() {
+        val argon = mapping("ANTIGRAVITY", "gemini-4-argon", "")
+        assertEquals(listOf("LOW", "MEDIUM", "HIGH"), argon.options.map { it.id })
+        assertEquals("MEDIUM", argon.resolveOptionId(""))
+        val hydrogen = mapping("ANTIGRAVITY", "gemini-4-hydrogen", "")
+        assertEquals(listOf("LOW", "MEDIUM", "HIGH", "XHIGH"), hydrogen.options.map { it.id })
+        assertEquals("HIGH", mapping("ANTIGRAVITY", "gemini-3.8-flash-high", "").resolveOptionId(""))
+        val neonBody = JSONObject()
+        applyGeminiThinkingConfiguration(
+            neonBody, "ANTIGRAVITY", "gemini-4-neon", "",
+            ModelThinkingConfigDefaults.forProvider("ANTIGRAVITY"), false, "XHIGH",
+        )
+        assertEquals("gemini-4-neon-xhigh", antigravityRequestModel("gemini-4-neon", neonBody))
+        assertFalse(neonBody.has("modelEffort"))
+        val thoughts = neonBody.getJSONObject("generationConfig").getJSONObject("thinkingConfig")
+        assertFalse(thoughts.getBoolean("includeThoughts"))
+        assertFalse(thoughts.has("thinkingLevel"))
+        val flashBody = body("ANTIGRAVITY", "gemini-3.8-flash-high", "")
+        assertEquals("gemini-3.8-flash-high", antigravityRequestModel("gemini-3.8-flash-high", flashBody))
+        val proBody = body("ANTIGRAVITY", "gemini-3.1-pro", "", "LOW")
+        assertEquals("gemini-3.1-pro-preview-low", antigravityRequestModel("gemini-3.1-pro", proBody))
+    }
+
+    @Test
+    fun antigravityClaudeUsesItsOwnLevelsAndKeepsLegacyFixedThinking() {
+        val model = "claude-sonnet-5-5-high"
+        assertEquals(listOf("LOW", "MEDIUM", "HIGH", "MAX"), mapping("ANTIGRAVITY", model, "").options.map { it.id })
+        val request = body("ANTIGRAVITY", model, "", "MAX")
+        assertEquals("claude-sonnet-5-5-max", antigravityRequestModel(model, request))
+        assertEquals(0, request.length())
+        val legacy = mapping("ANTIGRAVITY", "claude-opus-4-6", "")
+        assertEquals(ThinkingQualityControl.TOGGLE_ONLY, legacy.control)
+        assertTrue(legacy.reasoningRequired)
+        assertEquals("claude-opus-4-6-thinking", antigravityRequestModel("claude-opus-4-6", JSONObject()))
+        assertEquals(ThinkingQualityControl.UNSUPPORTED, mapping("ANTIGRAVITY", "orchestrator", "").control)
     }
 
     private fun mapping(provider: String, model: String, endpoint: String) =
