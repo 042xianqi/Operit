@@ -327,10 +327,16 @@ fun applySavedModelOrder(models: List<String>, savedOrder: List<String>): List<S
  * @return 有效的索引值（0到模型数量-1之间）
  */
 fun getValidModelIndex(modelName: String, requestedIndex: Int): Int {
-    val modelList = getModelList(modelName)
-    return if (requestedIndex >= 0 && requestedIndex < modelList.size) {
-        requestedIndex
-    } else {
-        0 // 索引越界时使用第一个
-    }
+    return getValidModelIndex(getModelList(modelName), requestedIndex)
 }
+
+internal fun getValidModelIndex(modelName: String, requestedIndex: Int, modelId: String?): Int =
+    getValidModelIndex(getModelList(modelName), requestedIndex, modelId)
+
+internal fun getValidModelIndex(models: List<String>, requestedIndex: Int, modelId: String? = null): Int {
+    val index = getPreferredModelIndex(models, requestedIndex, modelId)
+    return if (index in models.indices) index else 0
+}
+
+internal fun getPreferredModelIndex(models: List<String>, requestedIndex: Int, modelId: String?): Int =
+    modelId?.let(models::indexOf)?.takeIf { it >= 0 } ?: requestedIndex

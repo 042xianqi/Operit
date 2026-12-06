@@ -143,7 +143,6 @@ import com.ai.assistance.operit.data.config.model.ModelConfigSummary
 import com.ai.assistance.operit.data.memory.profile.MemorySpace
 import com.ai.assistance.operit.data.config.model.getModelByIndex
 import com.ai.assistance.operit.data.config.model.getModelList
-import com.ai.assistance.operit.data.config.model.getValidModelIndex
 import com.ai.assistance.operit.data.preferences.CharacterCardManager
 import com.ai.assistance.operit.data.preferences.ActivePromptManager
 import com.ai.assistance.operit.data.character.ActivePrompt
@@ -246,6 +245,7 @@ fun AgentChatInputSection(
     onNavigateToModelConfig: () -> Unit = {},
     characterCardBoundChatModelConfigId: String? = null,
     characterCardBoundChatModelIndex: Int = 0,
+    characterCardBoundChatModelId: String? = null,
     characterCardBoundMemoryProfileId: String? = null,
     pendingQueueMessages: List<PendingQueueMessageItem> = emptyList(),
     isPendingQueueExpanded: Boolean = true,
@@ -321,6 +321,7 @@ fun AgentChatInputSection(
         onNavigateToModelConfig = onNavigateToModelConfig,
         characterCardBoundChatModelConfigId = characterCardBoundChatModelConfigId,
         characterCardBoundChatModelIndex = characterCardBoundChatModelIndex,
+        characterCardBoundChatModelId = characterCardBoundChatModelId,
         characterCardBoundMemoryProfileId = characterCardBoundMemoryProfileId,
         pendingQueueMessages = pendingQueueMessages,
         isPendingQueueExpanded = isPendingQueueExpanded,
@@ -399,6 +400,7 @@ internal fun AgentChatInputContent(
     onNavigateToModelConfig: () -> Unit = {},
     characterCardBoundChatModelConfigId: String? = null,
     characterCardBoundChatModelIndex: Int = 0,
+    characterCardBoundChatModelId: String? = null,
     characterCardBoundMemoryProfileId: String? = null,
     pendingQueueMessages: List<PendingQueueMessageItem> = emptyList(),
     isPendingQueueExpanded: Boolean = true,
@@ -416,7 +418,7 @@ internal fun AgentChatInputContent(
         runtime.contextUsageDialog { showContextUsageDialog = false }
     }
     var showCharacterCardBindingSwitchConfirm by remember { mutableStateOf(false) }
-    var pendingCharacterCardModelSelection by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var pendingCharacterCardModelSelection by remember { mutableStateOf<FunctionConfigMapping?>(null) }
     var showCharacterCardMemoryBindingSwitchConfirm by remember { mutableStateOf(false) }
     var pendingCharacterCardMemorySelection by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -481,8 +483,9 @@ internal fun AgentChatInputContent(
                     characterCardManager.updateCharacterCard(
                         activeCard.copy(
                             chatModelBindingMode = CharacterCardChatModelBindingMode.FIXED_CONFIG,
-                            chatModelConfigId = selection.first,
-                            chatModelIndex = selection.second.coerceAtLeast(0),
+                            chatModelConfigId = selection.configId,
+                            chatModelIndex = selection.modelIndex.coerceAtLeast(0),
+                            chatModelId = selection.modelId,
                         ),
                     )
                 }
@@ -553,7 +556,8 @@ internal fun AgentChatInputContent(
         if (isModelSelectionLockedByCharacterCard) {
             FunctionConfigMapping(
                 characterCardBoundChatModelConfigId ?: FunctionalConfigManager.DEFAULT_CONFIG_ID,
-                characterCardBoundChatModelIndex.coerceAtLeast(0),
+                modelIndex = characterCardBoundChatModelIndex.coerceAtLeast(0),
+                modelId = characterCardBoundChatModelId,
             )
         } else {
             currentConfigMapping
@@ -574,7 +578,7 @@ internal fun AgentChatInputContent(
     val currentModelConfig = configSummaries.find { it.id == effectiveConfigMapping.configId }
     val mappedModelName =
         currentModelConfig?.let { config ->
-            val validIndex = getValidModelIndex(config.modelName, effectiveConfigMapping.modelIndex)
+            val validIndex = effectiveConfigMapping.resolveModelIndex(config.modelName)
             getModelByIndex(config.modelName, validIndex)
         }
     val selectedGroupName =
@@ -717,16 +721,22 @@ internal fun AgentChatInputContent(
         }
 
     val onSelectModel: (String, Int) -> Unit = { selectedId, modelIndex ->
+        val selectedModelId = configSummaries.find { it.id == selectedId }
+            ?.let { getModelList(it.modelName).getOrNull(modelIndex) }
         if (isModelSelectionLockedByCharacterCard) {
             val currentModelIndex = configSummaries.find { it.id == effectiveConfigMapping.configId }?.let { config ->
-                getValidModelIndex(config.modelName, effectiveConfigMapping.modelIndex)
+                effectiveConfigMapping.resolveModelIndex(config.modelName)
             } ?: effectiveConfigMapping.modelIndex.coerceAtLeast(0)
             val isSameSelection =
                 selectedId == effectiveConfigMapping.configId && modelIndex == currentModelIndex
             if (isSameSelection) {
                 showModelSelectorPopup.value = false
             } else {
-                pendingCharacterCardModelSelection = selectedId to modelIndex
+                pendingCharacterCardModelSelection = FunctionConfigMapping(
+                    configId = selectedId,
+                    modelIndex = modelIndex,
+                    modelId = selectedModelId,
+                )
                 showModelSelectorPopup.value = false
                 showCharacterCardBindingSwitchConfirm = true
             }
@@ -736,6 +746,7 @@ internal fun AgentChatInputContent(
                     FunctionType.CHAT,
                     selectedId,
                     modelIndex,
+                    selectedModelId,
                 )
                 EnhancedAIService.refreshServiceForFunction(context, FunctionType.CHAT)
                 showModelSelectorPopup.value = false
@@ -1740,7 +1751,7 @@ internal fun AgentModelSelectorPopup(
     val inputMenuTogglesBySlot = inputMenuToggles.groupBy { InputMenuToggleSlots.normalize(it.slot) }
     val currentConfig = configSummaries.find { it.id == currentConfigMapping.configId }
     val currentModelName = currentConfig?.let { config ->
-        val validIndex = getValidModelIndex(config.modelName, currentConfigMapping.modelIndex)
+        val validIndex = currentConfigMapping.resolveModelIndex(config.modelName)
         getModelByIndex(config.modelName, validIndex)
     }.orEmpty()
     var thinkingQualityMapping by remember(
@@ -1931,7 +1942,7 @@ private fun AgentModelSelectorItem(
     var expandedConfigId by remember(availableConfigs) { mutableStateOf<String?>(null) }
     val currentModelName =
         currentConfig?.let { config ->
-            val validIndex = getValidModelIndex(config.modelName, currentConfigMapping.modelIndex)
+            val validIndex = currentConfigMapping.resolveModelIndex(config.modelName)
             getModelByIndex(config.modelName, validIndex)
         } ?: stringResource(R.string.not_selected)
 
@@ -2120,7 +2131,7 @@ private fun AgentModelSelectorItem(
                                         .padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 8.dp),
                             ) {
                                 val validIndex =
-                                    getValidModelIndex(config.modelName, currentConfigMapping.modelIndex)
+                                    currentConfigMapping.resolveModelIndex(config.modelName)
                                 modelList.forEachIndexed { index, modelName ->
                                     val isModelSelected = isSelected && validIndex == index
                                     Box(

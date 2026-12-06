@@ -125,6 +125,41 @@ class MultiServiceManagerConfigRefreshTest {
     }
 
     @Test
+    fun `chat requests keep the saved model ID after the old index points to fast`() = runBlocking {
+        val f = Fixture()
+        val config = config().copy(modelName = "first, second, normal, other, normal-fast")
+        f.put(config)
+        f.bind(FunctionType.CHAT, config.id, 2, modelId = "normal")
+        assertEquals("normal", f.manager.getDefaultService().providerModel.substringAfter(':'))
+
+        f.put(config.copy(modelName = "normal, other, normal-fast"))
+        val lease = f.manager.acquireServiceForFunction(FunctionType.CHAT)
+        try {
+            assertEquals("normal", lease.service.providerModel.substringAfter(':'))
+            assertEquals("normal", f.created.last().config.modelName)
+        } finally {
+            lease.close()
+        }
+    }
+
+    @Test
+    fun `a fixed model request resolves the ID against the config at service creation`() = runBlocking {
+        val f = Fixture()
+        val config = config().copy(modelName = "first, second, normal, other, normal-fast")
+        f.put(config)
+        f.manager.getServiceForConfig(config.id, modelIndex = 2, modelId = "normal")
+
+        f.put(config.copy(modelName = "normal, other, normal-fast"))
+        val lease = f.manager.acquireServiceForConfig(config.id, modelIndex = 2, modelId = "normal")
+        try {
+            assertEquals("normal", lease.service.providerModel.substringAfter(':'))
+            assertEquals("normal", f.created.last().config.modelName)
+        } finally {
+            lease.close()
+        }
+    }
+
+    @Test
     fun `custom config caches each index and refreshes its saved config on lookup`() = runBlocking {
         val f = Fixture()
         val config = config().copy(modelName = "first, second")
@@ -286,11 +321,17 @@ class MultiServiceManagerConfigRefreshTest {
             }
         }
 
-        suspend fun bind(type: FunctionType, configId: String, index: Int = 0, thinking: Boolean = false) {
+        suspend fun bind(
+            type: FunctionType,
+            configId: String,
+            index: Int = 0,
+            thinking: Boolean = false,
+            modelId: String? = null,
+        ) {
             functions.updateData { current ->
                 current.toMutablePreferences().apply {
                     set(FunctionalConfigManager.FUNCTION_CONFIG_MAPPING, json.encodeToString(
-                        mapOf(type.name to FunctionConfigMapping(configId, index, enableThinking = thinking))
+                        mapOf(type.name to FunctionConfigMapping(configId, index, enableThinking = thinking, modelId = modelId))
                     ))
                 }
             }

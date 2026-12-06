@@ -73,7 +73,6 @@ import com.ai.assistance.operit.data.preferences.ModelConfigManager
 import com.ai.assistance.operit.core.config.PromptFunctionType
 import com.ai.assistance.operit.data.config.model.getModelByIndex
 import com.ai.assistance.operit.data.config.model.getModelList
-import com.ai.assistance.operit.data.config.model.getValidModelIndex
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
 import com.ai.assistance.operit.data.repository.MemoryAutoSaveCandidateRepository
 import com.ai.assistance.operit.ui.common.icons.MaterialIconNameResolver
@@ -128,6 +127,7 @@ fun ClassicChatSettingsBar(
     onManualMemoryUpdate: () -> Unit,
     characterCardBoundChatModelConfigId: String? = null,
     characterCardBoundChatModelIndex: Int = 0,
+    characterCardBoundChatModelId: String? = null,
     characterCardBoundMemoryProfileId: String? = null
 ) {
     val runtime = rememberChatInputRuntime(actualViewModel)
@@ -167,6 +167,7 @@ fun ClassicChatSettingsBar(
         onManualMemoryUpdate = onManualMemoryUpdate,
         characterCardBoundChatModelConfigId = characterCardBoundChatModelConfigId,
         characterCardBoundChatModelIndex = characterCardBoundChatModelIndex,
+        characterCardBoundChatModelId = characterCardBoundChatModelId,
         characterCardBoundMemoryProfileId = characterCardBoundMemoryProfileId,
     )
 }
@@ -208,6 +209,7 @@ internal fun ClassicChatSettingsContent(
     onManualMemoryUpdate: () -> Unit,
     characterCardBoundChatModelConfigId: String? = null,
     characterCardBoundChatModelIndex: Int = 0,
+    characterCardBoundChatModelId: String? = null,
     characterCardBoundMemoryProfileId: String? = null
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -228,7 +230,7 @@ internal fun ClassicChatSettingsContent(
     var showMemoryDropdown by remember { mutableStateOf(false) }
     var showToolPromptManagerDialog by remember { mutableStateOf(false) }
     var showCharacterCardBindingSwitchConfirm by remember { mutableStateOf(false) }
-    var pendingCharacterCardModelSelection by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var pendingCharacterCardModelSelection by remember { mutableStateOf<FunctionConfigMapping?>(null) }
     var showCharacterCardMemoryBindingSwitchConfirm by remember { mutableStateOf(false) }
     var pendingCharacterCardMemorySelection by remember { mutableStateOf<String?>(null) }
 
@@ -253,7 +255,8 @@ internal fun ClassicChatSettingsContent(
                 FunctionConfigMapping(
                         characterCardBoundChatModelConfigId
                                 ?: FunctionalConfigManager.DEFAULT_CONFIG_ID,
-                        characterCardBoundChatModelIndex.coerceAtLeast(0)
+                        modelIndex = characterCardBoundChatModelIndex.coerceAtLeast(0),
+                        modelId = characterCardBoundChatModelId,
                 )
             } else {
                 currentConfigMapping
@@ -310,7 +313,7 @@ internal fun ClassicChatSettingsContent(
         }
     val currentModelName =
         currentConfig?.let { config ->
-            val validIndex = getValidModelIndex(config.modelName, effectiveCurrentConfigMapping.modelIndex)
+            val validIndex = effectiveCurrentConfigMapping.resolveModelIndex(config.modelName)
             getModelByIndex(config.modelName, validIndex)
         }.orEmpty()
     var thinkingQualityMapping by remember(
@@ -357,23 +360,31 @@ internal fun ClassicChatSettingsContent(
     }
 
     val onSelectModel: (String, Int) -> Unit = { selectedId, modelIndex ->
+        val selectedModelId = configSummaries.find { it.id == selectedId }
+            ?.let { getModelList(it.modelName).getOrNull(modelIndex) }
         if (isModelSelectionLockedByCharacterCard) {
             val currentModelIndex =
                 configSummaries.find { it.id == effectiveCurrentConfigMapping.configId }?.let { config ->
-                    getValidModelIndex(config.modelName, effectiveCurrentConfigMapping.modelIndex)
+                    effectiveCurrentConfigMapping.resolveModelIndex(config.modelName)
                 } ?: effectiveCurrentConfigMapping.modelIndex.coerceAtLeast(0)
             val isSameSelection =
                 selectedId == effectiveCurrentConfigMapping.configId && modelIndex == currentModelIndex
             if (isSameSelection) {
                 showModelDropdown = false
             } else {
-                pendingCharacterCardModelSelection = selectedId to modelIndex
+                pendingCharacterCardModelSelection = FunctionConfigMapping(
+                    configId = selectedId,
+                    modelIndex = modelIndex,
+                    modelId = selectedModelId,
+                )
                 showModelDropdown = false
                 showCharacterCardBindingSwitchConfirm = true
             }
         } else {
             scope.launch {
-                functionalConfigManager.setConfigForFunction(FunctionType.CHAT, selectedId, modelIndex)
+                functionalConfigManager.setConfigForFunction(
+                    FunctionType.CHAT, selectedId, modelIndex, selectedModelId,
+                )
                 EnhancedAIService.refreshServiceForFunction(context, FunctionType.CHAT)
             }
         }
@@ -416,8 +427,9 @@ internal fun ClassicChatSettingsContent(
                     characterCardManager.updateCharacterCard(
                         activeCard.copy(
                             chatModelBindingMode = CharacterCardChatModelBindingMode.FIXED_CONFIG,
-                            chatModelConfigId = selection.first,
-                            chatModelIndex = selection.second.coerceAtLeast(0),
+                            chatModelConfigId = selection.configId,
+                            chatModelIndex = selection.modelIndex.coerceAtLeast(0),
+                            chatModelId = selection.modelId,
                         )
                     )
                 }
@@ -1322,7 +1334,7 @@ private fun ModelSelectorItem(
     var expandedConfigId by remember(availableConfigs) { mutableStateOf<String?>(null) } // 用于记录当前展开的配置的模型列表
 
     val currentModelName = currentConfig?.let { config ->
-        val validIndex = getValidModelIndex(config.modelName, currentConfigMapping.modelIndex)
+        val validIndex = currentConfigMapping.resolveModelIndex(config.modelName)
         getModelByIndex(config.modelName, validIndex)
     } ?: stringResource(R.string.not_selected)
     val selectedModelName = currentModelName.ifEmpty { stringResource(R.string.not_selected) }
@@ -1538,7 +1550,7 @@ private fun ModelSelectorItem(
                                     .padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 8.dp)
                             ) {
                                 // 计算有效索引一次，避免重复计算
-                                val validIndex = getValidModelIndex(config.modelName, currentConfigMapping.modelIndex)
+                                val validIndex = currentConfigMapping.resolveModelIndex(config.modelName)
                                 modelList.forEachIndexed { index, modelName ->
                                     val isModelSelected = isSelected && validIndex == index
                                     Box(
