@@ -4,6 +4,7 @@ import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editin
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorInputContext
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorReindentPaste
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorShouldAutoPair
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorUnclosedBraceBeforePair
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -11,6 +12,32 @@ class EditorInputPolicyTest {
     private val syntax = CommentSyntaxRegistry.forLanguage("javascript")
     private fun paste(source: String, target: String = "    ", language: String = "javascript", width: Int = 4) =
         editorReindentPaste(source, target, target.length, width, language, syntax)
+
+    private fun unclosedBraceBeforePair(sourceWithCaret: String): Int? {
+        val caret = sourceWithCaret.indexOf('|')
+        return editorUnclosedBraceBeforePair(sourceWithCaret.removeRange(caret, caret + 1), caret, syntax)
+    }
+
+    @Test fun generatedCloserCanCompleteTheNearestUnclosedBrace() {
+        assertEquals(0, unclosedBraceBeforePair("{\n{|}"))
+        assertEquals(6, unclosedBraceBeforePair("build({\n  {|})"))
+        assertEquals(1, unclosedBraceBeforePair("{{\n{|}\nif (ok) { run(); }"))
+    }
+
+    @Test fun existingClosersAndOtherOpenBracketTypesPreventReuse() {
+        for (source in listOf(
+            "{|}", "{}\n{|}", "{\n{|}\n}", "{{\n{|}\n}",
+            "{\n{|}\nif (ok) { run(); }\n}", "{\n[\n{|}", "{\n(]\n{|}",
+        )) {
+            assertNull(source, unclosedBraceBeforePair(source))
+        }
+    }
+
+    @Test fun literalAndCommentBracesDoNotCountAsStructuralBraces() {
+        assertNull(unclosedBraceBeforePair("/* { */ // {\nconst text = \"{\";\n{|}"))
+        assertEquals(0, unclosedBraceBeforePair("{\n{|}\nconst text = `}`;\n/* } */ // }\n"))
+        assertNull(unclosedBraceBeforePair("{\n/* {|} */"))
+    }
 
     @Test fun markersMoveWithInteriorEditsAndExpireWhenTheirCharactersAreReplaced() {
         val pair = EditorAutoPair(1, 2, '(', ')')

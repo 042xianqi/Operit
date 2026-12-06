@@ -1266,7 +1266,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                 if (ctrlPressed) {
                     if (document.deleteWord(backward = true)) onDocumentMutated()
                 } else {
-                    document.deleteBackward()
+                    document.deleteBackward(CommentSyntaxRegistry.forLanguage(currentLanguage))
                     onDocumentMutated()
                 }
                 return true
@@ -2971,7 +2971,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             if (readOnly) {
                 return true
             }
-            document.deleteSurroundingText(beforeLength, afterLength)
+            document.deleteSurroundingText(beforeLength, afterLength, CommentSyntaxRegistry.forLanguage(currentLanguage))
             onDocumentMutated()
             return true
         }
@@ -2980,7 +2980,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             if (readOnly) {
                 return true
             }
-            document.deleteSurroundingCodePoints(beforeLength, afterLength)
+            document.deleteSurroundingCodePoints(beforeLength, afterLength, CommentSyntaxRegistry.forLanguage(currentLanguage))
             onDocumentMutated()
             return true
         }

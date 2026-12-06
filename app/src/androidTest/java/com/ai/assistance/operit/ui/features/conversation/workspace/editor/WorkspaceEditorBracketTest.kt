@@ -60,6 +60,32 @@ class WorkspaceEditorBracketTest {
         }
     }
 
+    @Test fun backspaceInTheViewReusesTheCloserForKeyboardAndImeDeletes() {
+        val prefix = "if (ready) {\n    "
+        val suffix = "\n// }\n"
+        val source = prefix + suffix
+        val session = show(source, "javascript")
+        compose.runOnIdle {
+            val view = editor.getChildAt(0)
+            val input = requireNotNull(view.onCreateInputConnection(EditorInfo()))
+            val deletes: List<() -> Boolean> = listOf(
+                { view.onKeyDown(KeyEvent.KEYCODE_DEL, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)) },
+                { input.deleteSurroundingText(1, 0) },
+                { input.deleteSurroundingTextInCodePoints(1, 0) },
+            )
+            for (delete in deletes) {
+                editor.replaceAllText(source)
+                editor.revealRange(prefix.length, prefix.length)
+                assertTrue(input.commitText("{", 1))
+                assertEquals("$prefix{}$suffix", editor.getText())
+                assertEquals(prefix.length + 1, session.document.selectionEnd)
+                assertTrue(delete())
+                assertEquals("$prefix}$suffix", editor.getText())
+                assertEquals(prefix.length, session.document.selectionEnd)
+            }
+        }
+    }
+
     @Test fun selectionsAndComposingTextInvalidateTheOldBracketResultImmediately() {
         val session = show("(value)")
         compose.waitUntil(10_000) { session.status.matchingBracket == 6 }
