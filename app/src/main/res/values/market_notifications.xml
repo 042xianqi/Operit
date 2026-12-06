@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="market_notifications_load_failed">市场消息加载失败</string>
+    <plurals name="market_notifications_unread_count">
+        <item quantity="other">%1$d 条未读消息</item>
+    </plurals>
+</resources>
