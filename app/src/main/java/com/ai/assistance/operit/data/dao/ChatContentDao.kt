@@ -4,11 +4,22 @@ import androidx.room.Dao
 import androidx.room.Embedded
 import androidx.room.Query
 import androidx.room.Transaction
+import com.ai.assistance.operit.data.chat.serialization.MemoryMessageProjection
 import com.ai.assistance.operit.data.model.MessageEntity
 import com.ai.assistance.operit.data.model.MessageVariantEntity
+import okio.Buffer
+import okio.Source
+import okio.Timeout
+import okio.buffer
 
 // 按 BLOB 字节读取，避免 TEXT 的 LENGTH/SUBSTR 在 NUL 处截断；每个字段单块不超过 64 KiB。
 private const val CONTENT_CHUNK_BYTE_COUNT = 65_536
+private const val MESSAGE_SECTIONS_CHUNK_QUERY =
+    "SELECT CAST(SUBSTR(CAST(sections AS BLOB), :startByte, :byteCount) AS BLOB)" +
+        " FROM messages WHERE messageId = :messageId"
+private const val MESSAGE_SEARCH_TEXT_CHUNK_QUERY =
+    "SELECT CAST(SUBSTR(CAST(searchText AS BLOB), :startByte, :byteCount) AS BLOB)" +
+        " FROM messages WHERE messageId = :messageId"
 
 private const val MESSAGE_CONTENT_ROW_QUERY =
     """
@@ -65,6 +76,10 @@ private const val MESSAGE_VARIANT_CONTENT_ROW_QUERY =
         COALESCE(CAST(SUBSTR(CAST(searchText AS BLOB), 1, $CONTENT_CHUNK_BYTE_COUNT) AS BLOB), X'') AS searchTextBytes
     FROM message_variants
     """
+
+data class MemoryMessageRow(val messageId: Long, val sender: String, val sectionsByteCount: Long)
+
+data class MemoryHistoryMessage(val sender: String, val content: String)
 
 data class MessageContentRow(
     @Embedded val message: MessageEntity,
@@ -229,10 +244,7 @@ abstract class ChatContentDao {
         timestamp: Long,
     ): MessageContentRow?
 
-    @Query(
-        "SELECT CAST(SUBSTR(CAST(sections AS BLOB), :startByte, :byteCount) AS BLOB)" +
-            " FROM messages WHERE messageId = :messageId"
-    )
+    @Query(MESSAGE_SECTIONS_CHUNK_QUERY)
     protected abstract suspend fun queryMessageContentChunk(
         messageId: Long,
         startByte: Long,
@@ -407,6 +419,52 @@ abstract class ChatContentDao {
     ): List<MessageEntity> =
         materializeMessages(queryMessagesForChatBeforeTimestampDesc(chatId, maxTimestamp, limit))
 
+    @Query(
+        "SELECT messageId, sender, LENGTH(CAST(sections AS BLOB)) AS sectionsByteCount" +
+            " FROM messages WHERE chatId = :chatId AND timestamp <= :maxTimestamp" +
+            " ORDER BY timestamp DESC LIMIT :limit"
+    )
+    protected abstract fun queryMemoryMessageRows(
+        chatId: String, maxTimestamp: Long, limit: Int,
+    ): List<MemoryMessageRow>
+
+    @Query(MESSAGE_SECTIONS_CHUNK_QUERY)
+    protected abstract fun queryMemoryMessageSectionsChunk(
+        messageId: Long, startByte: Long, byteCount: Int,
+    ): ByteArray?
+
+    @Query("SELECT LENGTH(CAST(searchText AS BLOB)) FROM messages WHERE messageId = :messageId")
+    protected abstract fun queryLegacyMemoryMessageSize(messageId: Long): Long
+
+    @Query(MESSAGE_SEARCH_TEXT_CHUNK_QUERY)
+    protected abstract fun queryLegacyMemoryMessageChunk(
+        messageId: Long, startByte: Long, byteCount: Int,
+    ): ByteArray?
+
+    /** 在 I/O 线程读取同一快照，避免修改消息时把不同版本的分块拼在一起。 */
+    @Transaction
+    open fun getAutomaticMemoryHistory(
+        chatId: String, maxTimestamp: Long, limit: Int,
+    ): List<MemoryHistoryMessage> = queryMemoryMessageRows(chatId, maxTimestamp, limit)
+        .asReversed()
+        .filter { it.sender == "user" || it.sender == "ai" }
+        .map { row ->
+            val sections = MessageChunkSource(row.sectionsByteCount) { start, count ->
+                queryMemoryMessageSectionsChunk(row.messageId, start, count)
+            }.buffer().use(MemoryMessageProjection::readSections)
+            val content = if (sections != null) {
+                sections
+            } else {
+                val size = queryLegacyMemoryMessageSize(row.messageId)
+                MessageChunkSource(size) { start, count ->
+                    queryLegacyMemoryMessageChunk(row.messageId, start, count)
+                }.buffer().use { source ->
+                    MemoryMessageProjection.readLegacyText(source, size, CONTENT_CHUNK_BYTE_COUNT)
+                }
+            }
+            MemoryHistoryMessage(row.sender, content)
+        }
+
     @Transaction
     open suspend fun getMessagesForChatBeforeTimestampExclusiveDesc(
         chatId: String,
@@ -465,9 +523,9 @@ abstract class ChatContentDao {
             materializeVariant(it)
         }
 
-    @Query("SELECT CAST(SUBSTR(CAST(searchText AS BLOB), :startByte, :byteCount) AS BLOB) FROM messages WHERE messageId = :id")
+    @Query(MESSAGE_SEARCH_TEXT_CHUNK_QUERY)
     protected abstract suspend fun queryMessageSearchTextChunk(
-        id: Long, startByte: Long, byteCount: Int,
+        messageId: Long, startByte: Long, byteCount: Int,
     ): ByteArray?
 
     @Query("SELECT CAST(SUBSTR(CAST(searchText AS BLOB), :startByte, :byteCount) AS BLOB) FROM message_variants WHERE variantId = :id")
@@ -560,4 +618,35 @@ abstract class ChatContentDao {
         }
         return content.toString(Charsets.UTF_8)
     }
+}
+
+/** 仅保留当前 SQL 分块，交给流式 UTF-8 读取器处理跨块的字符。 */
+private class MessageChunkSource(
+    private val size: Long,
+    private val fetchChunk: (startByte: Long, byteCount: Int) -> ByteArray?,
+) : Source {
+    private var offset = 0L
+    private var chunk = ByteArray(0)
+    private var position = 0
+
+    override fun read(sink: Buffer, byteCount: Long): Long {
+        require(byteCount >= 0)
+        if (byteCount == 0L) return 0L
+        if (position == chunk.size) {
+            if (offset == size) return -1L
+            val count = minOf(size - offset, CONTENT_CHUNK_BYTE_COUNT.toLong()).toInt()
+            chunk = checkNotNull(fetchChunk(offset + 1, count)) { "记忆读取期间消息已不存在" }
+            check(chunk.size == count) { "记忆读取的分块长度与记录不一致" }
+            offset += count
+            position = 0
+        }
+        val count = minOf(byteCount, (chunk.size - position).toLong()).toInt()
+        sink.write(chunk, position, count)
+        position += count
+        return count.toLong()
+    }
+
+    override fun timeout(): Timeout = Timeout.NONE
+
+    override fun close() = Unit
 }

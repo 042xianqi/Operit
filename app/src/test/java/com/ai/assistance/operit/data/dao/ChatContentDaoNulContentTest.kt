@@ -2,12 +2,13 @@ package com.ai.assistance.operit.data.dao
 
 import android.content.Context
 import androidx.room.Room
+import com.ai.assistance.operit.data.chat.serialization.MessageSectionStorage
 import com.ai.assistance.operit.data.db.AppDatabase
 import com.ai.assistance.operit.data.db.JdbcSQLiteDriver
 import com.ai.assistance.operit.data.model.ChatEntity
 import com.ai.assistance.operit.data.model.ChatMessage
-import com.ai.assistance.operit.data.chat.serialization.MessageSectionStorage
 import com.ai.assistance.operit.data.model.MessageEntity
+import com.ai.assistance.operit.data.model.MessageSection
 import com.ai.assistance.operit.data.model.MessageVariantEntity
 import java.io.File
 import kotlin.io.path.createTempDirectory
@@ -285,6 +286,58 @@ class ChatContentDaoNulContentTest {
         assertEquals(MessageWindowBounds(false, true), dao.getMessageWindowBounds(chatId, 20L, 30L))
         assertEquals(MessageWindowBounds(true, false), dao.getMessageWindowBounds(chatId, 30L, 40L))
         assertEquals(MessageWindowBounds(false, false), dao.getMessageWindowBounds(chatId, 20L, 40L))
+    }
+
+    @Test
+    fun automaticMemoryKeepsWindowAndReadsPastLargeSections() = runBlocking {
+        insertMessage(10L, 0, "窗口之外")
+        insertAutomaticMemoryMessage(20L, "user", encodeSections("问题"), "索引中不应进入历史")
+        insertAutomaticMemoryMessage(25L, "system", encodeSections("系统记录"), "")
+        val body = "TOOL_RESULT_BODY" + "r".repeat(1_200_000)
+        val result = MessageSection.ToolResult(name = "read_file", status = "ok", content = body, raw = body)
+        val sample = MessageSectionStorage.encode(listOf(result, MessageSection.Text("中")))
+        val beforeText = sample.substringBeforeLast("中").toByteArray(Charsets.UTF_8).size
+        val padding = (65_535 - beforeText % 65_536).coerceAtLeast(0)
+        val sections = MessageSectionStorage.encode(
+            listOf(result.copy(raw = body + "r".repeat(padding)), MessageSection.Text("中\u0000😀 正文")),
+        )
+        insertAutomaticMemoryMessage(30L, "ai", sections, "SEARCH_INDEX" + "s".repeat(300_000))
+        insertMessage(40L, 4, "触发时间之后")
+
+        assertEquals(
+            listOf(
+                MemoryHistoryMessage("user", "问题"),
+                MemoryHistoryMessage("ai", "<tool_result name=\"read_file\" status=\"ok\"></tool_result>中\u0000😀 正文"),
+            ),
+            chatContentDao.getAutomaticMemoryHistory(chatId, maxTimestamp = 30L, limit = 3),
+        )
+        assertEquals(
+            listOf(MemoryHistoryMessage("ai", "<tool_result name=\"read_file\" status=\"ok\"></tool_result>中\u0000😀 正文")),
+            chatContentDao.getAutomaticMemoryHistory(chatId, maxTimestamp = 30L, limit = 2),
+        )
+    }
+
+    @Test
+    fun automaticMemoryReadsLegacyTextForUnconvertedRows() = runBlocking {
+        val legacy = "早期正文<tool_result name=\"read\" status=\"ok\"><content>旧工具输出</content></tool_result>后文"
+        insertAutomaticMemoryMessage(10L, "user", sections = "", searchText = legacy)
+        insertAutomaticMemoryMessage(20L, "ai", sections = "[]", searchText = "正文😀")
+        insertAutomaticMemoryMessage(30L, "ai", sections = """[{"type":"thinking","content":"内部思考"}]""", searchText = "内部索引")
+
+        assertEquals(
+            listOf(
+                MemoryHistoryMessage("user", "早期正文<tool_result name=\"read\" status=\"ok\"></tool_result>后文"),
+                MemoryHistoryMessage("ai", "正文😀"),
+                MemoryHistoryMessage("ai", ""),
+            ),
+            chatContentDao.getAutomaticMemoryHistory(chatId, maxTimestamp = 30L, limit = 48),
+        )
+    }
+
+    private suspend fun insertAutomaticMemoryMessage(timestamp: Long, sender: String, sections: String, searchText: String) {
+        database.messageDao().insertMessage(
+            MessageEntity(chatId = chatId, sender = sender, sections = sections, searchText = searchText, timestamp = timestamp, orderIndex = timestamp.toInt()),
+        )
     }
 
     private fun encodeSections(content: String): String =
