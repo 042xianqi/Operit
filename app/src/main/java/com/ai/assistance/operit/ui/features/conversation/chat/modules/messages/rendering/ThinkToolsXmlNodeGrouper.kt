@@ -413,10 +413,6 @@ private fun extractRawXmlTagName(xml: String): String? {
     return ChatMarkupRegex.extractOpeningTagName(xml)
 }
 
-private fun extractToolName(xml: String): String? {
-    val nameMatch = ChatMarkupRegex.nameAttr.find(xml)
-    return nameMatch?.groupValues?.getOrNull(1)
-}
 
 private fun isXmlFullyClosed(xml: String): Boolean {
     val tagName = extractRawXmlTagName(xml) ?: return false
@@ -433,7 +429,7 @@ private fun isXmlFullyClosed(xml: String): Boolean {
 private fun extractToolNameFromToolOrResult(xml: String): String? {
     val tag = extractXmlTagName(xml)
     return when (tag) {
-        "tool", "tool_result" -> extractToolName(xml)
+        "tool", "tool_result" -> ChatMarkupRegex.extractOpeningTagAttribute(xml, "name")
         else -> null
     }
 }
