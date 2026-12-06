@@ -157,6 +157,7 @@
     <string name="studio_license">License and usage</string>
     <string name="studio_info_hint">Project information, empty folders and original resource paths are preserved in .oktheme.</string>
     <string name="studio_format">Format</string>
+    <string name="studio_source_fix_to_continue">Review and sync %1$s in Source to continue.</string>
     <string name="studio_sync">Sync</string>
     <string name="studio_find_source">Find text</string>
     <string name="studio_previous_match">Previous match</string>

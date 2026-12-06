@@ -69,7 +69,7 @@ class ThemeStudioSourceInteractionTest {
     }
 
     private fun startJavaScriptCompletion(state: ThemeStudioState): String {
-        compose.runOnIdle { assertTrue(state.selectFile("main.js")) }
+        compose.runOnIdle { assertTrue(state.selectFile(state.bundle.manifest.entry)) }
         compose.waitForIdle()
         compose.runOnIdle {
             val source = "module.exports = {\n    apiVersion: 1,\n    render(context) {\n        context.a\n        return context.appearance;\n    }\n};"
@@ -80,6 +80,39 @@ class ThemeStudioSourceInteractionTest {
         }
         compose.waitUntil(10000) { compose.onAllNodesWithText("appearance").fetchSemanticsNodes().isNotEmpty() }
         return state.sourceText
+    }
+
+    @Test fun switchingFromExternallyUpdatedThemeJsonKeepsTheScriptAndItsEditorIntact() {
+        val state = studio()
+        val entry = state.bundle.manifest.entry
+        val script = state.bundle.source
+        val updated = """{"apiVersion":1,"surfaces":{"composer":{"fillColor":"#123456"}}}"""
+        try {
+            // 将程序载入造成的文档版本留给编辑器销毁路径处理。
+            compose.runOnIdle { state.setSource("theme.json", updated) }
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(updated, editor.getText()) }
+            compose.onNodeWithText("theme.json *").performClick()
+            compose.onNodeWithText(entry).performClick()
+            compose.waitForIdle()
+
+            compose.runOnIdle {
+                assertEquals(entry, state.sourceFile)
+                assertEquals(script, state.sourceText)
+                assertEquals(script, editor.getText())
+                assertEquals(script, state.bundle.source)
+                assertFalse(state.sourceDirty)
+                assertTrue(state.hasChanges)
+                assertTrue(state.selectFile("theme.json"))
+            }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertEquals(updated, state.sourceText)
+                assertEquals(updated, editor.getText())
+            }
+        } finally {
+            state.session.dispose()
+        }
     }
 
     @Test fun diagnosticAppearsAtTheCursorAndInvalidDraftNeverCommitsAppearance() {
