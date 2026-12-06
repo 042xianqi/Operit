@@ -3,10 +3,13 @@ package com.ai.assistance.operit.api.chat
 import com.ai.assistance.operit.api.chat.error.RequestFailureTrace
 import com.ai.assistance.operit.api.chat.error.RequestPhase
 import android.content.Context
+import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.decorator.ConfiguredStreamingAIService
 import com.ai.assistance.llama.LlamaSession
 import com.ai.assistance.operit.data.config.model.ApiProviderType
 import com.ai.assistance.operit.data.config.model.ModelConfigData
+import com.ai.assistance.operit.data.config.model.ModelOption
+import com.ai.assistance.operit.data.config.model.getModelList
 import com.ai.assistance.operit.data.preferences.ModelConfigManager
 import com.ai.assistance.operit.plugins.toolpkg.ToolPkgAiProviderRegistry
 import com.ai.assistance.operit.util.logging.AppLogger
@@ -322,6 +325,9 @@ object AIServiceFactory {
         modelConfigManager: ModelConfigManager,
         context: Context
     ): AIService {
+        require(getModelList(config.modelName).isNotEmpty()) {
+            context.getString(R.string.chat_model_configuration_missing_model)
+        }
         val rawService = buildService(config, modelConfigManager, context)
         return TokenTrackingAIService(
             delegate = ConfiguredStreamingAIService(rawService, config.enableStreamOutput),
@@ -329,26 +335,49 @@ object AIServiceFactory {
             configId = config.id,
         )
     }
+
+    // 插件目录查询用于选模型，入口允许模型 ID 留空。
+    internal suspend fun listToolPkgModels(
+        config: ModelConfigData,
+        context: Context,
+        serviceFactory: (ModelConfigData) -> AIService? = ::createToolPkgService,
+    ): List<ModelOption> {
+        val service = requireNotNull(serviceFactory(config)) {
+            "ToolPkg AI provider not found: ${config.apiProviderTypeId}"
+        }
+        return try {
+            service.getModelsList(context).getOrThrow()
+        } finally {
+            service.release()
+        }
+    }
+
+    private fun createToolPkgService(config: ModelConfigData): AIService? =
+        ToolPkgAiProviderRegistry.get(config.apiProviderTypeId.trim())?.let { provider ->
+            ToolPkgJsAiProviderService(config = config, provider = provider)
+        }
+
+    private val responsesEndpointProviders = setOf(ApiProviderType.XAI, ApiProviderType.DOUBAO, ApiProviderType.MIMO)
+    private val messagesEndpointProviders = setOf(
+        ApiProviderType.DEEPSEEK, ApiProviderType.MINIMAX, ApiProviderType.MIMO, ApiProviderType.XUNFEI,
+    )
+
     private fun buildService(
         config: ModelConfigData,
         modelConfigManager: ModelConfigManager,
         context: Context
     ): AIService {
-        val providerTypeId = config.apiProviderTypeId.trim()
-        ToolPkgAiProviderRegistry.get(providerTypeId)?.let { provider ->
-            return ToolPkgJsAiProviderService(
-                config = config,
-                provider = provider
-            )
-        }
+        createToolPkgService(config)?.let { return it }
 
-        val httpClient = SharedHttpClient.instance
-        val customHeaders = parseCustomHeaders(config.customHeaders)
+        val providerTypeId = config.apiProviderTypeId.trim()
         val providerType =
             ApiProviderType.fromProviderTypeId(providerTypeId)
                 ?: throw IllegalArgumentException(
                     "AI provider type not found or not enabled: $providerTypeId"
                 )
+
+        val httpClient = SharedHttpClient.instance
+        val customHeaders = parseCustomHeaders(config.customHeaders)
 
         // 根据配置决定使用单个API Key还是多API Key轮询。
         // Codex / 本地推理没有密钥池入口，即使旧配置里开过池子也不走池调度。
@@ -370,6 +399,40 @@ object AIServiceFactory {
         val supportsVideo = config.enableDirectVideoProcessing
         // Tool Call支持标志
         val enableToolCall = config.enableToolCall
+
+        val requestPath = config.apiEndpoint.trim().substringBefore('?').substringBefore('#').trimEnd('/')
+        // 这些提供商在不同端点提供不同请求协议，规则随同一端点匹配实际请求体。
+        if (requestPath.endsWith("/responses", ignoreCase = true) && providerType in responsesEndpointProviders) {
+            return OpenAIResponsesProvider(
+                responsesApiEndpoint = config.apiEndpoint,
+                apiKeyProvider = apiKeyProvider,
+                modelName = config.modelName,
+                client = httpClient,
+                customHeaders = customHeaders,
+                responsesProviderType = providerType,
+                supportsVision = supportsVision,
+                supportsAudio = supportsAudio,
+                supportsVideo = supportsVideo,
+                enableToolCall = enableToolCall,
+                thinkingConfigurations = config.thinkingConfigurations,
+                thinkingOptionId = config.thinkingOptionId,
+            )
+        }
+        if (requestPath.endsWith("/messages", ignoreCase = true) && providerType in messagesEndpointProviders) {
+            return ClaudeProvider(
+                apiEndpoint = config.apiEndpoint,
+                apiKeyProvider = apiKeyProvider,
+                modelName = config.modelName,
+                client = httpClient,
+                customHeaders = customHeaders,
+                providerType = providerType,
+                enableToolCall = enableToolCall,
+                thinkingConfigurations = config.thinkingConfigurations,
+                thinkingOptionId = config.thinkingOptionId,
+                messagesDefaultMaxTokens = 16_384,
+                useBearerAuthentication = providerType == ApiProviderType.MINIMAX || providerType == ApiProviderType.MIMO,
+            )
+        }
 
         return when (providerType) {
             // OpenAI格式，支持原生和兼容OpenAI API的服务

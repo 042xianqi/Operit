@@ -27,7 +27,9 @@ class ThinkingConfigurationValidationTest {
         for (rule in listOf(
             """{"control":"toggle_only","enable":[{"path":"","value":true}]}""",
             """{"control":"toggle_only","enable":[{"path":"a..b","value":true}]}""",
-            """{"control":"toggle_only","match":{"modelRegex":["["]}}"""
+            """{"control":"toggle_only","match":{"modelRegex":["["]}}""",
+            """{"control":"toggle_only","match":{"modelId":["one"]},"alternativeMatches":[{"modelRegex":["["]}]}""",
+            """{"control":"toggle_only","match":{"modelId":["one"]},"alternativeMatches":[{}]}"""
         )) {
             assertThrows(IllegalArgumentException::class.java) {
                 ThinkingQualityMappingRegistry.validateConfigurations("[$rule]")
@@ -70,12 +72,12 @@ class ThinkingConfigurationValidationTest {
 
     @Test
     fun requiredModelUsesTheSameValidOptionResolutionAsConnectionTests() {
-        val mapping = ThinkingQualityMappingRegistry.resolve("GOOGLE", "gemini-3-flash", ModelThinkingConfigDefaults.forProvider("GOOGLE"))
+        val mapping = ThinkingQualityMappingRegistry.resolve("GOOGLE", "gemini-3-flash-preview", ModelThinkingConfigDefaults.forProvider("GOOGLE"))
         val request = mapping.resolveRequest(false, "outdated")
         assertTrue(request.enableThinking)
         assertEquals("MINIMAL", request.thinkingOptionId)
         val json = JSONObject()
-        ThinkingConfigurationApplier.apply(json, "GOOGLE", "gemini-3-flash", "", ModelThinkingConfigDefaults.forProvider("GOOGLE"), false, "outdated")
+        ThinkingConfigurationApplier.apply(json, "GOOGLE", "gemini-3-flash-preview", "", ModelThinkingConfigDefaults.forProvider("GOOGLE"), false, "outdated")
         assertEquals("MINIMAL", json.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel"))
     }
 }

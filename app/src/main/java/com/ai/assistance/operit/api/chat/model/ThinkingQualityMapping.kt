@@ -1,10 +1,12 @@
 package com.ai.assistance.operit.api.chat.model
 
 import android.content.Context
+import com.ai.assistance.operit.data.api.AntigravityThinkingVariants
 import com.ai.assistance.operit.data.config.model.ApiProviderType
 import com.ai.assistance.operit.data.config.model.ModelParameter
 import com.ai.assistance.operit.data.config.model.ParameterCategory
 import com.ai.assistance.operit.data.config.model.ParameterValueType
+import java.net.URI
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,6 +51,7 @@ internal data class ThinkingQualityMapping(
     val disabledValue: String? = null,
     val enabledActions: List<ThinkingQualityJsonAction> = emptyList(),
     val disabledActions: List<ThinkingQualityJsonAction> = emptyList(),
+    val defaultOptionId: String = "",
 ) {
     companion object {
         fun toggleOnly(parameterLabel: String, reasoningRequired: Boolean = false): ThinkingQualityMapping =
@@ -66,11 +69,10 @@ internal data class ThinkingQualityMapping(
         require(options.isNotEmpty()) { "Thinking level configuration has no options" }
         if (preferred.isNotBlank() && optionFor(preferred) != null) return preferred
         if (fallback.isNotBlank() && optionFor(fallback) != null) return fallback
-        return options.first().id
+        return optionFor(defaultOptionId)?.id ?: options.first().id
     }
 
-    // Tests, functional calls and providers share the same selection contract. An empty
-    // preference deliberately selects the first configured level; values are never sorted.
+    // 优先使用已选择的档位，然后使用模型变体的默认值或规则首项。
     fun resolveRequest(
         enableThinking: Boolean,
         preferredOptionId: String = "",
@@ -119,7 +121,16 @@ internal object ThinkingQualityMappingRegistry {
         for (index in 0 until rules.length()) {
             val rule = ThinkingConfigurationRule.fromJson(rules.getJSONObject(index))
             if (rule.enabled && rule.matches(providerTypeId, modelName, apiEndpoint)) {
-                return ThinkingRuleMatch(index, rule.id, rule.toMapping())
+                val mapping = rule.toMapping()
+                val defaultOptionId = if (
+                    providerTypeId.equals(ApiProviderType.ANTIGRAVITY.name, ignoreCase = true) &&
+                    mapping.parameterLabel == AntigravityThinkingVariants.PARAMETER_PATH
+                ) {
+                    AntigravityThinkingVariants.defaultOptionId(modelName)
+                } else {
+                    ""
+                }
+                return ThinkingRuleMatch(index, rule.id, mapping.copy(defaultOptionId = defaultOptionId))
             }
         }
         return null
@@ -142,14 +153,14 @@ internal object ThinkingQualityMappingRegistry {
             val json = rules.getJSONObject(index)
             val rule = ThinkingConfigurationRule.fromJson(json)
             if (!rule.enabled) continue
-            val name = rule.id.ifBlank { (index + 1).toString() }
+            val name = (json.opt("name") as? String).orEmpty().ifBlank {
+                rule.id.ifBlank { (index + 1).toString() }
+            }
             require(json.optString("control", "unsupported").trim().lowercase(Locale.US) in setOf("levels", "toggle", "toggle_only", "unsupported")) {
                 "Thinking rule $name: unsupported control"
             }
-            for (key in listOf("modelRegex", "lastSegmentRegex")) {
-                ((json.optJSONObject("match") ?: JSONObject()).stringList(key) + json.stringList(key))
-                    .forEach { Regex(it, RegexOption.IGNORE_CASE) }
-            }
+            rule.condition.validateRegexes()
+            rule.alternativeMatches.forEach { it.validateRegexes() }
             if (rule.control == ThinkingQualityControl.UNSUPPORTED) continue
             listOf("enable", "enabledActions", "on", "disable", "disabledActions", "off").forEach { key ->
                 validateActions(json.opt(key), name)
@@ -228,11 +239,11 @@ private data class ThinkingConfigurationRule(
     val id: String,
     val enabled: Boolean,
     val providerIds: List<String>,
-    val matcher: ThinkingModelMatcher,
+    val condition: ThinkingRuleCondition,
+    val alternativeMatches: List<ThinkingRuleCondition>,
     val control: ThinkingQualityControl,
     val parameterLabel: String,
     val reasoningRequired: Boolean,
-    val endpointSuffixes: List<String>,
     val disabledValue: String?,
     val enabledActions: List<ThinkingQualityJsonAction>,
     val disabledActions: List<ThinkingQualityJsonAction>,
@@ -242,10 +253,85 @@ private data class ThinkingConfigurationRule(
         val provider = providerTypeId.trim().uppercase(Locale.US)
         val providerMatches =
             providerIds.isEmpty() || providerIds.any { it.equals(provider, ignoreCase = true) }
-        return providerMatches && matcher.matches(modelName) && endpointMatches(apiEndpoint)
+        return providerMatches && (condition.matches(modelName, apiEndpoint) ||
+            alternativeMatches.any { it.matches(modelName, apiEndpoint) })
+    }
+
+    fun toMapping(): ThinkingQualityMapping =
+        ThinkingQualityMapping(
+            control = control,
+            parameterLabel = parameterLabel,
+            options = options,
+            reasoningRequired = reasoningRequired,
+            disabledValue = disabledValue,
+            enabledActions = enabledActions,
+            disabledActions = disabledActions,
+        )
+
+    companion object {
+        fun fromJson(json: JSONObject): ThinkingConfigurationRule {
+            val match = json.optJSONObject("match") ?: JSONObject()
+            val condition = ThinkingRuleCondition.fromJson(match, json)
+            val alternativeMatches = if (json.has("alternativeMatches")) {
+                require(!condition.isEmpty()) { "Thinking rule alternatives require a primary match condition" }
+                val clauses = json.getJSONArray("alternativeMatches")
+                List(clauses.length()) { index ->
+                    ThinkingRuleCondition.fromJson(clauses.getJSONObject(index)).also {
+                        require(!it.isEmpty()) { "Thinking rule alternative must specify a model or endpoint condition" }
+                    }
+                }
+            } else {
+                emptyList()
+            }
+            val parameterLabel = json.optString("parameterLabel", json.optString("label", "")).trim()
+            val enabledActions = json.actionList("enable", "enabledActions", "on")
+            val disabledActions = json.actionList("disable", "disabledActions", "off")
+            val options = json.optionList(parameterLabel)
+            val disabledValue = json.optString("disabledValue", "").trim().ifEmpty {
+                disabledActions.firstOrNull { it.path == parameterLabel }?.value as? String ?: ""
+            }.ifEmpty { null }
+
+            return ThinkingConfigurationRule(
+                id = json.optString("id", ""),
+                enabled = json.optBoolean("enabled", true),
+                providerIds = json.stringList("providers") + json.stringList("providerTypeIds"),
+                condition = condition,
+                alternativeMatches = alternativeMatches,
+                control = when (json.optString("control", "unsupported").trim().lowercase(Locale.US)) {
+                    "levels" -> ThinkingQualityControl.LEVELS
+                    "toggle_only", "toggle" -> ThinkingQualityControl.TOGGLE_ONLY
+                    else -> ThinkingQualityControl.UNSUPPORTED
+                },
+                parameterLabel = parameterLabel,
+                reasoningRequired = json.optBoolean("required", json.optBoolean("reasoningRequired", false)),
+                disabledValue = disabledValue,
+                enabledActions = enabledActions,
+                disabledActions = disabledActions,
+                options = options,
+            )
+        }
+    }
+}
+
+private data class ThinkingRuleCondition(
+    val matcher: ThinkingModelMatcher,
+    val endpointSuffixes: List<String>,
+    val endpointHosts: Set<String>,
+) {
+    fun matches(modelName: String, apiEndpoint: String): Boolean =
+        matcher.matches(modelName) && endpointMatches(apiEndpoint)
+
+    fun isEmpty(): Boolean = matcher.isEmpty() && endpointSuffixes.isEmpty() && endpointHosts.isEmpty()
+
+    fun validateRegexes() {
+        (matcher.modelRegex + matcher.lastSegmentRegex).forEach { Regex(it, RegexOption.IGNORE_CASE) }
     }
 
     private fun endpointMatches(apiEndpoint: String): Boolean {
+        if (endpointHosts.isNotEmpty()) {
+            val host = runCatching { URI(apiEndpoint.trim()).host }.getOrNull()?.lowercase(Locale.US)
+            if (host !in endpointHosts) return false
+        }
         if (endpointSuffixes.isEmpty()) return true
 
         val endpoint = normalizedEndpoint(apiEndpoint)
@@ -264,51 +350,18 @@ private data class ThinkingConfigurationRule(
             .trimEnd('/')
             .lowercase(Locale.US)
 
-    fun toMapping(): ThinkingQualityMapping =
-        ThinkingQualityMapping(
-            control = control,
-            parameterLabel = parameterLabel,
-            options = options,
-            reasoningRequired = reasoningRequired,
-            disabledValue = disabledValue,
-            enabledActions = enabledActions,
-            disabledActions = disabledActions,
-        )
-
     companion object {
-        fun fromJson(json: JSONObject): ThinkingConfigurationRule {
-            val parameterLabel = json.optString("parameterLabel", json.optString("label", "")).trim()
-            val enabledActions = json.actionList("enable", "enabledActions", "on")
-            val disabledActions = json.actionList("disable", "disabledActions", "off")
-            val options = json.optionList(parameterLabel)
-            val disabledValue = json.optString("disabledValue", "").trim().ifEmpty {
-                disabledActions.firstOrNull { it.path == parameterLabel }?.value as? String ?: ""
-            }.ifEmpty { null }
-
-            return ThinkingConfigurationRule(
-                id = json.optString("id", ""),
-                enabled = json.optBoolean("enabled", true),
-                providerIds = json.stringList("providers") + json.stringList("providerTypeIds"),
-                matcher = ThinkingModelMatcher.fromJson(json.optJSONObject("match") ?: JSONObject(), json),
-                control = when (json.optString("control", "unsupported").trim().lowercase(Locale.US)) {
-                    "levels" -> ThinkingQualityControl.LEVELS
-                    "toggle_only", "toggle" -> ThinkingQualityControl.TOGGLE_ONLY
-                    else -> ThinkingQualityControl.UNSUPPORTED
-                },
-                parameterLabel = parameterLabel,
-                reasoningRequired = json.optBoolean("required", json.optBoolean("reasoningRequired", false)),
-                endpointSuffixes = (json.optJSONObject("match") ?: JSONObject()).stringList("endpointSuffix") +
-                    json.stringList("endpointSuffix"),
-                disabledValue = disabledValue,
-                enabledActions = enabledActions,
-                disabledActions = disabledActions,
-                options = options,
+        fun fromJson(match: JSONObject, root: JSONObject = JSONObject()): ThinkingRuleCondition =
+            ThinkingRuleCondition(
+                matcher = ThinkingModelMatcher.fromJson(match, root),
+                endpointSuffixes = match.stringList("endpointSuffix") + root.stringList("endpointSuffix"),
+                endpointHosts = (match.stringList("endpointHost") + root.stringList("endpointHost")).toSet(),
             )
-        }
     }
 }
 
 private data class ThinkingModelMatcher(
+    val modelIds: Set<String>,
     val modelPrefix: List<String>,
     val modelContains: List<String>,
     val modelSuffix: List<String>,
@@ -326,7 +379,8 @@ private data class ThinkingModelMatcher(
         val first = segments.firstOrNull().orEmpty()
         val last = segments.lastOrNull() ?: model
 
-        return modelPrefix.any { model.startsWith(it) } ||
+        return model in modelIds ||
+            modelPrefix.any { model.startsWith(it) } ||
             modelContains.any { model.contains(it) } ||
             modelSuffix.any { model.endsWith(it) } ||
             modelRegex.any { Regex(it, RegexOption.IGNORE_CASE).containsMatchIn(modelName) } ||
@@ -336,8 +390,9 @@ private data class ThinkingModelMatcher(
             lastSegmentRegex.any { Regex(it, RegexOption.IGNORE_CASE).containsMatchIn(last) }
     }
 
-    private fun isEmpty(): Boolean =
-        modelPrefix.isEmpty() &&
+    fun isEmpty(): Boolean =
+        modelIds.isEmpty() &&
+            modelPrefix.isEmpty() &&
             modelContains.isEmpty() &&
             modelSuffix.isEmpty() &&
             modelRegex.isEmpty() &&
@@ -349,6 +404,7 @@ private data class ThinkingModelMatcher(
     companion object {
         fun fromJson(match: JSONObject, root: JSONObject): ThinkingModelMatcher =
             ThinkingModelMatcher(
+                modelIds = (match.stringList("modelId") + root.stringList("modelId")).toSet(),
                 modelPrefix = match.stringList("modelPrefix") + root.stringList("modelPrefix"),
                 modelContains = match.stringList("modelContains") + root.stringList("modelContains"),
                 modelSuffix = match.stringList("modelSuffix") + root.stringList("modelSuffix"),

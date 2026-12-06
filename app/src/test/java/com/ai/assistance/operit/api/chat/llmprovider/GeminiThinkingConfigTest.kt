@@ -38,13 +38,13 @@ class GeminiThinkingConfigTest {
 
     @Test
     fun mapsModelOptionToGeminiLevel() {
-        val config = GeminiThinkingConfig.fromOption("gemini-3-pro", "HIGH", thinkingConfigurations)
+        val config = GeminiThinkingConfig.fromOption("gemini-3.1-pro-preview", "HIGH", thinkingConfigurations)
         assertEquals("HIGH", config.thinkingLevel)
     }
 
     @Test
     fun requestsThoughtSummariesForAnEnabledOption() {
-        val config = GeminiThinkingConfig.fromOption("gemini-3-pro", "HIGH", thinkingConfigurations)
+        val config = GeminiThinkingConfig.fromOption("gemini-3.1-pro-preview", "HIGH", thinkingConfigurations)
         assertTrue(config.includeThoughts)
     }
 
@@ -55,7 +55,7 @@ class GeminiThinkingConfigTest {
         applyGeminiThinkingConfiguration(
             requestJson = requestJson,
             providerTypeId = ApiProviderType.GOOGLE.name,
-            modelName = "gemini-3-pro",
+            modelName = "gemini-3.1-pro-preview",
             apiEndpoint = "https://generativelanguage.googleapis.com",
             thinkingConfigurations = thinkingConfigurations,
             enableThinking = false,

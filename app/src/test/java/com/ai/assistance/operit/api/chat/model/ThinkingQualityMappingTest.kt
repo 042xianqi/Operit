@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.api.chat.model
 
+import com.ai.assistance.operit.data.collects.ApiProviderConfigs
 import com.ai.assistance.operit.data.collects.ModelThinkingConfigDefaults
 import com.ai.assistance.operit.data.config.model.ApiProviderType
 import kotlinx.coroutines.runBlocking
@@ -14,6 +15,7 @@ class ThinkingQualityMappingTest {
         ThinkingQualityMappingRegistry.resolve(
             providerTypeId = providerType.name,
             modelName = modelName,
+            apiEndpoint = ApiProviderConfigs.getDefaultApiEndpoint(providerType),
             thinkingConfigurations = ModelThinkingConfigDefaults.forProvider(providerType.name)
         )
 
@@ -28,11 +30,10 @@ class ThinkingQualityMappingTest {
     }
 
     @Test
-    fun xaiKeepsGenericControlsForNewGrokModels() {
-        val mapping = mapping(ApiProviderType.XAI, "grok-3-mini")
-
-        assertEquals(ThinkingQualityControl.LEVELS, mapping.control)
-        assertTrue(mapping.options.isNotEmpty())
+    fun xaiOmitsControlsForNonReasoningAndUnlistedModels() {
+        for (model in listOf("grok-4.20-0309-non-reasoning", "grok-imagine-video", "grok-future")) {
+            assertEquals(ThinkingQualityControl.UNSUPPORTED, mapping(ApiProviderType.XAI, model).control)
+        }
     }
 
     @Test
@@ -45,8 +46,8 @@ class ThinkingQualityMappingTest {
 
     @Test
     fun providersUseModelSpecificWireValues() {
-        val gemini = mapping(ApiProviderType.GOOGLE, "gemini-3-flash")
-        val deepseek = mapping(ApiProviderType.DEEPSEEK, "deepseek-reasoner")
+        val gemini = mapping(ApiProviderType.GOOGLE, "gemini-3-flash-preview")
+        val deepseek = mapping(ApiProviderType.DEEPSEEK, "deepseek-v4-pro")
 
         assertEquals(listOf("MINIMAL", "LOW", "MEDIUM", "HIGH"), gemini.options.map { it.displayLabel })
         assertEquals(listOf("low", "high", "max"), deepseek.options.map { it.displayLabel })
@@ -54,28 +55,25 @@ class ThinkingQualityMappingTest {
     }
 
     @Test
-    fun deepSeekChatRemainsInTheDeepSeekFamilyMapping() {
-        val mapping = mapping(ApiProviderType.DEEPSEEK, "deepseek-chat")
-
-        assertEquals(ThinkingQualityControl.LEVELS, mapping.control)
-        assertEquals(3, mapping.options.size)
+    fun deepSeekDocumentedFlashAliasUsesTheSameLevels() {
+        val mapping = mapping(ApiProviderType.DEEPSEEK, "deepseek-v4-flash")
         assertEquals(listOf("low", "high", "max"), mapping.options.map { it.id })
     }
 
     @Test
     fun providerSpecificModelMatchingControlsLevelSupport() {
-        val gptOss = mapping(ApiProviderType.NVIDIA, "gpt-oss-120b")
+        val gptOss = mapping(ApiProviderType.NVIDIA, "openai/gpt-oss-120b")
         val otherNvidiaModel = mapping(ApiProviderType.NVIDIA, "nemotron-future")
 
         assertTrue(gptOss.options.isNotEmpty())
-        assertTrue(otherNvidiaModel.options.isNotEmpty())
+        assertEquals(ThinkingQualityControl.UNSUPPORTED, otherNvidiaModel.control)
     }
 
     @Test
     fun numericProviderValuesRemainTyped() {
-        val mapping = mapping(ApiProviderType.SILICONFLOW, "Qwen3")
+        val mapping = mapping(ApiProviderType.GOOGLE, "gemini-2.5-flash-lite")
 
-        assertEquals("128", mapping.options.first().displayLabel)
+        assertEquals("512", mapping.options.first().displayLabel)
         assertEquals(8_192, mapping.numberValueFor("8192"))
     }
 
@@ -91,7 +89,7 @@ class ThinkingQualityMappingTest {
 
     @Test
     fun zhipuOlderThinkingModelsUseToggleOnly() {
-        val mapping = mapping(ApiProviderType.ZHIPU, "glm-4.7-thinking")
+        val mapping = mapping(ApiProviderType.ZHIPU, "glm-4.7")
 
         assertEquals(ThinkingQualityControl.TOGGLE_ONLY, mapping.control)
         assertEquals("thinking.type", mapping.parameterLabel)
@@ -124,7 +122,7 @@ class ThinkingQualityMappingTest {
             .forEach { provider ->
                 val rules = ModelThinkingConfigDefaults.forProvider(provider.name)
                 val genericMapping = ThinkingQualityMappingRegistry.resolve(provider.name, "", "", rules)
-                assertEquals(ThinkingQualityControl.LEVELS, genericMapping.control)
+                assertEquals(ThinkingQualityControl.UNSUPPORTED, genericMapping.control)
 
                 val preview = ThinkingQualityMappingRegistry.resolveForModel(provider.name, "", "", rules)
 
@@ -138,7 +136,7 @@ class ThinkingQualityMappingTest {
         val provider = ApiProviderType.MOONSHOT
         val rules = ModelThinkingConfigDefaults.forProvider(provider.name)
         assertEquals(
-            ThinkingQualityControl.TOGGLE_ONLY,
+            ThinkingQualityControl.UNSUPPORTED,
             ThinkingQualityMappingRegistry.resolve(provider.name, " \t\n", "", rules).control
         )
 
@@ -151,13 +149,14 @@ class ThinkingQualityMappingTest {
     @Test
     fun configuredModelsKeepTheirLevelToggleAndUnsupportedControls() = runBlocking {
         val cases = listOf(
-            Triple(ApiProviderType.OPENAI_GENERIC, "configured-model", ThinkingQualityControl.LEVELS),
-            Triple(ApiProviderType.MOONSHOT, "kimi-k2.5", ThinkingQualityControl.TOGGLE_ONLY),
+            Triple(ApiProviderType.OPENAI_GENERIC, "gpt-6.1-sol", ThinkingQualityControl.LEVELS),
+            Triple(ApiProviderType.MOONSHOT, "kimi-k2.6", ThinkingQualityControl.TOGGLE_ONLY),
             Triple(ApiProviderType.ZHIPU, "glm-3-turbo", ThinkingQualityControl.UNSUPPORTED),
         )
         cases.forEach { (provider, model, expectedControl) ->
             val preview = ThinkingQualityMappingRegistry.resolveForModel(
-                provider.name, model, "", ModelThinkingConfigDefaults.forProvider(provider.name)
+                provider.name, model, ApiProviderConfigs.getDefaultApiEndpoint(provider),
+                ModelThinkingConfigDefaults.forProvider(provider.name)
             )
             assertEquals(expectedControl, preview.control)
         }
@@ -168,7 +167,7 @@ class ThinkingQualityMappingTest {
         val request = JSONObject()
 
         ThinkingConfigurationApplier.apply(
-            request, ApiProviderType.DEEPSEEK.name, "deepseek-reasoner", "",
+            request, ApiProviderType.DEEPSEEK.name, "deepseek-v4-pro", "https://api.deepseek.com/v1/chat/completions",
             ModelThinkingConfigDefaults.forProvider(ApiProviderType.DEEPSEEK.name), true, ""
         )
 
@@ -181,7 +180,7 @@ class ThinkingQualityMappingTest {
         val request = JSONObject()
 
         ThinkingConfigurationApplier.apply(
-            request, ApiProviderType.DEEPSEEK.name, "deepseek-reasoner", "",
+            request, ApiProviderType.DEEPSEEK.name, "deepseek-v4-pro", "https://api.deepseek.com/v1/chat/completions",
             ModelThinkingConfigDefaults.forProvider(ApiProviderType.DEEPSEEK.name), true, "high"
         )
 
@@ -193,7 +192,7 @@ class ThinkingQualityMappingTest {
         val request = JSONObject()
 
         ThinkingConfigurationApplier.apply(
-            request, ApiProviderType.DEEPSEEK.name, "deepseek-reasoner", "",
+            request, ApiProviderType.DEEPSEEK.name, "deepseek-v4-pro", "https://api.deepseek.com/v1/chat/completions",
             ModelThinkingConfigDefaults.forProvider(ApiProviderType.DEEPSEEK.name), false, ""
         )
 
@@ -203,22 +202,22 @@ class ThinkingQualityMappingTest {
 
     @Test
     fun switchingModelsUsesTheCurrentModelsDefaultForAnIncompatibleSavedLevel() = runBlocking {
-        val previous = mapping(ApiProviderType.DEEPSEEK, "deepseek-reasoner")
+        val previous = mapping(ApiProviderType.DEEPSEEK, "deepseek-v4-pro")
         val provider = ApiProviderType.GOOGLE
         val rules = ModelThinkingConfigDefaults.forProvider(provider.name)
         val current = ThinkingQualityMappingRegistry.resolveForModel(
-            provider.name, "gemini-2.5-pro", "", rules
+            provider.name, "gemini-2.5-flash-lite", "", rules
         )
         val request = JSONObject()
 
         ThinkingConfigurationApplier.apply(
-            request, provider.name, "gemini-2.5-pro", "", rules, true, "high"
+            request, provider.name, "gemini-2.5-flash-lite", "", rules, true, "high"
         )
 
         assertEquals("high", previous.optionFor("high")?.id)
-        assertEquals("1024", current.resolveRequest(true, "high").thinkingOptionId)
+        assertEquals("512", current.resolveRequest(true, "high").thinkingOptionId)
         assertEquals(
-            1024,
+            512,
             request.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getInt("thinkingBudget")
         )
     }
@@ -228,7 +227,7 @@ class ThinkingQualityMappingTest {
         val request = JSONObject()
 
         ThinkingConfigurationApplier.apply(
-            request, ApiProviderType.GOOGLE.name, "gemini-3-flash", "",
+            request, ApiProviderType.GOOGLE.name, "gemini-3-flash-preview", "",
             ModelThinkingConfigDefaults.forProvider(ApiProviderType.GOOGLE.name), false, ""
         )
 

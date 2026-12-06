@@ -7139,6 +7139,9 @@
     <string name="long_pasted_text_threshold">Ambang penukaran</string>
     <string name="long_pasted_text_threshold_desc">Teks tampal melebihi bilangan aksara ini akan ditukar ke fail</string>
     <string name="long_pasted_text_threshold_unit">aksara</string>
+    <string name="thinking_config_rule_name">Nama peraturan penaakulan</string>
+    <string name="thinking_config_rule_unnamed">Peraturan penaakulan tanpa nama</string>
+    <string name="thinking_config_match_alternative">Syarat padanan %1$d</string>
     <string name="thinking_config_title">Konfigurasi pemikiran</string>
     <string name="thinking_config_subtitle">Padankan parameter pemikiran mengikut urutan peraturan; peraturan pertama yang dipadankan akan berkuat kuasa</string>
     <string name="thinking_config_rule_order_hint">Peraturan akan dipadankan dengan model dari atas ke bawah; peraturan pertama yang diaktifkan dan dipadankan akan berkuat kuasa. Gunakan anak panah di sebelah kanan setiap peraturan untuk melaraskan urutan.</string>

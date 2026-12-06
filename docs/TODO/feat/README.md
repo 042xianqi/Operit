@@ -42,6 +42,7 @@
 - [原生 A2UI 与包体优化](distribution-a2ui/index.md) · `distribution-a2ui`
 - [个人发行版设置与消息体验整理](distribution-settings-and-native-translation/index.md) · `distribution-settings-and-native-translation`
 - [动态思考选项](dynamic_thinking_options_20260824/index.md) · `dynamic_thinking_options_20260824`
+- [提供商思考参数适配](provider-thinking-parameters/index.md)
 - [单页首次使用流程](lightweight-onboarding/index.md) · `lightweight-onboarding`
 - [工作区文件浏览、管理与通用查看](linux-file-preview/index.md) · `linux-file-preview`
 - [Market Release Author Verification](market_release_author_verification/index.md) · `market_release_author_verification`
