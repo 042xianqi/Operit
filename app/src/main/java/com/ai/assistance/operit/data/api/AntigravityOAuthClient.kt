@@ -76,10 +76,17 @@ object AntigravityOAuthProtocol {
     )
 
     val defaultModels = listOf(
+        "gemini-4-neon" to "Gemini 4 Neon",
+        "gemini-4-carbon" to "Gemini 4 Carbon",
+        "gemini-4-hydrogen" to "Gemini 4 Hydrogen",
+        "gemini-4-argon" to "Gemini 4 Argon",
+        "gemini-3.8-flash" to "Gemini 3.8 Flash",
+        "claude-sonnet-5-5" to "Claude Sonnet 5.5",
+        "claude-opus-5-5" to "Claude Opus 5.5",
         "gemini-3.7-flash" to "Gemini 3.7 Flash",
         "gemini-3.6-flash" to "Gemini 3.6 Flash",
         "gemini-3.5-flash" to "Gemini 3.5 Flash",
-        "gemini-3.1-pro" to "Gemini 3.1 Pro",
+        "gemini-3.1-pro-preview" to "Gemini 3.1 Pro",
         "gemini-3.1-flash-image" to "Gemini 3.1 Flash Image",
         "gemini-3-flash" to "Gemini 3 Flash",
         "gemini-2.5-pro" to "Gemini 2.5 Pro",

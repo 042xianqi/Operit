@@ -7181,6 +7181,9 @@
     <string name="data_storage_extension_themes_empty">No theme packages found</string>
     <string name="data_storage_extension_bridge_empty">No MCP bridge files found</string>
     <string name="provider_section_generic_compatible">Compatibilidade genérica</string>
+    <string name="provider_section_plugin">Plugins</string>
+    <string name="provider_section_plugin_empty">Nenhum provedor de plugin ativado</string>
+    <string name="provider_search_empty">Nenhum provedor correspondente</string>
     <string name="provider_section_proprietary">Provedores dedicados</string>
     <string name="provider_section_aggregation">Agregação de modelos</string>
     <string name="provider_section_local">Modelos locais</string>
@@ -8472,4 +8475,7 @@
     <string name="workspace_editor_matching_bracket">Ir para o delimitador correspondente</string>
     <string name="studio_project_options">Opções do projeto</string>
     <string name="studio_source_problem">Detalhes do problema</string>
+    <string name="thinking_config_rule_name">Nome da regra de raciocínio</string>
+    <string name="thinking_config_rule_unnamed">Regra de raciocínio sem nome</string>
+    <string name="thinking_config_match_alternative">Condição de correspondência %1$d</string>
 </resources>

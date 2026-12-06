@@ -1050,6 +1050,154 @@ export namespace ToolPkg {
         ): Promise<WasmCallResult>;
     }
 
+    /**
+     * 窗口几何使用逻辑像素，位置以宿主左上角为原点。
+     *
+     * @since ToolPkg API 1.1.0
+     */
+    export interface FloatingWindowOptions {
+        /**
+         * 宿主支持定位时设置左侧坐标。
+         */
+        x?: number;
+        /**
+         * 宿主支持定位时设置顶部坐标。
+         */
+        y?: number;
+        /**
+         * 内容宽度，范围为 16 至 4096 逻辑像素。
+         */
+        width?: number;
+        /**
+         * 内容高度，范围为 16 至 4096 逻辑像素。
+         */
+        height?: number;
+        /**
+         * 置于普通应用窗口上方，默认值为 true。
+         */
+        alwaysOnTop?: boolean;
+        /**
+         * 请求整个窗口的触摸穿透，默认值为 false。
+         */
+        clickThrough?: boolean;
+        /**
+         * 允许窗口接受键盘焦点，默认值为 false。
+         */
+        focusable?: boolean;
+        /**
+         * 允许在宿主中拖动窗口，默认值为 false。
+         */
+        draggable?: boolean;
+    }
+
+    /**
+     * 打开当前插件拥有的透明界面窗口。
+     *
+     * @since ToolPkg API 1.1.0
+     */
+    export interface FloatingWindowOpenOptions {
+        /**
+         * 插件内的窗口 ID，重复打开同一 ID 会报错。
+         */
+        id: string;
+        /**
+         * 当前插件已注册的 Compose UI 路由。
+         */
+        route: string;
+        /**
+         * 界面会话的初始状态。
+         */
+        state?: JsonObject;
+        /**
+         * 窗口几何和交互选项。
+         */
+        options?: FloatingWindowOptions;
+    }
+
+    /**
+     * 宿主实际支持的显示范围和能力。
+     *
+     * @since ToolPkg API 1.1.0
+     */
+    export interface FloatingWindowCapabilities {
+        /**
+         * 取值为 system、application 或 unsupported。application 表示仅在宿主应用内显示。
+         */
+        scope: string;
+        systemOverlay: boolean;
+        applicationOverlay: boolean;
+        supported: boolean;
+        permissionGranted: boolean;
+        positioning: boolean;
+        alwaysOnTop: boolean;
+        clickThrough: boolean;
+        focusable: boolean;
+    }
+
+    /**
+     * 当前插件拥有的有效窗口。
+     *
+     * @since ToolPkg API 1.1.0
+     */
+    export interface FloatingWindowInfo {
+        id: string;
+        route: string;
+        visible: boolean;
+        options: FloatingWindowOptions;
+    }
+
+    /**
+     * 管理插件悬浮窗。
+     *
+     * @since ToolPkg API 1.1.0
+     */
+    export interface FloatingWindowApi {
+        /**
+         * 查询能力，此方法仅返回状态。
+         */
+        capabilities(): Promise<FloatingWindowCapabilities>;
+        /**
+         * 需要授权时打开系统悬浮窗设置页，返回后可再次查询能力。
+         */
+        requestPermission(): Promise<boolean>;
+        /**
+         * 创建透明窗口和路由会话。窗口 ID 在当前插件内生效。
+         */
+        open(options: FloatingWindowOpenOptions): Promise<FloatingWindowInfo>;
+        /**
+         * 合并窗口选项并浅合并界面状态，沿用现有会话。
+         */
+        update(id: string, options: FloatingWindowOptions, state?: JsonObject): Promise<FloatingWindowInfo>;
+        /**
+         * 显示窗口并沿用界面会话。
+         */
+        show(id: string): Promise<FloatingWindowInfo>;
+        /**
+         * 隐藏窗口并保留界面会话。
+         */
+        hide(id: string): Promise<FloatingWindowInfo>;
+        /**
+         * 关闭窗口并释放界面会话和引擎。
+         */
+        close(id: string): Promise<void>;
+        /**
+         * 列出当前插件拥有的有效窗口。
+         */
+        list(): Promise<FloatingWindowInfo[]>;
+    }
+
+    /**
+     * 插件界面的宿主显示服务。
+     *
+     * @since ToolPkg API 1.1.0
+     */
+    export interface UiApi {
+        /**
+         * 悬浮窗控制接口。
+         */
+        floatingWindows: FloatingWindowApi;
+    }
+
     export interface Registry {
         /** 注册可从插件详情打开的界面模块。 @since ToolPkg API 1.0.0 */
         registerUiModule(definition: UiModuleRegistration): void;
@@ -1101,6 +1249,8 @@ export namespace ToolPkg {
         registerAiProvider(definition: AiProviderRegistration): void;
         readResource(key: string, outputFileName?: string, internal?: boolean): Promise<string>;
         getConfigDir(pluginId?: string): string;
+        /** @since ToolPkg API 1.1.0 */
+        ui: UiApi;
         ipc: IpcApi;
         wasm: WasmApi;
     }

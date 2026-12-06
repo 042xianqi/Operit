@@ -19,13 +19,15 @@ package org.eclipse.tm4e.core.internal.oniguruma;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
-import org.jcodings.specific.UTF8Encoding;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Sora TextMate 0.23.6 的局部兼容修正，保留上游类的二进制接口。
  * 字节映射直接对应 UTF-16，确保匹配、捕获重分词和动态结束规则使用同一坐标。
  */
 public abstract class OnigString {
+    private static final AtomicLong NEXT_MATCH_SOURCE_ID = new AtomicLong();
+
     static final class MultiByteString extends OnigString {
         private int[] byteToCharOffsets;
 
@@ -39,7 +41,9 @@ public abstract class OnigString {
                 int byteIndex = 0;
                 int charIndex = 0;
                 while (byteIndex < bytesCount) {
-                    int byteLength = UTF8Encoding.INSTANCE.length(bytesUTF8, byteIndex, bytesCount);
+                    int lead = bytesUTF8[byteIndex] & 0xff;
+                    // StandardCharsets.UTF_8 保证输入是完整的 UTF-8 序列。
+                    int byteLength = lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
                     Arrays.fill(offsets, byteIndex, byteIndex + byteLength, charIndex);
                     byteIndex += byteLength;
                     // 补充字符占两个 UTF-16 单元，孤立代理项仍占一个单元。
@@ -109,6 +113,7 @@ public abstract class OnigString {
     public final String content;
     public final int bytesCount;
     final byte[] bytesUTF8;
+    final long matchSourceId = NEXT_MATCH_SOURCE_ID.incrementAndGet();
 
     private OnigString(String content, byte[] bytes) {
         this.content = content;

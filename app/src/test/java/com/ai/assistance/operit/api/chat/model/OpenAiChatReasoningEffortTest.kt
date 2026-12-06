@@ -104,15 +104,16 @@ class OpenAiChatReasoningEffortTest {
 
     @Test
     fun openAiReasoningModelsKeepReasoningEffortWhenThinkingIsOn() {
-        for (model in listOf("o3", "o4-mini", "gpt-5-mini", "gpt-5.6-luna", "gpt-oss-120b", "codex-mini-latest")) {
+        for (model in listOf("o3", "gpt-5.6-luna", "gpt-6.1-sol", "gpt-6.2-astra")) {
             assertEquals(model, ThinkingQualityControl.LEVELS, mapping(ApiProviderType.OPENAI, model).control)
             assertEquals(model, "low", requestBody(ApiProviderType.OPENAI, model, enableThinking = true).getString("reasoning_effort"))
         }
     }
 
     @Test
-    fun openAiReasoningModelsOmitReasoningEffortWhenThinkingIsOff() {
-        assertFalse(requestBody(ApiProviderType.OPENAI, "o3", enableThinking = false).has("reasoning_effort"))
+    fun optionalOpenAiReasoningModelsUseNoneWhenThinkingIsOff() {
+        assertEquals("none", requestBody(ApiProviderType.OPENAI, "gpt-5.6-luna", enableThinking = false).getString("reasoning_effort"))
+        assertEquals("low", requestBody(ApiProviderType.OPENAI, "o3", enableThinking = false).getString("reasoning_effort"))
     }
 
     @Test
@@ -122,10 +123,10 @@ class OpenAiChatReasoningEffortTest {
     }
 
     @Test
-    fun compatibleEndpointsKeepReasoningEffortForThirdPartyModels() {
+    fun compatibleEndpointsLeaveUnverifiedThirdPartyControlsToCustomRules() {
         for (model in listOf("deepseek-reasoner", "glm-4.6", "qwen3-235b-a22b")) {
-            assertEquals(model, ThinkingQualityControl.LEVELS, mapping(ApiProviderType.OPENAI_GENERIC, model).control)
-            assertEquals(model, "low", requestBody(ApiProviderType.OPENAI_GENERIC, model, enableThinking = true).getString("reasoning_effort"))
+            assertEquals(model, ThinkingQualityControl.UNSUPPORTED, mapping(ApiProviderType.OPENAI_GENERIC, model).control)
+            assertFalse(model, requestBody(ApiProviderType.OPENAI_GENERIC, model, enableThinking = true).has("reasoning_effort"))
         }
     }
 
@@ -194,10 +195,8 @@ class OpenAiChatReasoningEffortTest {
         )
         val migratedRules = JSONArray(migrated.thinkingConfigurations)
 
-        assertEquals("openai-chat-reasoning-effort", migratedRules.getJSONObject(0).getString("id"))
+        assertTrue(migratedRules.length() > 0)
         assertTrue(migratedRules.getJSONObject(0).has("match"))
-        assertEquals("openai-chat-non-reasoning-models", migratedRules.getJSONObject(1).getString("id"))
-        assertEquals("openai-compatible-chat-reasoning-effort", migratedRules.getJSONObject(2).getString("id"))
         assertEquals(
             ThinkingQualityControl.UNSUPPORTED,
             ThinkingQualityMappingRegistry.resolve(

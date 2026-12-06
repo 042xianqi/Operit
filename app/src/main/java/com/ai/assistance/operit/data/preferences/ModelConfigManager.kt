@@ -10,6 +10,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.ai.assistance.operit.data.collects.LegacyThinkingPresets
 import com.ai.assistance.operit.data.collects.ModelThinkingConfigDefaults
 import com.ai.assistance.operit.data.config.model.CustomParameterData
 import com.ai.assistance.operit.data.model.FunctionType
@@ -46,7 +47,7 @@ import org.json.JSONObject
 private val Context.modelConfigDataStore: DataStore<Preferences> by
         versionedPreferencesDataStore(
                 name = "model_configs",
-                currentVersion = 6,
+                currentVersion = 7,
         ) { appContext ->
             preferenceSchemaMigration { version, preferences ->
                 when (version) {
@@ -59,6 +60,7 @@ private val Context.modelConfigDataStore: DataStore<Preferences> by
                         preferences,
                         enableStreamOutput = !ApiPreferences.getInstance(appContext).readLegacyDisableStreamOutput(),
                     )
+                    6 -> ModelConfigManager.migratePreferencesFromVersionSix(preferences)
                     else -> missingPreferencesSchemaMigration(version)
                 }
             }
@@ -99,7 +101,8 @@ class ModelConfigManager(
         private val OPENAI_CHAT_MATCHER_FIELDS =
                 setOf(
                         "match",
-                        "modelPrefix",
+                        "modelId",
+                         "modelPrefix",
                         "modelContains",
                         "modelSuffix",
                         "modelRegex",
@@ -323,6 +326,24 @@ class ModelConfigManager(
                 if ("enableStreamOutput" !in fields) {
                     preferences[key] = JsonObject(fields + ("enableStreamOutput" to JsonPrimitive(enableStreamOutput))).toString()
                 }
+            }
+        }
+
+        internal fun migratePreferencesFromVersionSix(preferences: MutablePreferences) {
+            val configIds = preferences[CONFIG_LIST_KEY]?.let { json.decodeFromString<List<String>>(it) }
+                ?: emptyList()
+            configIds.forEach { configId ->
+                val key = stringPreferencesKey("config_$configId")
+                val original = preferences[key] ?: return@forEach
+                val config = json.decodeFromString<ModelConfigData>(original)
+                val replacement = LegacyThinkingPresets.replacement(config.apiProviderTypeId, config.thinkingConfigurations)
+                    ?: return@forEach
+                val updated = config.copy(thinkingConfigurations = replacement)
+                val fields = json.parseToJsonElement(original).jsonObject
+                preferences[key] = JsonObject(fields + mapOf(
+                    "thinkingConfigurations" to JsonPrimitive(replacement),
+                    "thinkingOptionId" to JsonPrimitive(resolveThinkingOptionIdForModels(updated)),
+                )).toString()
             }
         }
 
