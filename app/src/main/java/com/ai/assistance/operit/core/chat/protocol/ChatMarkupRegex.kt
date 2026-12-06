@@ -13,7 +13,6 @@ object ChatMarkupRegex {
 
     private val toolTagNameRegex = Regex("^$TOOL_TAG_NAME_REGEX_SOURCE$", RegexOption.IGNORE_CASE)
     private val toolResultTagNameRegex = Regex("^$TOOL_RESULT_TAG_NAME_REGEX_SOURCE$", RegexOption.IGNORE_CASE)
-    private val openingTagNameRegex = Regex("<([A-Za-z][A-Za-z0-9_]*)")
     private val toolStartTagRegex = Regex("<(?:$TOOL_TAG_NAME_REGEX_SOURCE)\\b", RegexOption.IGNORE_CASE)
     private val toolResultStartTagRegex = Regex("<(?:$TOOL_RESULT_TAG_NAME_REGEX_SOURCE)\\b", RegexOption.IGNORE_CASE)
     private val metaProviderAttrRegex = Regex("""\bprovider\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
@@ -218,8 +217,63 @@ object ChatMarkupRegex {
     }
 
     fun extractOpeningTagName(xml: String): String? {
-        return openingTagNameRegex.find(xml.trim())?.groupValues?.getOrNull(1)
+        val start = findOpeningTagNameStart(xml)
+        if (start < 0) return null
+        return xml.substring(start, openingTagNameEnd(xml, start))
     }
+
+    /** 时间线只读取外层属性，避免正则匹配器为大段工具结果复制正文。 */
+    internal fun extractOpeningTagAttribute(xml: String, attribute: String): String? {
+        val start = findOpeningTagNameStart(xml)
+        if (start < 0) return null
+        var offset = openingTagNameEnd(xml, start)
+        while (offset < xml.length && xml[offset].isWhitespace()) {
+            do { offset++ } while (offset < xml.length && xml[offset].isWhitespace())
+            val attributeStart = offset
+            while (offset < xml.length && isAttributeNameChar(xml[offset])) offset++
+            val nameLength = offset - attributeStart
+            if (nameLength == 0) return null
+            while (offset < xml.length && xml[offset].isWhitespace()) offset++
+            if (offset == xml.length || xml[offset] != '=') return null
+            offset++
+            while (offset < xml.length && xml[offset].isWhitespace()) offset++
+            if (offset == xml.length) return null
+            val quote = xml[offset++]
+            if (quote != '"' && quote != '\'') return null
+            val valueStart = offset
+            while (offset < xml.length && xml[offset] != quote && xml[offset] != '<') offset++
+            if (offset == xml.length || xml[offset] != quote) return null
+            if (nameLength == attribute.length && xml.regionMatches(attributeStart, attribute, 0, nameLength, ignoreCase = true)) {
+                return if (offset > valueStart) xml.substring(valueStart, offset) else null
+            }
+            offset++
+        }
+        return null
+    }
+
+    private fun findOpeningTagNameStart(xml: String): Int {
+        var tag = xml.indexOf('<')
+        while (tag >= 0 && tag + 1 < xml.length) {
+            if (xml[tag + 1].isAsciiLetter()) return tag + 1
+            tag = xml.indexOf('<', tag + 1)
+        }
+        return -1
+    }
+
+    private fun openingTagNameEnd(xml: String, start: Int): Int {
+        var offset = start + 1
+        while (offset < xml.length) {
+            val c = xml[offset]
+            if (!c.isAsciiLetter() && c !in '0'..'9' && c != '_') break
+            offset++
+        }
+        return offset
+    }
+
+    private fun Char.isAsciiLetter(): Boolean = this in 'A'..'Z' || this in 'a'..'z'
+
+    private fun isAttributeNameChar(c: Char): Boolean =
+        c.isLetterOrDigit() || c == '_' || c == '-' || c == ':' || c == '.'
 
     fun generateRandomToolTagName(): String = "tool_${generateRandomTagCode()}"
 
