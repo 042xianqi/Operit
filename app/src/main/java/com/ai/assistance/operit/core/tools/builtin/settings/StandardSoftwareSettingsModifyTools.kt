@@ -1530,7 +1530,7 @@ class StandardSoftwareSettingsModifyTools(private val context: Context) {
                     CharacterCardsResultData(
                         totalCount = cards.size,
                         activeCharacterCardId = activeCharacterCardId(characterCardManager),
-                        cards = cards.map(::characterCardToResultItem)
+                        cards = cards.map { card -> characterCardToResultItem(card) }
                     )
             )
         } catch (e: Exception) {
