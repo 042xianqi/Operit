@@ -35,6 +35,7 @@ import javax.crypto.spec.SecretKeySpec
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.encodeToString
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.collect
 import kotlinx.serialization.json.Json
@@ -764,7 +765,7 @@ internal object JsNativeInterfaceDelegates {
         binaryHandlePrefix: String,
         binaryDataThreshold: Int,
         sendToolResult: (callbackId: String, result: String, isError: Boolean) -> Unit,
-        sendIntermediateResult: (callbackId: String, result: String, isError: Boolean) -> Unit,
+        sendIntermediateResult: (callbackId: String, result: String, isError: Boolean) -> Job?,
         runtimeContext: ToolExecutionManager.ToolRuntimeContext? = null
     ) {
         val parsed =
@@ -795,7 +796,8 @@ internal object JsNativeInterfaceDelegates {
                                     binaryHandlePrefix = binaryHandlePrefix,
                                     binaryDataThreshold = binaryDataThreshold
                                 )
-                            sendIntermediateResult(intermediateCallbackId, intermediateJson, !previous.success)
+                            // 上一条结果送达 QuickJS 后再继续读取流，限制桥上等待的数据。
+                            sendIntermediateResult(intermediateCallbackId, intermediateJson, !previous.success)?.join()
                         }
                     }
                 } }
