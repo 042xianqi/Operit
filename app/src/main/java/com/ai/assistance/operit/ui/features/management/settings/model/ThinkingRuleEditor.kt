@@ -7,10 +7,13 @@ import org.json.JSONObject
 internal data class ThinkingRuleEditor(
     val originalJson: String? = null,
     val id: String = "",
+    val name: String = "",
     val enabled: Boolean = true,
     val providerIds: String = "",
     val matchField: String = "modelContains",
     val matchValues: String = "",
+    val matchAlternatives: List<ThinkingMatchAlternativeEditor> = emptyList(),
+    val primaryEndpointConditions: String = "",
     val control: String = "levels",
     val parameterLabel: String = "",
     val enabledActions: List<ThinkingActionEditor> = emptyList(),
@@ -21,6 +24,23 @@ internal data class ThinkingRuleEditor(
         ThinkingOptionEditor(id = "max", label = "max", value = "max")
     )
 )
+
+internal data class ThinkingMatchAlternativeEditor(
+    val originalJson: String,
+    val field: String,
+    val values: String,
+    val endpointConditions: String,
+) {
+    fun toJson(): JSONObject {
+        val json = JSONObject(originalJson)
+        val original = json.toThinkingMatchAlternative()
+        if (values == original.values) return json
+        val selectedValues = splitThinkingCsv(values)
+        require(selectedValues.isNotEmpty()) { "Thinking rule alternative needs at least one match value" }
+        json.put(field, thinkingStringArray(selectedValues))
+        return json
+    }
+}
 
 internal data class ThinkingActionEditor(
     val originalJson: String? = null,
@@ -46,6 +66,7 @@ internal val thinkingControlChoices =
 
 internal val thinkingMatchFieldChoices =
     listOf(
+        "modelId" to "模型 ID",
         "modelContains" to "模型包含",
         "modelPrefix" to "模型前缀",
         "modelSuffix" to "模型后缀",
@@ -54,6 +75,7 @@ internal val thinkingMatchFieldChoices =
         "lastSegmentPrefix" to "后段前缀",
         "lastSegmentContains" to "后段包含",
         "lastSegmentRegex" to "后段正则",
+        "endpointHost" to "端点域名",
         "endpointSuffix" to "端点后缀"
     )
 
@@ -86,6 +108,9 @@ internal fun ThinkingRuleEditor.toJson(index: Int = 0): JSONObject {
     val json = originalJson?.let(::JSONObject) ?: JSONObject()
     val original = originalJson?.let { JSONObject(it).toThinkingRuleEditor(index) }
     if (original == null || id != original.id) json.put("id", id.trim().ifEmpty { "custom-thinking-${index + 1}" })
+    if (name != original?.name.orEmpty()) {
+        if (name.isBlank()) json.remove("name") else json.put("name", name.trim())
+    }
     if (original == null || enabled != original.enabled) json.put("enabled", enabled)
     if (original == null || providerIds != original.providerIds) {
         json.remove("providerTypeIds")
@@ -106,8 +131,14 @@ internal fun ThinkingRuleEditor.toJson(index: Int = 0): JSONObject {
         }
         json.remove(matchField)
         val values = splitThinkingCsv(matchValues)
+        require(matchAlternatives.isEmpty() || values.isNotEmpty()) {
+            "Thinking rule primary condition needs at least one match value"
+        }
         if (values.isNotEmpty()) match.put(matchField, thinkingStringArray(values))
         json.put("match", match)
+    }
+    if (matchAlternatives != original?.matchAlternatives.orEmpty()) {
+        json.put("alternativeMatches", JSONArray(matchAlternatives.map { it.toJson() }))
     }
     if (original == null || control != original.control) json.put("control", control)
     if (original == null || parameterLabel != original.parameterLabel) {
@@ -162,15 +193,21 @@ internal fun thinkingRulesArray(raw: String): JSONArray {
 
 internal fun JSONObject.toThinkingRuleEditor(index: Int): ThinkingRuleEditor {
     val matchPair = firstThinkingMatchPair()
+    val alternatives = optJSONArray("alternativeMatches")
     return ThinkingRuleEditor(
         originalJson = toString(),
         id = optString("id", "custom-thinking-${index + 1}"),
+        name = (opt("name") as? String).orEmpty(),
         enabled = optBoolean("enabled", true),
         providerIds = (stringArrayValues("providers") + stringArrayValues("providerTypeIds"))
             .distinct()
             .joinToString(", "),
         matchField = matchPair.first,
         matchValues = matchPair.second.joinToString(", "),
+        matchAlternatives = alternatives?.let { array ->
+            List(array.length()) { array.getJSONObject(it).toThinkingMatchAlternative() }
+        }.orEmpty(),
+        primaryEndpointConditions = endpointConditions(matchPair.first),
         control = when (val value = optString("control", "unsupported")) {
             "toggle", "toggle_only" -> "toggle_only"
             else -> value
@@ -181,6 +218,17 @@ internal fun JSONObject.toThinkingRuleEditor(index: Int): ThinkingRuleEditor {
         options = optionEditors()
     )
 }
+
+private fun JSONObject.toThinkingMatchAlternative(): ThinkingMatchAlternativeEditor {
+    val (field, values) = firstThinkingMatchPair()
+    return ThinkingMatchAlternativeEditor(toString(), field, values.joinToString(", "), endpointConditions(field))
+}
+
+private fun JSONObject.endpointConditions(editedField: String): String =
+    listOf("endpointHost", "endpointSuffix")
+        .filter { it != editedField }
+        .flatMap { key -> optJSONObject("match")?.stringArrayValues(key).orEmpty() + stringArrayValues(key) }
+        .joinToString(" · ")
 
 internal fun JSONObject.firstThinkingMatchPair(): Pair<String, List<String>> {
     val match = optJSONObject("match") ?: JSONObject()

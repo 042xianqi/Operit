@@ -15,7 +15,9 @@ class ThinkingRuleEditorTest {
     @Test
     fun everyBuiltinRuleSurvivesOpeningAndSavingTheEditor() {
         val source = ModelThinkingConfigDefaults.DEFAULT_JSON
-        val saved = serializeThinkingRuleEditors(parseThinkingRuleEditors(source))
+        val rules = parseThinkingRuleEditors(source)
+        assertTrue(rules.all { it.name.isNotBlank() })
+        val saved = serializeThinkingRuleEditors(rules)
         assertEquals(tree(JSONArray(source)), tree(JSONArray(saved)))
         ThinkingQualityMappingRegistry.validateConfigurations(saved)
     }
@@ -83,6 +85,38 @@ class ThinkingRuleEditorTest {
             rule.copy(matchField = "modelSuffix", matchValues = "replacement").toJson()
         }
         assertEquals("extra", rule.toJson().getJSONObject("match").getString("modelSuffix"))
+    }
+
+    @Test
+    fun namesPersistAcrossSaveAndCopyWithoutEditingTheMatch() {
+        val original = parseThinkingRuleEditors(complexRules).single()
+        val renamed = original.copy(name = "  我的思考规则  ").toJson()
+        assertEquals("我的思考规则", renamed.getString("name"))
+        renamed.remove("name")
+        assertEquals(tree(original.toJson()), tree(renamed))
+        val copy = original.copy(name = "副本名称").duplicate()
+        assertEquals("副本名称", copy.name)
+        assertFalse(copy.copy(name = "").toJson().has("name"))
+    }
+
+    @Test
+    fun editingAnAlternativeKeepsItsEndpointAndThePrimaryMatch() {
+        val source = """[{
+            "id":"paired", "name":"合并的规则", "control":"toggle_only",
+            "match":{"modelId":["console-model"],"endpointSuffix":["/inference"]},
+            "alternativeMatches":[{"modelId":["go-model"],"endpointSuffix":["/inference/go"],"extension":42}]
+        }]"""
+        val rule = parseThinkingRuleEditors(source).single()
+        val alternative = rule.matchAlternatives.single()
+        val edited = rule.copy(matchAlternatives = listOf(alternative.copy(values = "another-go-model"))).toJson()
+        assertEquals(tree(rule.toJson().getJSONObject("match")), tree(edited.getJSONObject("match")))
+        val updatedMatch = edited.getJSONArray("alternativeMatches").getJSONObject(0)
+        assertEquals("another-go-model", updatedMatch.getJSONArray("modelId").getString(0))
+        assertEquals("/inference/go", updatedMatch.getJSONArray("endpointSuffix").getString(0))
+        assertEquals(42, updatedMatch.getInt("extension"))
+        assertThrows(IllegalArgumentException::class.java) {
+            rule.copy(matchAlternatives = listOf(alternative.copy(values = ""))).toJson()
+        }
     }
 
     private fun tree(value: Any?): Any? = when (value) {

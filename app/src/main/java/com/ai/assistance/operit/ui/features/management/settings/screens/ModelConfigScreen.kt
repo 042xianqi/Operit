@@ -1097,14 +1097,9 @@ private fun ThinkingConfigurationsSection(
     }
 }
 
-private fun thinkingRulePreviewTitle(rule: ThinkingRuleEditor): String {
-    return rule.matchValues
-        .split(',')
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
-        .joinToString("、")
-        .ifEmpty { "所有模型" }
-}
+@Composable
+private fun thinkingRulePreviewTitle(rule: ThinkingRuleEditor): String =
+    rule.name.trim().ifBlank { stringResource(R.string.thinking_config_rule_unnamed) }
 
 @Composable
 private fun ThinkingRulePreviewCard(
@@ -1156,7 +1151,7 @@ private fun ThinkingRulePreviewCard(
                     text = thinkingRulePreviewTitle(rule),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
                 Text(
@@ -1226,17 +1221,47 @@ private fun ThinkingRulePreviewCard(
 
 @Composable
 private fun ThinkingRuleEditForm(rule: ThinkingRuleEditor, onRuleChange: (ThinkingRuleEditor) -> Unit) {
+    SettingsTextField(
+        title = stringResource(R.string.thinking_config_rule_name),
+        value = rule.name,
+        onValueChange = { onRuleChange(rule.copy(name = it)) },
+    )
     SettingsSwitchRow(
         title = "启用此配置",
         subtitle = "匹配到模型时写入思考参数",
         checked = rule.enabled,
         onCheckedChange = { onRuleChange(rule.copy(enabled = it)) }
     )
+    val alternatives = rule.matchAlternatives
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ThinkingChoiceField(value = rule.control, label = "控件", choices = thinkingControlChoices, onValueChange = { onRuleChange(rule.copy(control = it)) }, modifier = Modifier.weight(1f))
         ThinkingChoiceField(value = rule.matchField, label = "匹配方式", choices = thinkingMatchFieldChoices, onValueChange = { onRuleChange(rule.copy(matchField = it)) }, modifier = Modifier.weight(1f))
     }
-    SettingsTextField(title = "匹配模型", subtitle = "多个值用逗号分隔", value = rule.matchValues, onValueChange = { onRuleChange(rule.copy(matchValues = it)) }, placeholder = "glm-, deepseek, gemini-2.5")
+    if (rule.primaryEndpointConditions.isNotEmpty()) {
+        Text(rule.primaryEndpointConditions, style = MaterialTheme.typography.labelSmall)
+    }
+    SettingsTextField(
+        title = if (alternatives.isEmpty()) "匹配模型" else stringResource(R.string.thinking_config_match_alternative, 1),
+        subtitle = "多个值用逗号分隔",
+        value = rule.matchValues,
+        onValueChange = { onRuleChange(rule.copy(matchValues = it)) },
+        singleLine = alternatives.isEmpty(),
+    )
+    alternatives.forEachIndexed { index, condition ->
+        if (condition.endpointConditions.isNotEmpty()) {
+            Text(condition.endpointConditions, style = MaterialTheme.typography.labelSmall)
+        }
+        SettingsTextField(
+            title = stringResource(R.string.thinking_config_match_alternative, index + 2),
+            subtitle = thinkingMatchFieldChoices.first { it.first == condition.field }.second,
+            value = condition.values,
+            singleLine = false,
+            onValueChange = { value ->
+                val updated = alternatives.toMutableList().apply { this[index] = condition.copy(values = value) }
+                onRuleChange(rule.copy(matchAlternatives = updated))
+            },
+        )
+    }
     SettingsTextField(title = "默认请求路径", value = rule.parameterLabel, onValueChange = { onRuleChange(rule.copy(parameterLabel = it)) }, placeholder = "reasoning_effort 或 thinking.type")
     Text(stringResource(R.string.thinking_config_advanced_preserved), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     val originalRule = remember(rule.originalJson) { rule.originalJson?.let(::JSONObject) }

@@ -32,7 +32,13 @@ internal fun markdownNodeIdentityKeys(nodes: List<MarkdownNodeStable>): List<Str
     val occurrences = mutableMapOf<String, Int>()
     return nodes.map { node ->
         val kind = if (node.type == MarkdownProcessorType.XML_BLOCK) {
-            val tag = node.content.trimStart().drop(1).takeWhile { it.isLetterOrDigit() || it == '_' }
+            // 只截取标签名，避免在每次分组时复制整个工具正文。
+            val content = node.content
+            val first = content.indexOfFirst { !it.isWhitespace() }
+            val start = if (first < 0) content.length else first + 1
+            var end = start
+            while (end < content.length && (content[end].isLetterOrDigit() || content[end] == '_')) end++
+            val tag = content.substring(start, end)
             "xml-${if (tag == "thinking") "think" else tag}"
         } else {
             node.type.name

@@ -5,6 +5,7 @@ import com.ai.assistance.operit.core.chat.hooks.PromptTurn
 import com.ai.assistance.operit.data.config.model.ApiProviderType
 import com.ai.assistance.operit.data.config.model.ModelParameter
 import com.ai.assistance.operit.core.tools.prompt.ToolPrompt
+import com.ai.assistance.operit.util.json.copyJsonObject
 import com.ai.assistance.operit.util.logging.AppLogger
 import com.ai.assistance.operit.core.chat.protocol.ChatMarkupRegex
 import com.ai.assistance.operit.core.chat.context.ChatUtils
@@ -240,7 +241,7 @@ object OpenAIResponsesPayloadAdapter {
     }
 
     fun toResponsesRequest(chatStyleRequest: JSONObject): JSONObject {
-        val converted = JSONObject(chatStyleRequest.toString())
+        val converted = copyJsonObject(chatStyleRequest)
 
         if (converted.has("max_tokens") && !converted.has("max_output_tokens")) {
             converted.put("max_output_tokens", converted.get("max_tokens"))

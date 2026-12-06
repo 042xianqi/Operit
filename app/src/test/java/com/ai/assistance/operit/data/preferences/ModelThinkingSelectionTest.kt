@@ -12,11 +12,11 @@ class ModelThinkingSelectionTest {
     fun changingModelsWithinOneProviderReselectsOnlyAnInvalidLevel() {
         val config = ModelConfigData(
             id = "selection", name = "Selection", apiProviderType = ApiProviderType.GOOGLE,
-            modelName = "gemini-2.5-flash", thinkingOptionId = "1024",
+            modelName = "gemini-2.5-flash-lite", thinkingOptionId = "1024",
             thinkingConfigurations = ModelThinkingConfigDefaults.forProvider("GOOGLE"),
         )
-        assertEquals("1024", ModelConfigManager.nextThinkingOptionIdForProvider(config, "GOOGLE", "gemini-2.5-pro"))
-        assertEquals("MINIMAL", ModelConfigManager.nextThinkingOptionIdForProvider(config, "GOOGLE", "gemini-3-flash"))
+        assertEquals("1024", ModelConfigManager.nextThinkingOptionIdForProvider(config, "GOOGLE", "gemini-2.5-flash-lite"))
+        assertEquals("MINIMAL", ModelConfigManager.nextThinkingOptionIdForProvider(config, "GOOGLE", "gemini-3-flash-preview"))
         assertEquals("", ModelConfigManager.nextThinkingOptionIdForProvider(config, "GOOGLE", "unconfigured-model"))
     }
 

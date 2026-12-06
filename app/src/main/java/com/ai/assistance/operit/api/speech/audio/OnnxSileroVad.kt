@@ -5,11 +5,11 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import ai.onnxruntime.TensorInfo
 import android.content.Context
-import com.ai.assistance.operit.util.logging.AppLogger
-import java.io.File
 import com.ai.assistance.operit.util.AssetCopyUtils
+import com.ai.assistance.operit.util.logging.AppLogger
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.FloatBuffer
-import java.nio.LongBuffer
 import kotlin.math.ceil
 
 class OnnxSileroVad(
@@ -33,30 +33,14 @@ class OnnxSileroVad(
         VERY_AGGRESSIVE,
     }
 
-    private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
+    private val env = OrtEnvironment.getEnvironment()
+    private val ownedResources = ArrayList<AutoCloseable>(6)
     private val session: OrtSession
-
-    private val inputNameOrder: List<String>
-    private val outputNameOrder: List<String>
-    private val audioInputName: String
-    private val srInputName: String?
-    private val stateInputName: String?
-    private val hInputName: String?
-    private val cInputName: String?
-    private val inputWindowSize: Int
+    private val inputs = LinkedHashMap<String, OnnxTensor>()
+    private val audioInput: FloatBuffer
+    private val recurrentInputs: List<FloatBuffer>
     private val contextSize: Int
-
-    private val audioTensorShape: LongArray
-    private val srTensorShape: LongArray
-    private val stateTensorShape: LongArray
-    private val hTensorShape: LongArray
-    private val cTensorShape: LongArray
-
-    private var audioContext = FloatArray(0)
-
-    private var h = FloatArray(128)
-    private var c = FloatArray(128)
-    private var state = FloatArray(256)
+    private var closed = false
 
     private var speechFramesCount = 0
     private var silenceFramesCount = 0
@@ -65,130 +49,117 @@ class OnnxSileroVad(
 
     init {
         val modelFile = AssetCopyUtils.copyAssetToCache(context, modelAssetPath)
-        val opts = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(1)
-            setInterOpNumThreads(1)
-            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-        }
-        session = env.createSession(modelFile.absolutePath, opts)
-
-        inputNameOrder = session.inputNames.toList()
-        outputNameOrder = session.outputNames.toList()
-
-        val inputNameSet = inputNameOrder.toSet()
-        audioInputName = when {
-            inputNameSet.contains("input") -> "input"
-            inputNameSet.contains("audio") -> "audio"
-            inputNameSet.contains("x") -> "x"
-            else -> inputNameOrder.firstOrNull() ?: "input"
-        }
-        srInputName = when {
-            inputNameSet.contains("sr") -> "sr"
-            inputNameSet.contains("sample_rate") -> "sample_rate"
-            else -> null
-        }
-        stateInputName = when {
-            inputNameSet.contains("state") -> "state"
-            else -> null
-        }
-        hInputName = if (inputNameSet.contains("h")) "h" else null
-        cInputName = if (inputNameSet.contains("c")) "c" else null
-
-        fun getTensorInfo(name: String): TensorInfo? {
-            return (session.inputInfo[name]?.info as? TensorInfo)
-        }
-
-        fun normalizeShape(shape: LongArray?, fallback: LongArray): LongArray {
-            if (shape == null || shape.isEmpty()) return fallback
-            return LongArray(shape.size) { i ->
-                val v = shape[i]
-                if (v <= 0) 1L else v
+        try {
+            val options = own(OrtSession.SessionOptions()).apply {
+                setIntraOpNumThreads(1)
+                setInterOpNumThreads(1)
+                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
             }
-        }
+            session = own(env.createSession(modelFile.absolutePath, options))
 
-        val audioTensorInfo = getTensorInfo(audioInputName)
-        val audioModelShape = audioTensorInfo?.shape
-        val lastDim = audioModelShape?.lastOrNull()?.toInt() ?: -1
-        inputWindowSize =
-            if (lastDim > 0) {
-                lastDim
+            val inputNames = session.inputNames
+            val inputInfo = session.inputInfo
+            fun shapeOf(name: String): LongArray? = (inputInfo[name]?.info as? TensorInfo)?.shape
+
+            val audioName = when {
+                "input" in inputNames -> "input"
+                "audio" in inputNames -> "audio"
+                "x" in inputNames -> "x"
+                else -> inputNames.firstOrNull() ?: "input"
+            }
+            val sampleRateName = when {
+                "sr" in inputNames -> "sr"
+                "sample_rate" in inputNames -> "sample_rate"
+                else -> null
+            }
+            val modelShape = shapeOf(audioName)
+            val modelWindowSize = modelShape?.lastOrNull()?.toInt()
+            val inputWindowSize = when {
+                modelWindowSize != null && modelWindowSize > 0 -> modelWindowSize
+                sampleRate == 16000 && frameSize == 512 -> 512 + 64
+                sampleRate == 8000 && frameSize == 256 -> 256 + 32
+                else -> frameSize
+            }
+            require(inputWindowSize >= frameSize) {
+                "Silero VAD input window $inputWindowSize is smaller than frame size $frameSize"
+            }
+            contextSize = inputWindowSize - frameSize
+            val audioShape = if (modelShape?.size == 1) {
+                longArrayOf(inputWindowSize.toLong())
             } else {
-                when {
-                    sampleRate == 16000 && frameSize == 512 -> 512 + 64
-                    sampleRate == 8000 && frameSize == 256 -> 256 + 32
-                    else -> frameSize
-                }
+                longArrayOf(1, inputWindowSize.toLong())
             }
-        contextSize = (inputWindowSize - frameSize).coerceAtLeast(0)
-        audioContext = FloatArray(contextSize)
+            // 固定尺寸的直接缓冲区和输入张量由实例持有，每帧只覆盖其中的样本。
+            audioInput = addFloatInput(audioName, inputWindowSize, audioShape)
+            sampleRateName?.let { name ->
+                val modelRateShape = shapeOf(name)
+                val shape = if (modelRateShape?.isEmpty() == true) {
+                    longArrayOf()
+                } else {
+                    normalizeShape(modelRateShape, longArrayOf(1))
+                }
+                val rate = ByteBuffer.allocateDirect(Long.SIZE_BYTES)
+                    .order(ByteOrder.nativeOrder()).asLongBuffer()
+                rate.put(0, sampleRate.toLong())
+                inputs[name] = own(OnnxTensor.createTensor(env, rate, shape))
+            }
+            recurrentInputs = when {
+                "state" in inputNames -> listOf(
+                    addFloatInput("state", 256, normalizeShape(shapeOf("state"), longArrayOf(2, 1, 128)))
+                )
+                "h" in inputNames && "c" in inputNames -> listOf(
+                    addFloatInput("h", 128, normalizeShape(shapeOf("h"), longArrayOf(2, 1, 64))),
+                    addFloatInput("c", 128, normalizeShape(shapeOf("c"), longArrayOf(2, 1, 64))),
+                )
+                else -> emptyList()
+            }
 
-        audioTensorShape = when (audioModelShape?.size) {
-            1 -> longArrayOf(inputWindowSize.toLong())
-            2 -> longArrayOf(1, inputWindowSize.toLong())
-            else -> longArrayOf(1, inputWindowSize.toLong())
+            AppLogger.d(
+                TAG,
+                "Loaded Silero VAD model. inputs=$inputNames outputs=${session.outputNames} " +
+                    "inputWindowSize=$inputWindowSize audioShape=${audioShape.toList()}"
+            )
+        } catch (error: Throwable) {
+            closeOwnedResources(error)
+            throw error
         }
-
-        val srInfo = srInputName?.let { getTensorInfo(it) }
-        srTensorShape = when (srInfo?.shape?.size) {
-            null -> longArrayOf(1)
-            0 -> longArrayOf()
-            else -> normalizeShape(srInfo.shape, longArrayOf(1))
-        }
-
-        val stateInfo = stateInputName?.let { getTensorInfo(it) }
-        stateTensorShape = normalizeShape(stateInfo?.shape, longArrayOf(2, 1, 128))
-
-        val hInfo = hInputName?.let { getTensorInfo(it) }
-        val cInfo = cInputName?.let { getTensorInfo(it) }
-        hTensorShape = normalizeShape(hInfo?.shape, longArrayOf(2, 1, 64))
-        cTensorShape = normalizeShape(cInfo?.shape, longArrayOf(2, 1, 64))
-
-        AppLogger.d(
-            TAG,
-            "Loaded Silero VAD model. inputs=$inputNameOrder outputs=$outputNameOrder inputWindowSize=$inputWindowSize audioShape=${audioTensorShape.toList()} srShape=${srTensorShape.toList()} stateShape=${stateTensorShape.toList()}"
-        )
     }
 
+    @Synchronized
     fun reset() {
-        h = FloatArray(128)
-        c = FloatArray(128)
-        state = FloatArray(256)
-        audioContext = FloatArray(contextSize)
+        for (i in 0 until contextSize) audioInput.put(i, 0f)
+        for (buffer in recurrentInputs) {
+            for (i in 0 until buffer.capacity()) buffer.put(i, 0f)
+        }
         speechFramesCount = 0
         silenceFramesCount = 0
     }
 
+    @Synchronized
     fun setSpeechDurationMs(ms: Int) {
         maxSpeechFramesCount = msToFrames(ms)
     }
 
+    @Synchronized
     fun setSilenceDurationMs(ms: Int) {
         maxSilenceFramesCount = msToFrames(ms)
     }
 
+    @Synchronized
     fun isSpeech(frame: ShortArray): Boolean {
         if (mode == Mode.OFF) return false
+        check(!closed) { "Silero VAD is closed" }
         require(frame.size == frameSize)
 
-        val audio = FloatArray(frameSize) { i -> frame[i] / 32768.0f }
-        val modelInput = if (contextSize > 0) {
-            val input = FloatArray(contextSize + frameSize)
-            if (audioContext.isNotEmpty()) {
-                java.lang.System.arraycopy(audioContext, 0, input, 0, contextSize)
-            }
-            java.lang.System.arraycopy(audio, 0, input, contextSize, frameSize)
-            input
-        } else {
-            audio
+        for (i in frame.indices) {
+            audioInput.put(contextSize + i, frame[i] / 32768.0f)
         }
+        val isSpeechFrame = predictProbability() > threshold()
 
-        val prob = predictProbability(modelInput)
-        val isSpeechFrame = prob > threshold()
-
-        if (contextSize > 0) {
-            java.lang.System.arraycopy(modelInput, modelInput.size - contextSize, audioContext, 0, contextSize)
+        // 将本帧末尾的上下文移到下一次推理窗口的开头。
+        for (i in 0 until contextSize) {
+            audioInput.put(i, audioInput.get(frameSize + i))
         }
-
         return isContinuousSpeech(isSpeechFrame)
     }
 
@@ -213,110 +184,68 @@ class OnnxSileroVad(
         return false
     }
 
-    private fun predictProbability(audioData: FloatArray): Float {
-        val toClose = ArrayList<AutoCloseable>(4)
-        try {
-            val inputs = LinkedHashMap<String, OnnxTensor>()
-
-            val inputTensor = OnnxTensor.createTensor(
-                env,
-                FloatBuffer.wrap(audioData),
-                audioTensorShape
-            )
-            toClose.add(inputTensor)
-            inputs[audioInputName] = inputTensor
-
-            srInputName?.let { name ->
-                val srTensor = OnnxTensor.createTensor(
-                    env,
-                    LongBuffer.wrap(longArrayOf(sampleRate.toLong())),
-                    srTensorShape
-                )
-                toClose.add(srTensor)
-                inputs[name] = srTensor
-            }
-
-            if (stateInputName != null) {
-                val stateTensor = OnnxTensor.createTensor(
-                    env,
-                    FloatBuffer.wrap(state),
-                    stateTensorShape
-                )
-                toClose.add(stateTensor)
-                inputs[stateInputName] = stateTensor
-            } else if (hInputName != null && cInputName != null) {
-                val hTensor = OnnxTensor.createTensor(
-                    env,
-                    FloatBuffer.wrap(h),
-                    hTensorShape
-                )
-                toClose.add(hTensor)
-                inputs[hInputName] = hTensor
-
-                val cTensor = OnnxTensor.createTensor(
-                    env,
-                    FloatBuffer.wrap(c),
-                    cTensorShape
-                )
-                toClose.add(cTensor)
-                inputs[cInputName] = cTensor
-            }
-
-            session.run(inputs).use { out ->
-                val confidence = extractScalarFloat(out[0].value)
-
-                if (stateInputName != null && out.size() >= 2) {
-                    extractFloatArray(out[1].value, 256)?.let { st ->
-                        state = st
-                    }
-                } else if (hInputName != null && cInputName != null && out.size() >= 3) {
-                    extractFloatArray(out[1].value, 128)?.let { hn ->
-                        h = hn
-                    }
-                    extractFloatArray(out[2].value, 128)?.let { cn ->
-                        c = cn
-                    }
-                }
-
-                return confidence
-            }
-        } finally {
-            for (i in toClose.indices.reversed()) {
-                try {
-                    toClose[i].close()
-                } catch (_: Exception) {
+    private fun predictProbability(): Float = session.run(inputs).use { outputs ->
+        val confidence = extractScalarFloat(outputs[0].value)
+        if (outputs.size() > recurrentInputs.size) {
+            for (index in recurrentInputs.indices) {
+                val input = recurrentInputs[index]
+                val output = (outputs[index + 1] as? OnnxTensor)?.floatBuffer ?: continue
+                if (output.remaining() == input.capacity()) {
+                    input.put(output)
+                    input.position(0)
                 }
             }
         }
+        confidence
     }
 
-    private fun extractScalarFloat(value: Any?): Float {
-        return when (value) {
-            is FloatArray -> value.firstOrNull() ?: 0f
-            is Array<*> -> extractScalarFloat(value.firstOrNull())
-            else -> 0f
-        }
+    private fun extractScalarFloat(value: Any?): Float = when (value) {
+        is FloatArray -> value.firstOrNull() ?: 0f
+        is Array<*> -> extractScalarFloat(value.firstOrNull())
+        else -> 0f
     }
 
-    private fun extractFloatArray(value: Any?, expectedSize: Int): FloatArray? {
-        val out = ArrayList<Float>(expectedSize)
-        fun walk(v: Any?) {
-            when (v) {
-                is FloatArray -> v.forEach { out.add(it) }
-                is Array<*> -> v.forEach { walk(it) }
+    private fun addFloatInput(name: String, size: Int, shape: LongArray): FloatBuffer {
+        val buffer = ByteBuffer.allocateDirect(Math.multiplyExact(size, Float.SIZE_BYTES))
+            .order(ByteOrder.nativeOrder()).asFloatBuffer()
+        inputs[name] = own(OnnxTensor.createTensor(env, buffer, shape))
+        return buffer
+    }
+
+    private fun normalizeShape(shape: LongArray?, defaultShape: LongArray): LongArray {
+        if (shape == null || shape.isEmpty()) return defaultShape
+        return LongArray(shape.size) { i -> shape[i].coerceAtLeast(1L) }
+    }
+
+    private fun <T : AutoCloseable> own(resource: T): T {
+        ownedResources.add(resource)
+        return resource
+    }
+
+    private fun closeOwnedResources(initialFailure: Throwable? = null) {
+        var failure = initialFailure
+        // 关闭顺序是输入张量、会话、会话选项。构造失败时也释放之前取得的资源。
+        for (i in ownedResources.lastIndex downTo 0) {
+            try {
+                ownedResources[i].close()
+            } catch (error: Throwable) {
+                if (failure == null) {
+                    failure = error
+                } else if (failure !== error) {
+                    failure.addSuppressed(error)
+                }
             }
         }
-        walk(value)
-        return if (out.size == expectedSize) out.toFloatArray() else null
+        ownedResources.clear()
+        inputs.clear()
+        if (initialFailure == null && failure != null) throw failure
     }
 
-    private fun threshold(): Float {
-        return when (mode) {
-            Mode.NORMAL -> 0.5f
-            Mode.AGGRESSIVE -> 0.8f
-            Mode.VERY_AGGRESSIVE -> 0.95f
-            Mode.OFF -> 1f
-        }
+    private fun threshold(): Float = when (mode) {
+        Mode.NORMAL -> 0.5f
+        Mode.AGGRESSIVE -> 0.8f
+        Mode.VERY_AGGRESSIVE -> 0.95f
+        Mode.OFF -> 1f
     }
 
     private fun msToFrames(ms: Int): Int {
@@ -325,7 +254,10 @@ class OnnxSileroVad(
         return ceil(ms / frameDurationMs).toInt().coerceAtLeast(0)
     }
 
+    @Synchronized
     override fun close() {
-        session.close()
+        if (closed) return
+        closed = true
+        closeOwnedResources()
     }
 }

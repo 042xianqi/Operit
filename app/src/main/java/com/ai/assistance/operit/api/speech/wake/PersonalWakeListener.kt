@@ -2,17 +2,14 @@ package com.ai.assistance.operit.api.speech.wake
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
+import com.ai.assistance.operit.api.speech.audio.OnnxSileroVad
+import com.ai.assistance.operit.api.speech.audio.SpeechPrerollStore
 import com.ai.assistance.operit.util.logging.AppLogger
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
-import com.ai.assistance.operit.api.speech.audio.OnnxSileroVad
-import com.ai.assistance.operit.api.speech.audio.SpeechPrerollStore
 
 class PersonalWakeListener(
     private val context: Context,
@@ -52,34 +49,25 @@ class PersonalWakeListener(
 
     private val debugIntervalMs: Long = 1500L
 
-    @SuppressLint("MissingPermission")
     suspend fun runLoop(config: Config = Config()) {
         if (running) return
         running = true
+        try {
+            listen(config)
+        } finally {
+            running = false
+            AppLogger.d(TAG, "Stopped personal wake loop")
+        }
+    }
 
-        val minBufferSize = AudioRecord.getMinBufferSize(
-            config.sampleRate,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-
-        val audioRecord = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
-            config.sampleRate,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            (minBufferSize.coerceAtLeast(config.frameSize) * 2)
-        )
-
-        val vad = OnnxSileroVad(
-            context = context.applicationContext,
-            sampleRate = config.sampleRate,
-            frameSize = config.frameSize,
-            mode = config.vadMode,
-            speechDurationMs = 30,
-            silenceDurationMs = 300,
-        )
-
+    @SuppressLint("MissingPermission")
+    private suspend fun listen(config: Config) = withPersonalWakeCapture(
+        context = context,
+        sampleRate = config.sampleRate,
+        frameSize = config.frameSize,
+        vadMode = config.vadMode,
+        speechDurationMs = 30,
+    ) { audioRecord, vad ->
         val buffer = ShortArray(config.frameSize)
         val segment = ArrayList<Short>()
 
@@ -89,74 +77,57 @@ class PersonalWakeListener(
 
         var noiseRmsEma = 0f
 
-        try {
-            audioRecord.startRecording()
-            AppLogger.d(TAG, "Started personal wake loop")
+        audioRecord.startRecording()
+        AppLogger.d(TAG, "Started personal wake loop")
 
-            while (running) {
-                if (!currentCoroutineContext().isActive) break
-                val read = audioRecord.read(buffer, 0, buffer.size)
-                if (read <= 0) continue
+        while (running) {
+            if (!currentCoroutineContext().isActive) break
+            val read = audioRecord.read(buffer, 0, buffer.size)
+            if (read <= 0) continue
 
-                SpeechPrerollStore.appendPcm(buffer, read)
+            SpeechPrerollStore.appendPcm(buffer, read)
 
-                val isSpeechFrame = read == config.frameSize && vad.isSpeech(buffer)
-                val chunkMs = (read * 1000L) / config.sampleRate
+            val isSpeechFrame = read == config.frameSize && vad.isSpeech(buffer)
+            val chunkMs = (read * 1000L) / config.sampleRate
 
-                if (!isSpeechFrame && !seenSpeech) {
-                    val frameRms = computeRms(buffer, read)
-                    noiseRmsEma =
-                        if (noiseRmsEma <= 0f) {
-                            frameRms
-                        } else {
-                            val a = config.noiseRmsEmaAlpha.coerceIn(0.001f, 0.5f)
-                            (1f - a) * noiseRmsEma + a * frameRms
-                        }
+            if (!isSpeechFrame && !seenSpeech) {
+                val frameRms = computeRms(buffer, read)
+                noiseRmsEma =
+                    if (noiseRmsEma <= 0f) {
+                        frameRms
+                    } else {
+                        val a = config.noiseRmsEmaAlpha.coerceIn(0.001f, 0.5f)
+                        (1f - a) * noiseRmsEma + a * frameRms
+                    }
+            }
+
+            if (isSpeechFrame) {
+                seenSpeech = true
+                silenceMs = 0L
+                speechMs += chunkMs
+                for (i in 0 until read) {
+                    segment.add(buffer[i])
                 }
 
-                if (isSpeechFrame) {
-                    seenSpeech = true
+                if (speechMs >= config.maxSegmentMs) {
+                    flushSegmentIfNeeded(config, segment, speechMs, noiseRmsEma)
+                    resetSegment(segment)
+                    seenSpeech = false
+                    speechMs = 0L
                     silenceMs = 0L
-                    speechMs += chunkMs
-                    for (i in 0 until read) {
-                        segment.add(buffer[i])
-                    }
-
-                    if (speechMs >= config.maxSegmentMs) {
+                }
+            } else {
+                if (seenSpeech) {
+                    silenceMs += chunkMs
+                    if (silenceMs >= config.endSilenceMs) {
                         flushSegmentIfNeeded(config, segment, speechMs, noiseRmsEma)
                         resetSegment(segment)
                         seenSpeech = false
                         speechMs = 0L
                         silenceMs = 0L
                     }
-                } else {
-                    if (seenSpeech) {
-                        silenceMs += chunkMs
-                        if (silenceMs >= config.endSilenceMs) {
-                            flushSegmentIfNeeded(config, segment, speechMs, noiseRmsEma)
-                            resetSegment(segment)
-                            seenSpeech = false
-                            speechMs = 0L
-                            silenceMs = 0L
-                        }
-                    }
                 }
             }
-        } finally {
-            AppLogger.d(TAG, "Stopping personal wake loop")
-            try {
-                audioRecord.stop()
-            } catch (_: Exception) {
-            }
-            try {
-                audioRecord.release()
-            } catch (_: Exception) {
-            }
-            try {
-                vad.close()
-            } catch (_: Exception) {
-            }
-            running = false
         }
     }
 

@@ -69,8 +69,11 @@ internal fun resolveConnectionTestThinking(
         apiEndpoint = config.apiEndpoint,
         thinkingConfigurations = config.thinkingConfigurations
     )
-    // Only connection probes opt in automatically when configured controls exist.
-    return mapping.resolveRequest(enableThinking = mapping.control != ThinkingQualityControl.UNSUPPORTED)
+    // 连接探测使用规则首档，聊天和功能调用独立解析模型的默认档位。
+    return mapping.resolveRequest(
+        enableThinking = mapping.control != ThinkingQualityControl.UNSUPPORTED,
+        preferredOptionId = mapping.options.firstOrNull()?.id.orEmpty(),
+    )
 }
 
 object ModelConfigConnectionTester {

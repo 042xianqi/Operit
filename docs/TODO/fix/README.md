@@ -12,6 +12,7 @@
 
 ## 计划索引
 
+- [个人化唤醒 VAD 资源释放与帧分配](personal-wake-vad-memory/index.md)
 - [外部存储文本打开路径](workspace-external-text-open/index.md)
 - [编辑器滚动指示条显示和长度](workspace-editor-scrollbar/index.md)
 - [主题源码可读性与制作资料更新](theme-source-authoring-refresh/index.md)

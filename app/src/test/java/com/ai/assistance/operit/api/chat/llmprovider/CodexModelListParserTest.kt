@@ -21,14 +21,18 @@ class CodexModelListParserTest {
                       }
                     }
                   },
-                  "gpt-5.4": {
-                    "id": "gpt-5.4",
-                    "name": "GPT-5.4",
+                  "gpt-6-sol": {
+                    "id": "gpt-6-sol",
+                    "name": "GPT-6 Sol",
                     "experimental": {
                       "modes": {
                         "fast": {"provider": {"body": {"service_tier": "priority"}}}
                       }
                     }
+                  },
+                  "gpt-5.4": {
+                    "id": "gpt-5.4",
+                    "name": "GPT-5.4"
                   },
                   "gpt-5.5-pro": {
                     "id": "gpt-5.5-pro",
@@ -41,7 +45,7 @@ class CodexModelListParserTest {
         )
 
         assertEquals(
-            setOf("gpt-5.6-luna", "gpt-5.6-luna-fast", "gpt-5.4", "gpt-5.4-fast"),
+            setOf("gpt-5.6-luna", "gpt-5.6-luna-fast", "gpt-6-sol", "gpt-6-sol-fast"),
             models.map { it.id }.toSet(),
         )
         assertEquals("GPT-5.6 Luna Fast", models.first { it.id == "gpt-5.6-luna-fast" }.name)

@@ -26,7 +26,11 @@ object ApiProviderConfigs {
         ProviderApiConfig(
             providerType = ApiProviderType.XAI,
             defaultModelName = "grok-4.7",
-            defaultApiEndpoint = "https://api.x.ai/v1/chat/completions"
+            defaultApiEndpoint = "https://api.x.ai/v1/chat/completions",
+            endpointOptions = listOf(
+                ProviderEndpointOption("https://api.x.ai/v1/chat/completions", "Chat Completions"),
+                ProviderEndpointOption("https://api.x.ai/v1/responses", "Responses"),
+            )
         ),
         ProviderApiConfig(
             providerType = ApiProviderType.OPENAI_RESPONSES,
@@ -44,8 +48,7 @@ object ApiProviderConfigs {
             defaultModelName = "gemini-3.8-flash-high",
             defaultApiEndpoint = "https://daily-cloudcode-pa.googleapis.com",
             requiresApiKey = false,
-        ),
-        ProviderApiConfig(
+        ),        ProviderApiConfig(
             providerType = ApiProviderType.OPENAI_RESPONSES_GENERIC,
             defaultModelName = "gpt-6.1-sol",
             defaultApiEndpoint = ""
@@ -67,12 +70,12 @@ object ApiProviderConfigs {
         ),
         ProviderApiConfig(
             providerType = ApiProviderType.GOOGLE,
-            defaultModelName = "gemini-3.8-flash-high",
+            defaultModelName = "gemini-3.8-flash",
             defaultApiEndpoint = "https://generativelanguage.googleapis.com/v1beta/models"
         ),
         ProviderApiConfig(
             providerType = ApiProviderType.GEMINI_GENERIC,
-            defaultModelName = "gemini-3.8-flash-high",
+            defaultModelName = "gemini-3.8-flash",
             defaultApiEndpoint = ""
         ),
         ProviderApiConfig(
@@ -92,8 +95,8 @@ object ApiProviderConfigs {
         ),
         ProviderApiConfig(
             providerType = ApiProviderType.BAIDU,
-            defaultModelName = "ernie-bot-4",
-            defaultApiEndpoint = "https://aip.baidubce.com/rpc/2.0/ai_custom/v1/wenxinworkshop/chat/completions"
+            defaultModelName = "ernie-5.1",
+            defaultApiEndpoint = "https://qianfan.baidubce.com/v2/chat/completions"
         ),
         ProviderApiConfig(
             providerType = ApiProviderType.ALIYUN,
@@ -102,8 +105,13 @@ object ApiProviderConfigs {
         ),
         ProviderApiConfig(
             providerType = ApiProviderType.XUNFEI,
-            defaultModelName = "spark3.5",
-            defaultApiEndpoint = "https://spark-api-open.xf-yun.com/v2/chat/completions"
+            defaultModelName = "spark-x",
+            defaultApiEndpoint = "https://spark-api-open.xf-yun.com/x2/chat/completions",
+            endpointOptions = listOf(
+                ProviderEndpointOption("https://spark-api-open.xf-yun.com/x2/chat/completions", "Spark X2"),
+                ProviderEndpointOption("https://spark-api-open.xf-yun.com/agent/v1/chat/completions", "Spark X2 Flash"),
+                ProviderEndpointOption("https://spark-api-open.xf-yun.com/v2/chat/completions", "Spark X1.5"),
+            )
         ),
         ProviderApiConfig(
             providerType = ApiProviderType.ZHIPU,
@@ -154,8 +162,12 @@ object ApiProviderConfigs {
         ),
         ProviderApiConfig(
             providerType = ApiProviderType.MIMO,
-            defaultModelName = "mimo-v2.5-pro",
-            defaultApiEndpoint = "https://api.xiaomimimo.com/v1/chat/completions"
+            defaultModelName = "mimo-v2.6-pro",
+            defaultApiEndpoint = "https://api.xiaomimimo.com/v1/chat/completions",
+            endpointOptions = listOf(
+                ProviderEndpointOption("https://api.xiaomimimo.com/v1/chat/completions", "Chat Completions"),
+                ProviderEndpointOption("https://api.xiaomimimo.com/v1/responses", "Responses"),
+            )
         ),
         ProviderApiConfig(
             providerType = ApiProviderType.MISTRAL,
@@ -175,16 +187,10 @@ object ApiProviderConfigs {
         ProviderApiConfig(
             providerType = ApiProviderType.OPENCODE,
             defaultModelName = "",
-            defaultApiEndpoint = "https://opencode.ai/zen",
+            defaultApiEndpoint = "https://opencode.ai/inference",
             endpointOptions = listOf(
-                ProviderEndpointOption(
-                    endpoint = "https://opencode.ai/zen",
-                    label = "Zen"
-                ),
-                ProviderEndpointOption(
-                    endpoint = "https://opencode.ai/zen/go",
-                    label = "Go"
-                )
+                ProviderEndpointOption("https://opencode.ai/inference", "Console"),
+                ProviderEndpointOption("https://opencode.ai/inference/go", "Go"),
             )
         ),
         ProviderApiConfig(
@@ -209,7 +215,7 @@ object ApiProviderConfigs {
         ),
         ProviderApiConfig(
             providerType = ApiProviderType.DOUBAO,
-            defaultModelName = "Doubao-pro-4k",
+            defaultModelName = "doubao-seed-2-1-pro-260915",
             defaultApiEndpoint = "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
             endpointOptions = listOf(
                 ProviderEndpointOption(
@@ -219,7 +225,8 @@ object ApiProviderConfigs {
                 ProviderEndpointOption(
                     endpoint = "https://ark.cn-beijing.volces.com/api/coding/v3/chat/completions",
                     label = "CN coding"
-                )
+                ),
+                ProviderEndpointOption("https://ark.cn-beijing.volces.com/api/v3/responses", "Responses"),
             )
         ),
         ProviderApiConfig(

@@ -78,7 +78,9 @@ open class ClaudeProvider(
     private val enableToolCall: Boolean = false, // 是否启用Tool Call接口（预留，Claude有原生tool支持）
     private val enableClaude1hPromptCache: Boolean = false,
     private val thinkingConfigurations: String = "",
-    private val thinkingOptionId: String = ""
+    private val thinkingOptionId: String = "",
+    private val messagesDefaultMaxTokens: Int? = null,
+    private val useBearerAuthentication: Boolean = false,
 ) : AIService {
     // private val client: OkHttpClient = HttpClientFactory.instance
 
@@ -1037,6 +1039,7 @@ open class ClaudeProvider(
             ?.currentValue
         val maxTokensValue = (maxTokensFromParams as? Number)?.toInt()?.takeIf { it > 0 }
             ?: jsonObject.optInt("max_tokens", 0).takeIf { it > 0 }
+            ?: messagesDefaultMaxTokens
             ?: resolveOfficialAnthropicMaxTokens()
         if (maxTokensValue != null) {
             jsonObject.put("max_tokens", maxTokensValue)
@@ -1174,7 +1177,10 @@ open class ClaudeProvider(
                 Request.Builder()
                         .url(completedEndpoint)
                         .post(requestBody)
-                        .addHeader("x-api-key", currentApiKey)
+                        .apply {
+                if (useBearerAuthentication) addHeader("Authorization", "Bearer $currentApiKey")
+                else addHeader("x-api-key", currentApiKey)
+            }
                         .addHeader("anthropic-version", ANTHROPIC_VERSION)
                         .addHeader("Content-Type", "application/json")
 

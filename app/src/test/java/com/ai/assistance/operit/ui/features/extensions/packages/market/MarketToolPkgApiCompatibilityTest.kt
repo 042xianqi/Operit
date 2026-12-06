@@ -20,6 +20,15 @@ class MarketToolPkgApiCompatibilityTest {
     }
 
     @Test
+    fun `current Kong build accepts floating window API packages`() {
+        val entry = MarketV2Entry(
+            type = "package",
+            latestVersion = MarketV2Version(apiVersion = "1.1.0")
+        )
+        assertNull(entry.resolveToolPkgApiCompatibility())
+    }
+
+    @Test
     fun `unsupported versions report the declared API and host support`() {
         listOf("2.0.0", "1.0.2").forEach { apiVersion ->
             assertEquals(
