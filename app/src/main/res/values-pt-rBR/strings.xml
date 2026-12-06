@@ -7181,6 +7181,9 @@
     <string name="data_storage_extension_themes_empty">No theme packages found</string>
     <string name="data_storage_extension_bridge_empty">No MCP bridge files found</string>
     <string name="provider_section_generic_compatible">Compatibilidade genérica</string>
+    <string name="provider_section_plugin">Plugins</string>
+    <string name="provider_section_plugin_empty">Nenhum provedor de plugin ativado</string>
+    <string name="provider_search_empty">Nenhum provedor correspondente</string>
     <string name="provider_section_proprietary">Provedores dedicados</string>
     <string name="provider_section_aggregation">Agregação de modelos</string>
     <string name="provider_section_local">Modelos locais</string>

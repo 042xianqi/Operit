@@ -7188,6 +7188,9 @@
     <string name="data_storage_extension_themes_empty">No theme packages found</string>
     <string name="data_storage_extension_bridge_empty">No MCP bridge files found</string>
     <string name="provider_section_generic_compatible">범용 호환</string>
+    <string name="provider_section_plugin">플러그인</string>
+    <string name="provider_section_plugin_empty">활성화된 플러그인 제공자가 없습니다</string>
+    <string name="provider_search_empty">일치하는 제공자가 없습니다</string>
     <string name="provider_section_proprietary">전용 제공자</string>
     <string name="provider_section_aggregation">모델 집계</string>
     <string name="provider_section_local">로컬 모델</string>

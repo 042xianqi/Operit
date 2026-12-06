@@ -3824,6 +3824,9 @@
     <string name="select_api_provider_title">Select API Provider</string>
     <string name="search_providers">Search providers</string>
     <string name="provider_section_generic_compatible">Generic Compatibility</string>
+    <string name="provider_section_plugin">Plugins</string>
+    <string name="provider_section_plugin_empty">No enabled plugin providers</string>
+    <string name="provider_search_empty">No matching providers</string>
     <string name="provider_section_proprietary">Dedicated Providers</string>
     <string name="provider_section_aggregation">Model Aggregation</string>
     <string name="provider_section_local">Local Models</string>

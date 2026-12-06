@@ -7341,6 +7341,9 @@
     <string name="data_storage_extension_themes_empty">No theme packages found</string>
     <string name="data_storage_extension_bridge_empty">No MCP bridge files found</string>
     <string name="provider_section_generic_compatible">Kompatibilitas Umum</string>
+    <string name="provider_section_plugin">Plugin</string>
+    <string name="provider_section_plugin_empty">Tidak ada penyedia plugin yang aktif</string>
+    <string name="provider_search_empty">Tidak ada penyedia yang cocok</string>
     <string name="provider_section_proprietary">Penyedia Khusus</string>
     <string name="provider_section_aggregation">Agregasi Model</string>
     <string name="provider_section_local">Model Lokal</string>
