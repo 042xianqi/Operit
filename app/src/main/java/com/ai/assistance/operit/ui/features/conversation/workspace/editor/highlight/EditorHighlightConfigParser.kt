@@ -10,10 +10,7 @@ import com.google.gson.stream.JsonToken
 import java.io.StringReader
 import java.math.BigDecimal
 import java.util.Locale
-import org.jcodings.specific.UTF8Encoding
-import org.joni.Option
-import org.joni.Regex as OnigRegex
-import org.joni.Syntax
+import org.eclipse.tm4e.core.internal.oniguruma.OnigRegExp
 
 /** 严格 JSON 与规则校验在后台执行，错误保留文件名和字段位置。 */
 internal class EditorHighlightConfigParser {
@@ -156,10 +153,7 @@ internal class EditorHighlightConfigParser {
 
     private fun checkRegex(pattern: String, path: String, consuming: Boolean): Int {
         try {
-            val bytes = pattern.toByteArray(Charsets.UTF_8)
-            val regex = OnigRegex(bytes, 0, bytes.size, Option.CAPTURE_GROUP, UTF8Encoding.INSTANCE, Syntax.DEFAULT)
-            if (consuming) require(regex.matcher(ByteArray(0)).search(0, 0, Option.DEFAULT) < 0) { "matcher must not accept empty text" }
-            return regex.numberOfCaptures()
+            return OnigRegExp.validate(pattern, consuming)
         } catch (failure: Exception) {
             throw IllegalArgumentException("$path: ${failure.message}", failure)
         }

@@ -47,6 +47,19 @@ class TextMateGrammarTest {
         }
     }
 
+    @Test fun cppLineCommentsEndBeforeCodeAndPreserveEscapedNewlines() {
+        for (prefix in listOf("// 普通 👋", "/// 文档", "    // 不带空行")) {
+            val text = "$prefix\nint value = 42;"
+            val result = highlight("cpp", text)
+            assertEquals(prefix, EditorTokenKind.COMMENT, result.kindAt(prefix.indexOf("//")))
+            assertEquals(prefix, EditorTokenKind.NUMBER, result.kindAt(text.indexOf("42")))
+        }
+        val continued = "// comment \\" + "\nstill a comment\nint value = 42;"
+        val result = highlight("cpp", continued)
+        assertEquals(EditorTokenKind.COMMENT, result.kindAt(continued.indexOf("still")))
+        assertEquals(EditorTokenKind.NUMBER, result.kindAt(continued.indexOf("42")))
+    }
+
     @Test fun actionScriptUsesItsActualGrammarForDeclarationsStringsCommentsAndNumbers() {
         val text = """
             package demo {
