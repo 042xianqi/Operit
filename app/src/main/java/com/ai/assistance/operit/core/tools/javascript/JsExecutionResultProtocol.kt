@@ -19,10 +19,8 @@ internal fun extractJsExecutionFailure(raw: Any?): JsExecutionFailure? {
     if (text.isEmpty()) {
         return null
     }
-    val parsed = runCatching { JSONTokener(text).nextValue() }.getOrNull() as? JSONObject ?: return null
-    if (!parsed.has("success") || parsed.optBoolean("success", true)) {
-        return null
-    }
+    val value = runCatching { JSONTokener(text).nextValue() }.getOrNull()
+    val parsed = jsExecutionFailureObject(value) ?: return null
 
     val message = parsed.optString("message").trim()
     val dataText =
@@ -42,13 +40,27 @@ internal fun extractJsExecutionErrorMessage(raw: Any?): String? {
     return extractJsExecutionFailure(raw)?.message?.ifEmpty { null }
 }
 
-internal fun decodeJsExecutionResultValue(raw: Any?): Any? {
-    if (raw !is String) {
-        return raw
+internal fun buildJsIpcResultPayload(raw: Any?): String {
+    val value: Any?
+    val errorMessage: String?
+    if (raw is String) {
+        // IPC 的错误判断和成功返回共用同一次解码。
+        val text = raw.trim()
+        value = if (text.isEmpty()) JSONObject.NULL else JSONTokener(text).nextValue()
+        errorMessage = jsExecutionFailureObject(value)?.optString("message")?.trim()?.ifEmpty { null }
+    } else {
+        value = raw
+        errorMessage = extractJsExecutionErrorMessage(raw)
     }
-    val text = raw.trim()
-    if (text.isEmpty()) {
-        return JSONObject.NULL
+
+    if (errorMessage != null) {
+        return buildJsExecutionErrorPayload(errorMessage)
     }
-    return JSONTokener(text).nextValue()
+    return JSONObject()
+        .put("success", true)
+        .put("value", value ?: JSONObject.NULL)
+        .toString()
 }
+
+private fun jsExecutionFailureObject(value: Any?): JSONObject? =
+    (value as? JSONObject)?.takeIf { it.has("success") && !it.optBoolean("success", true) }
