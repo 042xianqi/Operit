@@ -197,8 +197,17 @@ registerAiProvider(definition: AiProviderRegistration): void
 - WASM 模块按容器包名和 module ID 缓存；模块字节内容变化时宿主关闭旧句柄并重新加载，包卸载时清理对应缓存。
 - 注册入口收集期不能执行 WASM 调用；模块、导出函数和 ABI 的有效性由 manifest 解析与宿主 WASM bridge 校验。
 
-相关页面：[包 Manifest 与资源格式](../02_package_model/package_format.md)、[Hook 参考](../05_hooks/index.md)、[API 版本规则](../09_compatibility/api_versions.md)。
+## 悬浮窗
 
+已启用的 ToolPkg 可以通过 `ToolPkg.ui.floatingWindows` 管理自己的窗口。所有方法均要求包声明 API `1.1.0`。
+
+- `capabilities()` 返回宿主能力和授权状态。Android 的 `scope` 为 `system` 或 `unsupported`，`permissionGranted` 反映系统悬浮窗授权。
+- `requestPermission()` 在已授权时返回 `true`，在需要授权时返回是否已打开系统设置。返回插件后可再次调用 `capabilities()` 确认。
+- `open({ id, route, state?, options? })` 创建窗口。`route` 必须是当前插件注册的 Compose DSL 路由。插件内的窗口 ID 由 1 至 128 个字符组成，首尾须无空白。重复 ID 会报错。每个插件最多拥有 16 个窗口。
+- `update(id, options, state?)` 合并窗口参数，并对 `state` 做浅合并。`x`、`y`、`width`、`height` 采用逻辑像素，宽高范围为 16 至 4096。`alwaysOnTop` 默认开启，Android 系统窗口保持置顶。`clickThrough`、`focusable` 和 `draggable` 默认关闭。触摸穿透由 Android 的输入规则控制。
+- `show(id)` 和 `hide(id)` 切换可见性并保留会话。`close(id)` 释放窗口与渲染引擎。`list()` 返回本插件拥有的有效窗口。
+
+宿主每 5 秒检查悬浮窗并清理已禁用插件的窗口。
 
 ## 桌面小组件的宿主与插件定义
 

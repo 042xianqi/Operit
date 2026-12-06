@@ -6,9 +6,11 @@
 
 ToolPkg manifest 可以使用 `api_version` 声明包依赖的宿主 API 版本。该字段严格使用 `major.minor.patch` 格式；历史包省略该字段时按 `1.0.0` 解释。
 
-`1.12.1+4` 之前的 Operit 只支持 `1.0.0`，`1.12.1+4` 及之后支持 `1.0.0` 和 `1.0.1`。使用较新 API 的包应在 manifest 中声明对应版本，这样宿主可以在包加载阶段明确提示版本不匹配。
+Kong 支持 `1.0.0`、`1.0.1` 和 `1.1.0`。插件在 manifest 的 `api_version` 中声明依赖版本，宿主在加载时检查兼容性。
 
 `1.0.1` 包含 `1.12.1+4` 之后新增的 ToolPkg 公开能力，目前包括聊天运行态 Hook、消息长按菜单注册、Compose DSL 弹窗组件和 `Tools.Chat.call` 功能模型调用。
+
+`1.1.0` 提供插件悬浮窗 API `ToolPkg.ui.floatingWindows`。
 
 `plugins/examples/types/toolpkg.d.ts` 保持一份最新版声明，并用 `@since ToolPkg API x.y.z` 标注公开能力的引入版本。使用这些能力时，manifest 的 `api_version` 需要不低于对应版本。
 
@@ -590,6 +592,7 @@ interface PromptTurn {
 - `getConfigDir(pluginId?)`
 - `ipc.on(channel, handler)`, `ipc.off(channel, handler?)`, `ipc.call(channel, payload?, options?)`
 - `wasm.call(moduleId, exportName, args?)`
+- `ui.floatingWindows` 管理插件悬浮窗
 
 注册方法、资源/配置、IPC 和 WASM 的完整参数约束、运行时路由、错误语义与返回解码见[ToolPkg 注册 API](../03_runtime/registry.md)。
 
@@ -608,6 +611,29 @@ const jarPath = await ToolPkg.readResource('apktool_lib_jar', 'apktool-lib.jar')
 - 如果资源 `mime` 是目录类型（例如 `inode/directory`、`vnd.android.document/directory`），运行时会先把该目录压成 zip，再返回这个 zip 文件的绝对路径；默认文件名会自动补 `.zip`。
 - `registerToolPkg()` 执行期间不可调用；调用会立即抛出异常。
 - 资源 key、目标包解析、已启用容器和失败路径的完整规则见[ToolPkg 注册 API](../03_runtime/registry.md)。
+
+## 插件悬浮窗
+
+使用此接口的插件声明 `"api_version": "1.1.0"`。窗口内容来自当前插件通过 `ToolPkg.registerUiRoute` 注册的 Compose DSL 路由。
+
+在插件运行时查询权限。需要授权时，`requestPermission()` 打开系统设置，返回插件后再次查询。
+
+```ts
+const windows = ToolPkg.ui.floatingWindows;
+if ((await windows.capabilities()).permissionGranted) {
+    await windows.open({
+        id: "dashboard",
+        route: "screens/dashboard",
+        state: { count: 0 },
+        options: { width: 320, height: 240, draggable: true },
+    });
+    await windows.update("dashboard", { x: 100 }, { count: 1 });
+} else {
+    await windows.requestPermission();
+}
+```
+
+完整操作和参数见[悬浮窗接口](../03_runtime/registry.md#悬浮窗)。
 
 ## ToolPkg Logo
 
