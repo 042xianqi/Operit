@@ -1542,19 +1542,7 @@ class JsEngine(private val context: Context) {
                         timeoutSec
                     }
                 )
-            val errorMessage = extractJsExecutionErrorMessage(result)
-            if (errorMessage != null) {
-                JSONObject()
-                    .put("success", false)
-                    .put("message", errorMessage)
-                    .toString()
-            } else {
-                val decodedResult = decodeJsExecutionResultValue(result)
-                JSONObject()
-                    .put("success", true)
-                    .put("value", decodedResult ?: JSONObject.NULL)
-                    .toString()
-            }
+            buildJsIpcResultPayload(result)
         } catch (error: Exception) {
             AppLogger.e(TAG, "ToolPkg.ipc runtime invoke failed: ${error.message}", error)
             JSONObject()
