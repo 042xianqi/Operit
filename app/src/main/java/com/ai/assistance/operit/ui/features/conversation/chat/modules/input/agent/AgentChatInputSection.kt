@@ -6,6 +6,8 @@ import com.ai.assistance.operit.ui.theme.script.text.themeTextStroke
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptActionButton
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ChatInputRuntime
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ChatProcessingStatusText
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ComposerMenu
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ComposerMenuButton
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.rememberChatInputRuntime
 import com.ai.assistance.operit.ui.theme.script.themeScriptDecoration
 import com.ai.assistance.operit.ui.theme.script.themeScriptTextStyle
@@ -57,7 +59,6 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.TipsAndUpdates
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Save
@@ -79,6 +80,7 @@ import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -411,6 +413,8 @@ internal fun AgentChatInputContent(
     val showFullscreenInput = remember { mutableStateOf(false) }
     val showModelSelectorPopup = remember { mutableStateOf(false) }
     val showExtraSettingsPopup = remember { mutableStateOf(false) }
+    val settingsMenuAnchor = remember { mutableStateOf(Offset.Unspecified) }
+    val attachmentMenuAnchor = remember { mutableStateOf(Offset.Unspecified) }
     var showContextUsageDialog by remember { mutableStateOf(false) }
     if (showContextUsageDialog) {
         runtime.contextUsageDialog { showContextUsageDialog = false }
@@ -746,6 +750,17 @@ internal fun AgentChatInputContent(
     val onModelSelectorClick = {
         showExtraSettingsPopup.value = false
         showModelSelectorPopup.value = !showModelSelectorPopup.value
+    }
+
+    val onToggleSettingsMenu = {
+        showModelSelectorPopup.value = false
+        setShowAttachmentPanel(false)
+        showExtraSettingsPopup.value = !showExtraSettingsPopup.value
+    }
+    val onToggleAttachmentMenu = {
+        showModelSelectorPopup.value = false
+        showExtraSettingsPopup.value = false
+        setShowAttachmentPanel(!showAttachmentPanel)
     }
 
     val onSelectMemory: (String) -> Unit = { selectedId ->
@@ -1118,62 +1133,21 @@ internal fun AgentChatInputContent(
                             }
                         }
 
-                        ThemeScriptActionButton(
-                            actionId = "composer.settings",
-                            modifier = Modifier
-                                .padding(start = 6.dp)
-                                .size(34.dp),
-                            onClick = {
-                                showModelSelectorPopup.value = false
-                                showExtraSettingsPopup.value = !showExtraSettingsPopup.value
-                            },
-                            enabled = true,
-                            color = Color.Transparent,
-                            shape = CircleShape,
-                            selected = showExtraSettingsPopup.value,
-                        ) {
-                            ThemeScriptIcon(
-                id = "composer.settings",
-                                imageVector = Icons.Outlined.Tune,
-                                contentDescription = context.getString(R.string.settings_options),
-                                tint =
-                                    if (showExtraSettingsPopup.value) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
+                        ComposerMenuButton(
+                            menu = ComposerMenu.Settings,
+                            expanded = showExtraSettingsPopup.value,
+                            anchorInScreen = settingsMenuAnchor,
+                            onClick = onToggleSettingsMenu,
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
 
-                        ThemeScriptActionButton(
-                            actionId = "composer.attachment",
-                            modifier = Modifier
-                                .padding(start = 8.dp)
-                                .size(36.dp),
-                            onClick = {
-                                showModelSelectorPopup.value = false
-                                showExtraSettingsPopup.value = false
-                                setShowAttachmentPanel(!showAttachmentPanel)
-                            },
-                            enabled = true,
-                            color = Color.Transparent,
-                            shape = CircleShape,
-                            selected = showAttachmentPanel,
-                        ) {
-                            ThemeScriptIcon(
-                id = "composer.attachment",
-                                imageVector = Icons.Default.Add,
-                                contentDescription = context.getString(R.string.add_attachment),
-                                tint =
-                                    if (showAttachmentPanel) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f)
-                                    },
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
+                        ComposerMenuButton(
+                            menu = ComposerMenu.Attachment,
+                            expanded = showAttachmentPanel,
+                            anchorInScreen = attachmentMenuAnchor,
+                            onClick = onToggleAttachmentMenu,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
 
                         Spacer(modifier = Modifier.width(6.dp))
 
@@ -1437,62 +1411,21 @@ internal fun AgentChatInputContent(
                                 }
                             }
 
-                                ThemeScriptActionButton(
-                                    actionId = "composer.settings",
-                                    modifier = Modifier
-                                        .padding(start = 6.dp)
-                                        .size(34.dp),
-                                    onClick = {
-                                        showModelSelectorPopup.value = false
-                                        showExtraSettingsPopup.value = !showExtraSettingsPopup.value
-                                    },
-                                    enabled = true,
-                                    color = Color.Transparent,
-                                    shape = CircleShape,
-                                    selected = showExtraSettingsPopup.value,
-                                ) {
-                                ThemeScriptIcon(
-                id = "composer.settings",
-                                    imageVector = Icons.Outlined.Tune,
-                                    contentDescription = context.getString(R.string.settings_options),
-                                    tint =
-                                        if (showExtraSettingsPopup.value) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+                            ComposerMenuButton(
+                                menu = ComposerMenu.Settings,
+                                expanded = showExtraSettingsPopup.value,
+                                anchorInScreen = settingsMenuAnchor,
+                                onClick = onToggleSettingsMenu,
+                                modifier = Modifier.padding(start = 6.dp),
+                            )
 
-                                ThemeScriptActionButton(
-                                    actionId = "composer.attachment",
-                                    modifier = Modifier
-                                        .padding(start = 8.dp)
-                                        .size(36.dp),
-                                    onClick = {
-                                        showModelSelectorPopup.value = false
-                                        showExtraSettingsPopup.value = false
-                                        setShowAttachmentPanel(!showAttachmentPanel)
-                                    },
-                                    enabled = true,
-                                    color = Color.Transparent,
-                                    shape = CircleShape,
-                                    selected = showAttachmentPanel,
-                                ) {
-                                ThemeScriptIcon(
-                id = "composer.attachment",
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = context.getString(R.string.add_attachment),
-                                    tint =
-                                        if (showAttachmentPanel) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f)
-                                        },
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
+                            ComposerMenuButton(
+                                menu = ComposerMenu.Attachment,
+                                expanded = showAttachmentPanel,
+                                anchorInScreen = attachmentMenuAnchor,
+                                onClick = onToggleAttachmentMenu,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
 
                             Spacer(modifier = Modifier.width(6.dp))
 
@@ -1633,6 +1566,7 @@ internal fun AgentChatInputContent(
 
             AgentExtraSettingsPopup(
                 visible = showExtraSettingsPopup.value,
+                anchorInScreen = settingsMenuAnchor,
                 runtime = runtime,
                 onContextUsageClick = {
                     showExtraSettingsPopup.value = false
@@ -1671,6 +1605,7 @@ internal fun AgentChatInputContent(
 
             AttachmentSelectorPopupPanel(
                 visible = showAttachmentPanel,
+                anchorInScreen = attachmentMenuAnchor,
                 containerColor = popupContainerColor,
                 onContinueGeneration = onContinueGeneration,
                 continueGenerationEnabled = continueGenerationEnabled && !isProcessing,
@@ -2230,6 +2165,7 @@ internal fun AgentExtraSettingsPopup(
     onNavigateToPackageManager: () -> Unit,
     onManualMemoryUpdate: () -> Unit,
     embedded: Boolean = false,
+    anchorInScreen: State<Offset>? = null,
     onDismiss: () -> Unit,
 ) {
     if (!visible) return
@@ -2284,6 +2220,7 @@ internal fun AgentExtraSettingsPopup(
         ) {
             ThemeScriptPopupPanel(
                 surfaceId = "chatSettingsMenu",
+                anchorInScreen = anchorInScreen,
                 containerColor = popupContainerColor,
                 modifier =
                     Modifier

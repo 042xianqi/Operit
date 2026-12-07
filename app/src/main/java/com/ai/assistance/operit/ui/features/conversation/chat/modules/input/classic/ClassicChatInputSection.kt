@@ -7,6 +7,8 @@ import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptActionButton
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ChatInputRuntime
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ChatProcessingStatusText
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ComposerMenu
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ComposerMenuButton
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.rememberChatInputRuntime
 import com.ai.assistance.operit.ui.theme.script.themeScriptTextStyle
 import com.ai.assistance.operit.ui.theme.script.themeScriptInputPlaceholder
@@ -57,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.voice.voiceMessageHoldGesture
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -315,6 +318,8 @@ internal fun ClassicChatInputContent(
         canStartVoiceMessage(userMessage.text, attachments.size, isProcessing, replyToMessage != null)
     val sendButtonEnabled = isProcessing || canSendMessage || showVoiceRecordAction
 
+
+    val attachmentMenuAnchor = remember { mutableStateOf(Offset.Unspecified) }
 
     // 控制附件面板的展开状态 - 使用外部状态或本地状态
     val (showAttachmentPanel, setShowAttachmentPanel) =
@@ -711,40 +716,13 @@ internal fun ClassicChatInputContent(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // 附件按钮保留原生配色，独立主题可覆盖容器外观。
-
-                ThemeScriptActionButton(
-                    actionId = "composer.attachment",
-                    modifier = Modifier
-                        .size(36.dp),
-                    onClick = {
-                        setShowAttachmentPanel(
-                            !showAttachmentPanel
-                        )
-                    },
-                    enabled = true,
-                    color = if (showAttachmentPanel)
-                        MaterialTheme.colorScheme
-                            .primary
-                    else
-                        MaterialTheme.colorScheme
-                            .surfaceVariant,
-                    shape = CircleShape,
-                    selected = showAttachmentPanel,
-                ) {
-                    ThemeScriptIcon(
-                id = "composer.attachment",
-                        imageVector = Icons.Default.Add,
-                        contentDescription = context.getString(R.string.add_attachment),
-                        tint =
-                        if (showAttachmentPanel)
-                            MaterialTheme.colorScheme.onPrimary
-                        else
-                            MaterialTheme.colorScheme
-                                .onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                ComposerMenuButton(
+                    menu = ComposerMenu.Attachment,
+                    expanded = showAttachmentPanel,
+                    anchorInScreen = attachmentMenuAnchor,
+                    onClick = { setShowAttachmentPanel(!showAttachmentPanel) },
+                    classic = true,
+                )
 
                 Spacer(modifier = Modifier.width(8.dp))
 
@@ -870,6 +848,7 @@ internal fun ClassicChatInputContent(
 
             AttachmentSelectorPanel(
                 visible = showAttachmentPanel,
+                anchorInScreen = attachmentMenuAnchor,
                 onContinueGeneration = onContinueGeneration,
                 continueGenerationEnabled = continueGenerationEnabled && !isProcessing,
                 onAttachImage = { filePath ->

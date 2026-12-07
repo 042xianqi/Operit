@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments
 
 import com.ai.assistance.operit.ui.common.oktoast.OKToast
+import com.ai.assistance.operit.ui.theme.script.ComposerMenuEntrance
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptPopupPanel
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptPopupHost
 
@@ -13,7 +14,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -62,6 +62,7 @@ import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +71,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
@@ -90,8 +92,9 @@ import androidx.core.content.FileProvider
 /** 简约风格的附件选择器组件 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun AttachmentSelectorPanel(
+internal fun AttachmentSelectorPanel(
         visible: Boolean,
+        anchorInScreen: State<Offset>,
         onContinueGeneration: () -> Unit,
         continueGenerationEnabled: Boolean,
         onAttachImage: (String) -> Unit,
@@ -131,20 +134,7 @@ fun AttachmentSelectorPanel(
         }
     }
 
-    // 附件选择面板 - 使用展开动画，从下方向上展开
-    AnimatedVisibility(
-            visible = visible,
-            enter =
-                    expandVertically(
-                            animationSpec = tween(200),
-                            expandFrom = androidx.compose.ui.Alignment.Bottom
-                    ) + fadeIn(),
-            exit =
-                    shrinkVertically(
-                            animationSpec = tween(200),
-                            shrinkTowards = androidx.compose.ui.Alignment.Bottom
-                    ) + fadeOut()
-    ) {
+    val sheet: @Composable () -> Unit = {
         Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 1.dp,
@@ -324,6 +314,15 @@ fun AttachmentSelectorPanel(
         }
     }
 
+    // 经典布局保留面板占位的过渡，弹性缩放只作用于绘制层。
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically(animationSpec = tween(200), expandFrom = Alignment.Bottom, clip = false),
+        exit = shrinkVertically(animationSpec = tween(200), shrinkTowards = Alignment.Bottom, clip = false) + fadeOut(),
+    ) {
+        ComposerMenuEntrance(anchorInScreen, expanded = visible, content = sheet)
+    }
+
     if (showImagePicker) {
         ChatImagePickerDialog(
             onDismiss = { showImagePicker = false },
@@ -346,7 +345,7 @@ fun AttachmentSelectorPanel(
     )
 }
 @Composable
-fun AttachmentSelectorPopupPanel(
+internal fun AttachmentSelectorPopupPanel(
         visible: Boolean,
         containerColor: Color,
         onContinueGeneration: () -> Unit,
@@ -361,6 +360,7 @@ fun AttachmentSelectorPopupPanel(
         onAttachPackage: (String) -> Unit = {},
         onTakePhoto: (Uri) -> Unit,
         embedded: Boolean = false,
+        anchorInScreen: State<Offset>? = null,
         onDismiss: () -> Unit
 ) {
     if (!visible) return
@@ -476,6 +476,7 @@ fun AttachmentSelectorPopupPanel(
         ) {
             ThemeScriptPopupPanel(
                     surfaceId = "attachmentMenu",
+                    anchorInScreen = anchorInScreen,
                     containerColor = containerColor,
                     modifier =
                             Modifier.width(200.dp)
