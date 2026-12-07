@@ -5376,6 +5376,13 @@
     <string name="attachment_notifications">当前通知</string>
     <string name="attachment_location">当前位置</string>
     <string name="attachment_package">包</string>
+    <string name="attachment_menu_direct_input">直接输入</string>
+    <string name="attachment_menu_context_capabilities">上下文与能力</string>
+    <string name="attachment_menu_tools">技能与工具包</string>
+    <string name="attachment_menu_device_perception">设备实时感知</string>
+    <string name="attachment_menu_screen_description">截取当前画面并作为图片附件</string>
+    <string name="attachment_menu_notifications_description">读取设备上的当前通知</string>
+    <string name="attachment_menu_location_description">获取当前位置坐标</string>
     <string name="attachment_package_select_title">选择包</string>
     <string name="attachment_package_empty">暂无可用包</string>
     <string name="attachment_package_search_placeholder">搜索包名、描述</string>

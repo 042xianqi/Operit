@@ -90,7 +90,8 @@ import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.core.tools.runtime.ToolProgressBus
 import com.ai.assistance.operit.ui.common.animations.SimpleAnimatedVisibility
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentChip
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentSelectorPanel
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentMenuPlacement
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentSelector
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.FullscreenInputDialog
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.rememberMentionVisualTransformation
 import com.ai.assistance.operit.ui.features.conversation.chat.foundation.progress.SimpleLinearProgressIndicator
@@ -846,9 +847,9 @@ internal fun ClassicChatInputContent(
                 )
             }
 
-            AttachmentSelectorPanel(
+            AttachmentSelector(
                 visible = showAttachmentPanel,
-                anchorInScreen = attachmentMenuAnchor,
+                placement = AttachmentMenuPlacement.Inline(attachmentMenuAnchor),
                 onContinueGeneration = onContinueGeneration,
                 continueGenerationEnabled = continueGenerationEnabled && !isProcessing,
                 onAttachImage = { filePath ->
@@ -866,7 +867,6 @@ internal fun ClassicChatInputContent(
                 onAttachMemory = onAttachMemory,
                 onAttachPackage = onAttachPackage,
                 onTakePhoto = onTakePhoto,
-                userQuery = userMessage.text,
                 onDismiss = { setShowAttachmentPanel(false) }
             )
 

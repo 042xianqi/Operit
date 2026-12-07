@@ -4976,6 +4976,13 @@
     <string name="attachment_notifications">Anunțuri actuale</string>
     <string name="attachment_location">Poziția curentă</string>
     <string name="attachment_package">Geantă</string>
+    <string name="attachment_menu_direct_input">Introducere directă</string>
+    <string name="attachment_menu_context_capabilities">Context și funcții</string>
+    <string name="attachment_menu_tools">Competențe și pachete de instrumente</string>
+    <string name="attachment_menu_device_perception">Contextul dispozitivului în timp real</string>
+    <string name="attachment_menu_screen_description">Capturează ecranul curent ca imagine</string>
+    <string name="attachment_menu_notifications_description">Citește notificările curente ale dispozitivului</string>
+    <string name="attachment_menu_location_description">Obține coordonatele locației curente</string>
     <string name="attachment_package_select_title">Alegeți un pachet</string>
     <string name="attachment_package_empty">Nu există pachete disponibile momentan</string>
     <string name="attachment_package_search_placeholder">Căutare după numele pachetului și descriere</string>

@@ -18,7 +18,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -41,6 +43,7 @@ internal fun ComposerMenuButton(
     val attachment = menu == ComposerMenu.Attachment
     val actionId = if (attachment) "composer.attachment" else "composer.settings"
     val colors = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
     val progress by animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
         animationSpec = tween(durationMillis = 170),
@@ -84,7 +87,10 @@ internal fun ComposerMenuButton(
                     )
                 }
                 .semantics { selected = expanded },
-            onClick = onClick,
+            onClick = {
+                if (!expanded) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                onClick()
+            },
             selected = expanded,
             color = lerp(closedColor, openColor, progress),
             border = outline,
@@ -94,9 +100,9 @@ internal fun ComposerMenuButton(
                 imageVector = if (attachment) Icons.Default.Add else Icons.Outlined.Tune,
                 contentDescription = stringResource(description),
                 tint = lerp(colors.onSurfaceVariant, colors.primary, progress),
-                modifier = Modifier.size(iconSize).graphicsLayer {
-                    rotationZ = (if (attachment) 45f else -8f) * progress
-                },
+                modifier = Modifier.size(iconSize).then(
+                    if (attachment) Modifier.graphicsLayer { rotationZ = 45f * progress } else Modifier,
+                ),
             )
         }
     }

@@ -158,7 +158,8 @@ import com.ai.assistance.operit.data.repository.MemoryAutoSaveCandidateRepositor
 import com.ai.assistance.operit.ui.common.icons.MaterialIconNameResolver
 import com.ai.assistance.operit.ui.common.animations.SimpleAnimatedVisibility
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentChip
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentSelectorPopupPanel
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentMenuPlacement
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentSelector
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.FullscreenInputDialog
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.CharacterCardMemoryBindingSwitchConfirmDialog
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.CharacterCardModelBindingSwitchConfirmDialog
@@ -1603,10 +1604,9 @@ internal fun AgentChatInputContent(
                 onDismiss = { showExtraSettingsPopup.value = false },
             )
 
-            AttachmentSelectorPopupPanel(
+            AttachmentSelector(
                 visible = showAttachmentPanel,
-                anchorInScreen = attachmentMenuAnchor,
-                containerColor = popupContainerColor,
+                placement = AttachmentMenuPlacement.Popup(popupContainerColor, attachmentMenuAnchor),
                 onContinueGeneration = onContinueGeneration,
                 continueGenerationEnabled = continueGenerationEnabled && !isProcessing,
                 onAttachImage = { filePath -> onAttachmentRequest(filePath) },

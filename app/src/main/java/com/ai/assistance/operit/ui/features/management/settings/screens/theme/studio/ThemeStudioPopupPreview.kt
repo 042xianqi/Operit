@@ -19,7 +19,8 @@ import com.ai.assistance.operit.data.preferences.FunctionalConfigManager
 import com.ai.assistance.operit.data.preferences.ModelConfigManager
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
 import com.ai.assistance.operit.data.preferences.transparency.ThemeTransparencyPreferences
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentSelectorPopupPanel
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentMenuPlacement
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentSelector
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.agent.AgentExtraSettingsPopup
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.agent.AgentModelSelectorPopup
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.agent.agentInputPopupContainerColor
@@ -37,16 +38,15 @@ internal fun StudioChatPopupPreview(state: ThemeStudioState) {
         chatInputOpacity = snapshot.values.float(ThemeTransparencyPreferences.INPUT),
     )
     when (state.target.id) {
-        "attachmentMenu" -> AttachmentSelectorPopupPanel(
+        "attachmentMenu" -> AttachmentSelector(
             visible = true,
-            containerColor = color,
+            placement = AttachmentMenuPlacement.Popup(color, embedded = true),
             onContinueGeneration = {},
             continueGenerationEnabled = false,
             onAttachImage = {},
             onAttachFile = {},
             onAttachScreenContent = {},
             onTakePhoto = {},
-            embedded = true,
             onDismiss = {},
         )
         "modelMenu" -> StudioModelPopupPreview(color)

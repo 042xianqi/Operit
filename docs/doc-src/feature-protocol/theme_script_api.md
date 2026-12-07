@@ -39,6 +39,8 @@ tsc --strict --target ES2020 --module commonjs --outDir dist plugins/examples/th
 
 导入生成的 `dist/minimal.js`；分享的完整主题仍使用 `.oktheme`。`schema` 和 `apiVersion` 仅供机器校验，不是主题或产品的版本名称。
 
+`main.js` 中的 `//` 和 `/** ... */` 是 JavaScript 注释。`@type {import("./oktheme").ThemeScript}` 为能读取同目录 `oktheme.d.ts` 的 TypeScript 语言服务提供类型信息。主题工作室将 JSDoc 当作块注释处理，补全依据是主题契约和当前文件的声明。运行时通过 `module.exports` 读取实际导出的配置和函数。
+
 ## 已接入的原生区域
 
 - `background`：主界面与草稿预览的装饰，位于媒体背景上方、业务界面下方；声明填色或图层后普通内容承载面透明，工作区保持独立实色底面
@@ -53,7 +55,7 @@ tsc --strict --target ES2020 --module commonjs --outDir dist plugins/examples/th
 - `settingsCard`、`listItem`：设置首页的卡片和列表行、主题工作台卡片
 - `dialog`：已接入适配器的常用 AlertDialog，支持容器形状、颜色、阴影、装饰和文字样式；自定义内容弹窗仍保留其自身内容布局
 - `sheet`、`menu`：消息复制底部面板与消息菜单；不代表所有业务面板和菜单都已接入
-- `attachmentMenu`、`modelMenu`、`chatSettingsMenu`：附件、Agent 模型选择及 Agent 聊天设置弹起菜单；三个区域分别编辑形状、描边、填色、图层和内容留白，并通过位置偏移移动整个菜单
+- `attachmentMenu`、`modelMenu`、`chatSettingsMenu`：附件、Agent 模型选择及 Agent 聊天设置弹起菜单；三个区域分别编辑形状、描边、填色、图层和内容留白，并通过位置偏移移动整个菜单。附件的设备实时感知和技能与工具包子页使用同一个 `attachmentMenu` 容器
 - `status`、`toolCard`：消息状态行与工具调用条
 
 通用形状、颜色、尺寸和装饰由原生消费入口决定；明确设有颜色或自定义字体的业务内容仍保留其自身优先级。局部字体、文字色和形状以接入的实际内容区域为界。未接入的页面仍可继承全局 Material 色板和排版，不宣称任意布局能力。

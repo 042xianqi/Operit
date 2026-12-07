@@ -6418,6 +6418,13 @@
     <string name="toolpkg_widget_picker_selecting">Sedang mengkonfigurasi…</string>
     <string name="chat_message_locator_favorites_filter">Lihat Hanya Mesej Kegemaran</string>
     <string name="attachment_package">Pakej</string>
+    <string name="attachment_menu_direct_input">Input langsung</string>
+    <string name="attachment_menu_context_capabilities">Konteks dan keupayaan</string>
+    <string name="attachment_menu_tools">Kemahiran dan pakej alat</string>
+    <string name="attachment_menu_device_perception">Konteks peranti masa nyata</string>
+    <string name="attachment_menu_screen_description">Tangkap skrin semasa sebagai imej</string>
+    <string name="attachment_menu_notifications_description">Baca pemberitahuan peranti semasa</string>
+    <string name="attachment_menu_location_description">Dapatkan koordinat lokasi semasa</string>
     <string name="attachment_package_select_title">Pilih Pakej</string>
     <string name="attachment_package_empty">Tiada pakej tersedia buat masa ini</string>
     <string name="attachment_package_search_placeholder">Cari nama pakej, penerangan</string>

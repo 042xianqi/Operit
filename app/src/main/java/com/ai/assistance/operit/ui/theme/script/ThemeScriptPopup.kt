@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -24,12 +25,12 @@ internal fun ThemeScriptPopupPanel(
     containerColor: Color,
     modifier: Modifier = Modifier,
     anchorInScreen: State<Offset>? = null,
+    defaultShape: Shape = RoundedCornerShape(8.dp),
     content: @Composable () -> Unit,
 ) {
     val style = themeSurface(surfaceId)
     val offset = style?.popupOffset ?: ThemeScriptPopupOffset()
-    val originalShape = RoundedCornerShape(8.dp)
-    val shape = themeScriptShape(surfaceId, originalShape)
+    val shape = themeScriptShape(surfaceId, defaultShape)
     val panelContent: @Composable () -> Unit = {
         // 原生容器统一合成不透明度，填色和内部装饰不再重复相乘。
         CompositionLocalProvider(LocalThemeHandledOpacity provides (LocalThemeHandledOpacity.current + surfaceId)) {
@@ -43,7 +44,7 @@ internal fun ThemeScriptPopupPanel(
                     surfaceId,
                     drawFill = false,
                     drawElevation = false,
-                    originalShape = originalShape,
+                    originalShape = defaultShape,
                     content = content,
                 )
             }
