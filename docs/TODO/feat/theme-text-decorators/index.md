@@ -19,4 +19,5 @@ branch: feat/theme-text-decorators
 - 流式 JVM 回放使用 48 个已完成段落与 240 次尾段更新。已完成段落有 11,520 次缓存命中，尾段在引号闭合后首次产生装饰结果。
 - 制作资料 `node tools/theme_authoring.mjs --check` 和 TypeScript 严格类型检查通过。Node VM 验证浅深色规则输出和 JS 收集逻辑。
 - Compose 与原生文字改动通过定向编译检查，使用 Compose UI 1.10.4 和 Android API 28 类型。
+- 使用 AGP 8.13.2 自带的 D8 8.13.19，以 `--debug --min-api 26` 定向转换 Kotlin/Compose 产物。`124f3e5d1` 的 `return@key` 留下 `NON_LOCAL_RETURN` 占位调用，复现 `dexBuilderDebug` 的方法名错误。缓存分支改用 `if/else` 表达式后，D8 成功生成 `classes.dex`。
 - Android 设备验收覆盖 Cursor、气泡、流式及定稿正文、局部描边与字体、链接和复制。待使用 Debug APK 执行真机预览与仪器测试。

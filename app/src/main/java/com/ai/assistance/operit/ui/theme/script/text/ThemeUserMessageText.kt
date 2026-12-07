@@ -48,16 +48,21 @@ internal fun rememberMessageTextDecorations(
     blocks: List<MessageTextBlock?>,
 ): List<List<MessageTextDecoration>> = key(decorators, type, blocks) {
     val cached = remember { blocks.map { block -> if (block == null) emptyList() else decorators.cached(type, block) } }
-    if (cached.all { it != null }) return@key remember { cached.map { it.orEmpty() } }
-    val ranges by produceState(remember { cached.map { it.orEmpty() } }) {
-        value = withContext(Dispatchers.Default) {
-            blocks.mapIndexed { index, block ->
-                ensureActive()
-                cached[index] ?: decorators.match(type, requireNotNull(block)) { ensureActive() }
+    val initial = remember { cached.map { it.orEmpty() } }
+    // Compose 的内联 key 使用分支表达式返回，避免带标签的提前返回留下无效字节码。
+    if (cached.all { it != null }) {
+        initial
+    } else {
+        val ranges by produceState(initial) {
+            value = withContext(Dispatchers.Default) {
+                blocks.mapIndexed { index, block ->
+                    ensureActive()
+                    cached[index] ?: decorators.match(type, requireNotNull(block)) { ensureActive() }
+                }
             }
         }
+        ranges
     }
-    ranges
 }
 
 @Composable
