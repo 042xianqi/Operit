@@ -61,6 +61,7 @@ target_include_directories(
     quickjsjni
     PRIVATE
     "${OPERIT_QUICKJS_GENERATED_DIR}"
+    "${QUICKJS_DIR}"
 )
 
 set_target_properties(
