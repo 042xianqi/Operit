@@ -1342,13 +1342,12 @@ class ChatHistoryManager private constructor(private val context: Context) {
         requireNormalConversation(chatId)
         chatMutex(chatId).withLock {
             try {
-                // 找到相应的消息实体
-                val existingMessage = chatContentDao.getMessageByTimestamp(chatId, message.timestamp)
+                val existingMessage = messageDao.getMessageUpdateRow(chatId, message.timestamp)
 
                 if (existingMessage != null) {
                     if (message.selectedVariantIndex > 0) {
-                        val existingVariant =
-                            chatContentDao.getVariantForMessage(
+                        val variantId =
+                            messageVariantDao.getVariantId(
                                 chatId,
                                 message.timestamp,
                                 message.selectedVariantIndex,
@@ -1361,7 +1360,7 @@ class ChatHistoryManager private constructor(private val context: Context) {
                                 messageTimestamp = message.timestamp,
                                 variantIndex = message.selectedVariantIndex,
                                 message = message,
-                                variantId = existingVariant.variantId,
+                                variantId = variantId,
                             )
                         )
                         messageDao.updateSelectedVariantIndex(
@@ -1382,11 +1381,9 @@ class ChatHistoryManager private constructor(private val context: Context) {
                         return@withLock
                     }
 
-                    val hasNoStoredSections =
-                        existingMessage.sections.isEmpty() || existingMessage.sections == "[]"
                     val shouldUpdateChatMetadata =
                         message.contentStream == null ||
-                            (hasNoStoredSections && message.content.isNotEmpty())
+                            (existingMessage.hasNoStoredSections && message.content.isNotEmpty())
                     val updatedMessageEntity =
                         MessageEntity.fromChatMessage(
                             chatId = chatId,

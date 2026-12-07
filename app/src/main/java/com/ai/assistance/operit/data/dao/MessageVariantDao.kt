@@ -61,6 +61,12 @@ interface MessageVariantDao {
         upToTimestampInclusive: Long?,
     )
 
+    @Query(
+        "SELECT variantId FROM message_variants WHERE chatId = :chatId" +
+            " AND messageTimestamp = :messageTimestamp AND variantIndex = :variantIndex LIMIT 1"
+    )
+    suspend fun getVariantId(chatId: String, messageTimestamp: Long, variantIndex: Int): Long?
+
     @Update
     suspend fun updateVariant(variant: MessageVariantEntity)
 
