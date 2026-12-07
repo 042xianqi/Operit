@@ -154,13 +154,17 @@ Promise、循环引用、未知字段、非法数值和不支持的机器版本�
 | --- | --- |
 | `name` | 唯一规则名，以字母开头，最多 64 个 ASCII 字母、数字、下划线或连字符 |
 | `type` | `userMessage` 选择用户的普通文本，`aiMessage` 选择 AI 的可见 Markdown 正文 |
-| `match` | JavaScript `RegExp` 对象，或 `{ markdown: "emphasis" }` 选择 AI Markdown 的斜体强调片段 |
+| `match` | JavaScript `RegExp` 对象、单个 Markdown 选择器，或包含 `anyOf` / `allOf` 的 Markdown 组合 |
 | `style` | 至少填写一个局部样式属性 |
 | `priority` | 可选 32 位整数，默认 `0`。优先级较高的规则覆盖自己声明的属性。同优先级时后声明的规则优先 |
 
-`style` 支持 `color`、`family`、`scale`、`weight`、`letterSpacing`、`stroke` 与 `fontStyle`。沿用主题的 RGB/ARGB、内置字体或 `asset:<ID>`、`0.5..2` 倍字号、`1..1000` 字重、`-2..8 sp` 字间距和 `0..8 dp` 描边宽度。`fontStyle` 可填 `normal` 或 `italic`，`stroke.width: 0` 关闭命中区的文字描边。省略或填 `null` 的样式属性继承下层。行高由段落排版控制。
+`style` 支持 `color`、`backgroundColor`、`family`、`scale`、`weight`、`letterSpacing`、`stroke`、`fontStyle`、`underline` 与 `strikethrough`。`underline` 和 `strikethrough` 接受布尔值。`true` 画线，`false` 关闭命中段内的相应线条。沿用主题的 RGB/ARGB、内置字体或 `asset:<ID>`、`0.5..2` 倍字号、`1..1000` 字重、`-2..8 sp` 字间距和 `0..8 dp` 描边宽度。`fontStyle` 可填 `normal` 或 `italic`，`stroke.width: 0` 关闭命中区的文字描边。省略或填 `null` 的样式属性继承下层。行高由段落排版控制。
 
 正则在宿主用 RE2/J 编译和匹配，接受 `gimsu`。`i`、`m`、`s` 分别控制忽略大小写、多行锚点和点号匹配换行。所有非空、不重叠的命中都会应用，`g` 可省略，Unicode 由宿主处理。编写时使用 [RE2 语法](https://github.com/google/re2/wiki/Syntax) 与 JavaScript `RegExp` 共用的写法，前后向断言、反向引用、`y` 等语法或标志会报告规则错误。RE2/J 对字符类、锚点和 Unicode 转义的解释可能与 JavaScript 引擎不同。
+
+Markdown 选择器在 `aiMessage` 的可见文字上匹配。`{ markdown: "emphasis" }` 匹配斜体强调。`{ markdown: "heading" }` 匹配所有标题，可附加 `level` 指定 1 至 6 级。其他块级选择器包括 `paragraph`、`blockquote`、`listItem`、`definitionTerm`、`definitionDescription` 和 `footnote`。块容器的语义与正文段落、标题和行内语义重叠。行内选择器包括 `emphasis`、`strong`、`underline`、`strikethrough`、`highlight`、`subscript`、`superscript` 和 `link`。`underline` 匹配显式下划线语法。链接默认画出的下划线可通过 `link` 命中后调整。
+
+`{ anyOf: [...] }` 匹配各选择器的并集，`{ allOf: [...] }` 匹配交集。同一条规则的重叠范围合并为一次命中。组合接收 1 至 24 个单个 Markdown 选择器。例如 `allOf: [{ markdown: "heading", level: 2 }, { markdown: "strikethrough" }]` 只匹配二级标题中已有删除线的字。为整段二级标题加删除线时，使用 `match: { markdown: "heading", level: 2 }` 和 `style: { strikethrough: true }`。
 
 用户文本以空行分段，AI 以渲染后的标题和正文段落为块。跨块引号分开匹配，行内代码和公式占位保留原有样式。表格单元格、代码块、卡片和界面固定标签由各自渲染器处理。流式正文只对尚无缓存结果的块发起后台匹配。
 

@@ -5,6 +5,7 @@ import android.os.Build
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.BackgroundColorSpan
 import android.text.style.CharacterStyle
 import android.text.style.ForegroundColorSpan
 import android.text.style.MetricAffectingSpan
@@ -21,6 +22,13 @@ internal class MessageTextOutlineSpan(val widthPx: Float, val colorArgb: Int) : 
     override fun updateDrawState(paint: TextPaint) = Unit
 }
 
+internal class MessageTextLinesSpan(private val underline: Boolean?, private val strikethrough: Boolean?) : CharacterStyle() {
+    override fun updateDrawState(paint: TextPaint) {
+        underline?.let { paint.isUnderlineText = it }
+        strikethrough?.let { paint.isStrikeThruText = it }
+    }
+}
+
 internal fun decorateNativeMessageText(
     text: CharSequence,
     decorations: List<MessageTextDecoration>,
@@ -32,6 +40,10 @@ internal fun decorateNativeMessageText(
     val flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
     for ((start, end, style) in decorations) {
         style.color?.let { result.setSpan(ForegroundColorSpan(themeColor(it).toArgb()), start, end, flags) }
+        style.backgroundColor?.let { result.setSpan(BackgroundColorSpan(themeColor(it).toArgb()), start, end, flags) }
+        if (style.underline != null || style.strikethrough != null) {
+            result.setSpan(MessageTextLinesSpan(style.underline, style.strikethrough), start, end, flags)
+        }
         val family = style.family
         val typeface = when {
             family == null -> null

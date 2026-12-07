@@ -41,7 +41,7 @@ object ThemeSourceSchema {
         if (owner.model() == "ThemeScriptInsets" && path.dropLast(1).lastOrNull() == "slices") return range(0, 2048, "source pixels")
         val model = owner.model()
         if (name == "apiVersion") return range(ThemeScriptContract.API_VERSION, ThemeScriptContract.API_VERSION)
-        if (name in setOf("color", "fillColor", "contentColor", "strokeColor", "tintColor")) return Rule(color = true)
+        if (name in setOf("color", "fillColor", "contentColor", "strokeColor", "tintColor", "backgroundColor")) return Rule(color = true)
         if (name == "opacity") return range(0, 1)
         if (name == "strokeWidth") return range(0, 16, "dp")
         return when (model) {

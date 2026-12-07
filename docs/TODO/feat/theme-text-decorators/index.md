@@ -11,7 +11,7 @@ branch: feat/theme-text-decorators
 - 在 Android 用户消息和 AI 正文上应用局部文字样式，重叠命中按属性比较优先级。
 - 在主题求值时编译 RE2/J 表达式，按正文块匹配和缓存。工作室同步脚本接口、类型声明、入口补全和预览样例。
 
-接口定义和样例见[聊天正文文字装饰器](../../../doc-src/feature-protocol/theme_script_api.md#聊天正文文字装饰器)。
+接口定义和样例见[聊天正文文字装饰器](../../../doc-src/feature-protocol/theme_script_api.md#聊天正文文字装饰器)。 兼容扩展见[Markdown 正文选择器](05-markdown-selectors.md)。
 
 ## 输入区菜单动效
 

@@ -95,7 +95,8 @@ object ThemeScriptResolver {
                           try { source = readRegExpSource(match); } catch (_) {}
                           if (source !== undefined) {
                             result[index] = { ...rule, match: { source, flags: readRegExpFlags(match) } };
-                          } else if (match && typeof match === "object" && !isArray(match) && "markdown" in match) {
+                          } else if (match && typeof match === "object" && !isArray(match) &&
+                               ("markdown" in match || "anyOf" in match || "allOf" in match)) {
                             result[index] = { ...rule, match };
                           } else {
                             result[index] = { ...rule, match: null };

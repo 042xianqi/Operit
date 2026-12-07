@@ -3,10 +3,14 @@ package com.ai.assistance.operit.ui.theme.script
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import android.text.Spanned
+import android.text.TextPaint
+import android.text.style.CharacterStyle
+import android.text.style.URLSpan
 import android.text.style.ForegroundColorSpan
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Density
 import com.ai.assistance.operit.core.tools.javascript.QuickJsNativeRuntime
+import com.ai.assistance.operit.data.theme.script.MarkdownTextKind
 import com.ai.assistance.operit.data.theme.script.MessageTextBlock
 import com.ai.assistance.operit.data.theme.script.MessageTextType
 import com.ai.assistance.operit.data.theme.script.ThemeScriptContext
@@ -132,6 +136,51 @@ class ThemeScriptAndroidTest {
             .single { it.foregroundColor == android.graphics.Color.rgb(144, 202, 249) }
         assertEquals("“对话”", decorated.subSequence(decorated.getSpanStart(color), decorated.getSpanEnd(color)).toString())
         assertEquals(700, result.textDecorators.match(MessageTextType.User, MessageTextBlock("“用户”")).single().style.weight)
+    }
+
+    @Test
+    fun combinesQuickJsMarkdownSelectorsAndPreservesNativeLinks() = runBlocking {
+        val source = """
+            module.exports = {
+                apiVersion: 1,
+                render(context) { return context.appearance; },
+                message: { textDecorators() { return [
+                    { name:"either", type:"aiMessage", match:{ anyOf:[{ markdown:"heading" },{ markdown:"strikethrough" }] },
+                      style:{ color:"#123456" } },
+                    { name:"deleted", type:"aiMessage", match:{ allOf:[{ markdown:"heading", level:2 },{ markdown:"strikethrough" }] },
+                      style:{ strikethrough:false, backgroundColor:"#FF33AA22" } },
+                    { name:"link", type:"aiMessage", match:{ markdown:"link" }, style:{ underline:false } },
+                    { name:"underline", type:"aiMessage", match:{ markdown:"underline" }, style:{ backgroundColor:"#FF654321" } },
+                ]; } },
+            };
+        """.trimIndent()
+        val rules = ThemeScriptResolver.resolve(bundle(source), input).textDecorators
+        val text = buildMarkdownInlineSpannableFromText(
+            "标题 ~~删除~~ [链接](https://example.com) __标注__ `代码`", Color.Black, Color.Blue,
+        )
+        val block = messageDecoratorBlock(text, headingLevel = 2)
+        assertEquals("标题 删除 链接 标注 代码", block.text)
+        fun fragment(kind: MarkdownTextKind): String = block.markdown.getValue(kind).single().let {
+            block.text.substring(it.start, it.end)
+        }
+        assertEquals("链接", fragment(MarkdownTextKind.Link))
+        assertEquals("标注", fragment(MarkdownTextKind.Underline))
+        val decorations = rules.match(MessageTextType.Ai, block)
+        val decorated = decorateNativeMessageText(text, decorations, emptyMap(), Density(1f)) as Spanned
+        fun paintAt(word: String): TextPaint {
+            val offset = block.text.indexOf(word)
+            return TextPaint().apply {
+                decorated.getSpans(offset, offset + 1, CharacterStyle::class.java).forEach { it.updateDrawState(this) }
+            }
+        }
+        assertEquals(0xFF123456.toInt(), paintAt("标题").color)
+        assertEquals(0xFF33AA22.toInt(), paintAt("删除").bgColor)
+        assertFalse(paintAt("删除").isStrikeThruText)
+        assertEquals(0xFF654321.toInt(), paintAt("标注").bgColor)
+        assertTrue(paintAt("标注").isUnderlineText)
+        assertFalse(paintAt("链接").isUnderlineText)
+        assertEquals("https://example.com", decorated.getSpans(0, decorated.length, URLSpan::class.java).single().url)
+        assertTrue(decorations.none { it.end > block.text.indexOf("代码") })
     }
 
     @Test(timeout = 10000)

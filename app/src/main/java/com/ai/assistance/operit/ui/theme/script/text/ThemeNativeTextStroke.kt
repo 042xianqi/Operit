@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 
 private data class StrokeLayoutKey(val layout: StaticLayout, val width: Float, val color: Int)
 private val strokeLayouts = LruCache<StrokeLayoutKey, StaticLayout>(32)
+private data class BackgroundLayouts(val background: StaticLayout, val fill: StaticLayout)
+private val backgroundLayouts = LruCache<StaticLayout, BackgroundLayouts>(16)
 
 /** 行内图片保留测量位置，文字轮廓这一遍不重复绘制图片。 */
 private class OutlinePlaceholder(private val original: ReplacementSpan) : ReplacementSpan() {
@@ -78,7 +80,7 @@ private fun outlineLayout(layout: StaticLayout, widthPx: Float, colorArgb: Int =
     val localOutlines = text.getSpans(0, text.length, MessageTextOutlineSpan::class.java)
     text.getSpans(0, text.length, Any::class.java).forEach { span ->
         when (span) {
-            is ForegroundColorSpan, is ClickableSpan, is BackgroundColorSpan, is UnderlineSpan, is StrikethroughSpan -> text.removeSpan(span)
+            is ForegroundColorSpan, is ClickableSpan, is BackgroundColorSpan, is UnderlineSpan, is StrikethroughSpan, is MessageTextLinesSpan -> text.removeSpan(span)
             is ReplacementSpan -> {
                 val start = text.getSpanStart(span)
                 val end = text.getSpanEnd(span)
@@ -95,11 +97,41 @@ private fun outlineLayout(layout: StaticLayout, widthPx: Float, colorArgb: Int =
         text.removeSpan(span)
         text.setSpan(OutlineStyleSpan(span.widthPx, span.colorArgb), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
-    return StaticLayout.Builder.obtain(text, 0, text.length, strokePaint(layout.paint, widthPx), layout.width)
-        .setAlignment(layout.alignment)
-        .setLineSpacing(layout.spacingAdd, layout.spacingMultiplier)
+    return layout.withText(text, strokePaint(layout.paint, widthPx)).also { strokeLayouts.put(key, it) }
+}
+
+private fun StaticLayout.withText(text: CharSequence, paint: TextPaint): StaticLayout =
+    StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+        .setAlignment(alignment)
+        .setLineSpacing(spacingAdd, spacingMultiplier)
         .setIncludePad(false)
-        .build().also { strokeLayouts.put(key, it) }
+        .build()
+
+/** 底色先画，避免不透明底色盖住文字轮廓。布局度量和原始链接范围继续由原布局持有。 */
+private fun layeredBackground(layout: StaticLayout, text: Spanned): BackgroundLayouts? {
+    if (text.nextSpanTransition(0, text.length + 1, BackgroundColorSpan::class.java) > text.length) return null
+    backgroundLayouts.get(layout)?.let { return it }
+    val fill = SpannableString(text)
+    val background = SpannableString(text)
+    for (span in text.getSpans(0, text.length, CharacterStyle::class.java)) {
+        when (span) {
+            is BackgroundColorSpan -> fill.removeSpan(span)
+            is ForegroundColorSpan, is ClickableSpan, is UnderlineSpan, is StrikethroughSpan, is MessageTextLinesSpan -> background.removeSpan(span)
+            is ReplacementSpan -> {
+                background.removeSpan(span)
+                background.setSpan(OutlinePlaceholder(span), text.getSpanStart(span), text.getSpanEnd(span), text.getSpanFlags(span))
+            }
+        }
+    }
+    val paint = TextPaint(layout.paint).apply {
+        color = android.graphics.Color.TRANSPARENT
+        isUnderlineText = false
+        isStrikeThruText = false
+        clearShadowLayer()
+    }
+    return BackgroundLayouts(layout.withText(background, paint), layout.withText(fill, layout.paint)).also {
+        backgroundLayouts.put(layout, it)
+    }
 }
 
 /** 使用原有布局坐标双遍绘制，流式裁剪和链接命中继续由原渲染器持有。 */
@@ -107,6 +139,8 @@ fun DrawScope.drawThemeTextLayout(layout: StaticLayout, canvas: android.graphics
     val text = layout.text as? Spanned
     val hasLocalOutline = text != null && text.isNotEmpty() &&
         (text.nextSpanTransition(0, text.length + 1, MessageTextOutlineSpan::class.java) <= text.length)
+    val layers = if (text != null && (hasLocalOutline || textStroke != null)) layeredBackground(layout, text) else null
+    layers?.background?.draw(canvas)
     if (hasLocalOutline) {
         outlineLayout(layout, textStroke?.widthDp?.dp?.toPx() ?: 0f, textStroke?.color?.let { it.toArgb() } ?: 0).draw(canvas)
     } else if (textStroke != null) {
@@ -115,7 +149,7 @@ fun DrawScope.drawThemeTextLayout(layout: StaticLayout, canvas: android.graphics
             outlineLayout(layout, width).draw(canvas)
         }
     }
-    layout.draw(canvas)
+    (layers?.fill ?: layout).draw(canvas)
 }
 
 fun drawThemeNativeText(canvas: android.graphics.Canvas, text: String, x: Float, y: Float, paint: Paint,

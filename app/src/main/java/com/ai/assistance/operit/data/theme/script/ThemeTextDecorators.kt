@@ -5,6 +5,7 @@ import com.ai.assistance.operit.data.theme.script.authoring.ThemeJsonDocument
 import com.ai.assistance.operit.data.theme.script.authoring.ThemeSourceSchema
 import com.google.re2j.Pattern
 import com.google.re2j.PatternSyntaxException
+import java.util.BitSet
 import java.util.TreeSet
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -26,6 +27,9 @@ internal data class ThemeTextDecoratorStyle(
     val fontStyle: String? = null,
     val letterSpacing: Float? = null,
     val stroke: ThemeTextStroke? = null,
+    val backgroundColor: String? = null,
+    val underline: Boolean? = null,
+    val strikethrough: Boolean? = null,
 ) {
     fun over(lower: ThemeTextDecoratorStyle) = ThemeTextDecoratorStyle(
         color = color ?: lower.color,
@@ -35,22 +39,50 @@ internal data class ThemeTextDecoratorStyle(
         fontStyle = fontStyle ?: lower.fontStyle,
         letterSpacing = letterSpacing ?: lower.letterSpacing,
         stroke = stroke ?: lower.stroke,
+        backgroundColor = backgroundColor ?: lower.backgroundColor,
+        underline = underline ?: lower.underline,
+        strikethrough = strikethrough ?: lower.strikethrough,
     )
 }
 
 internal data class DecorationTextRange(val start: Int, val end: Int)
 
+internal enum class MarkdownTextKind(val id: String) {
+    Paragraph("paragraph"),
+    Heading("heading"),
+    Blockquote("blockquote"),
+    ListItem("listItem"),
+    DefinitionTerm("definitionTerm"),
+    DefinitionDescription("definitionDescription"),
+    Footnote("footnote"),
+    Emphasis("emphasis"),
+    Strong("strong"),
+    Underline("underline"),
+    Strikethrough("strikethrough"),
+    Highlight("highlight"),
+    Subscript("subscript"),
+    Superscript("superscript"),
+    Link("link"),
+}
+
 internal data class MessageTextBlock(
     val text: String,
-    val emphasis: List<DecorationTextRange> = emptyList(),
+    val markdown: Map<MarkdownTextKind, List<DecorationTextRange>> = emptyMap(),
     val protected: List<DecorationTextRange> = emptyList(),
+    val headingLevel: Int? = null,
 )
 
 internal data class MessageTextDecoration(val start: Int, val end: Int, val style: ThemeTextDecoratorStyle)
 
 /** 每次主题求值产生一套规则。缓存只保存短正文块和合并后的范围，随主题一起释放。 */
 internal class ThemeTextDecorators private constructor(private val byType: Map<MessageTextType, List<Rule>>) {
-    private data class Rule(val priority: Int, val order: Int, val pattern: Pattern?, val style: ThemeTextDecoratorStyle)
+    private data class MarkdownSelector(val kind: MarkdownTextKind, val level: Int? = null)
+    private sealed interface Match {
+        data class Expression(val pattern: Pattern) : Match
+        data class Markdown(val selectors: List<MarkdownSelector>, val requireAll: Boolean) : Match
+    }
+
+    private data class Rule(val priority: Int, val order: Int, val match: Match, val style: ThemeTextDecoratorStyle)
     private data class CacheKey(val type: MessageTextType, val block: MessageTextBlock)
     private data class Event(val offset: Int, val hit: Int, val start: Boolean)
 
@@ -71,25 +103,31 @@ internal class ThemeTextDecorators private constructor(private val byType: Map<M
         val key = CacheKey(type, block)
         synchronized(cache) { cache[key] }?.let { return it }
         val hits = ArrayList<MessageTextDecoration>()
+        val markdownMasks = mutableMapOf<MarkdownTextKind, BitSet>()
         for (rule in rules) {
             checkActive()
             if (hits.size >= MAX_HITS) break
-            val pattern = rule.pattern
-            if (pattern == null) {
-                for (range in block.emphasis) {
-                    if (hits.size >= MAX_HITS) break
-                    hits.add(MessageTextDecoration(range.start, range.end, rule.style))
-                }
-            } else {
-                val matcher = pattern.matcher(block.text)
-                var searches = 0
-                while (hits.size < MAX_HITS && searches++ < MAX_SEARCHES_PER_RULE) {
-                    checkActive()
-                    if (!matcher.find()) break
-                    val start = matcher.start()
-                    val end = matcher.end()
-                    if (start < end && block.text.isCodePointBoundary(start) && block.text.isCodePointBoundary(end)) {
+            when (val match = rule.match) {
+                is Match.Markdown -> {
+                    val mask = matchMarkdown(match, block, markdownMasks, checkActive)
+                    var start = mask.nextSetBit(0)
+                    while (start >= 0 && hits.size < MAX_HITS) {
+                        val end = mask.nextClearBit(start)
                         hits.add(MessageTextDecoration(start, end, rule.style))
+                        start = mask.nextSetBit(end)
+                    }
+                }
+                is Match.Expression -> {
+                    val matcher = match.pattern.matcher(block.text)
+                    var searches = 0
+                    while (hits.size < MAX_HITS && searches++ < MAX_SEARCHES_PER_RULE) {
+                        checkActive()
+                        if (!matcher.find()) break
+                        val start = matcher.start()
+                        val end = matcher.end()
+                        if (start < end && block.text.isCodePointBoundary(start) && block.text.isCodePointBoundary(end)) {
+                            hits.add(MessageTextDecoration(start, end, rule.style))
+                        }
                     }
                 }
             }
@@ -110,8 +148,35 @@ internal class ThemeTextDecorators private constructor(private val byType: Map<M
         return result
     }
 
+    /** 每个 UTF-16 位置只计入一次；其它规则可以复用同一语义的范围。 */
+    private fun matchMarkdown(
+        match: Match.Markdown,
+        block: MessageTextBlock,
+        masks: MutableMap<MarkdownTextKind, BitSet>,
+        checkActive: () -> Unit,
+    ): BitSet {
+        val result = BitSet(block.text.length)
+        if (match.requireAll) result.set(0, block.text.length)
+        for (selector in match.selectors) {
+            checkActive()
+            if (selector.level != null && selector.level != block.headingLevel) {
+                if (match.requireAll) result.clear()
+            } else {
+                val mask = masks.getOrPut(selector.kind) {
+                    BitSet(block.text.length).apply {
+                        for ((start, end) in block.markdown[selector.kind].orEmpty()) set(start, end)
+                    }
+                }
+                if (match.requireAll) result.and(mask) else result.or(mask)
+            }
+            if (match.requireAll && result.isEmpty) break
+        }
+        return result
+    }
+
     private fun cost(key: CacheKey, ranges: List<MessageTextDecoration>): Int =
-        key.block.text.length + (key.block.emphasis.size + key.block.protected.size) * 8 + ranges.size * 24
+        key.block.text.length + (key.block.markdown.values.sumOf { it.size } + key.block.protected.size) * 8 +
+            key.block.markdown.size * 16 + ranges.size * 24
 
     private fun merge(hits: List<MessageTextDecoration>, protected: List<DecorationTextRange>): List<MessageTextDecoration> {
         if (hits.isEmpty()) return emptyList()
@@ -153,6 +218,7 @@ internal class ThemeTextDecorators private constructor(private val byType: Map<M
         val Empty = ThemeTextDecorators(emptyMap())
         const val MAX_RULES = 24
         const val MAX_BLOCK_CHARS = 8192
+        private const val MAX_MARKDOWN_SELECTORS = 24
         private const val MAX_PATTERN_CHARS = 384
         private const val MAX_REGEX_EXPANSION = 32_768
         private const val MAX_REGEX_PROGRAM = 512
@@ -183,7 +249,7 @@ internal class ThemeTextDecorators private constructor(private val byType: Map<M
                 val typeId = string(rule["type"], path + "type")
                 val type = MessageTextType.entries.firstOrNull { it.id == typeId }
                     ?: throw ThemeContractException(path + "type", "Expected userMessage or aiMessage")
-                val pattern = compileMatch(rule["match"], path + "match")
+                val match = compileMatch(rule["match"], path + "match")
                 val stylePath = path + "style"
                 val style = rule["style"] as? JsonObject
                     ?: throw ThemeContractException(stylePath, "Expected a text style object")
@@ -193,20 +259,47 @@ internal class ThemeTextDecorators private constructor(private val byType: Map<M
                     (value as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
                         ?: throw ThemeContractException(path + "priority", "Expected a 32-bit integer")
                 } ?: 0
-                type to Rule(priority, index, pattern, ThemeScriptContract.json.decodeFromJsonElement(ThemeTextDecoratorStyle.serializer(), style))
+                type to Rule(priority, index, match, ThemeScriptContract.json.decodeFromJsonElement(ThemeTextDecoratorStyle.serializer(), style))
             }
             return ThemeTextDecorators(compiled.groupBy({ it.first }, { it.second }).mapValues { (_, values) ->
                 values.sortedWith(compareByDescending<Rule> { it.priority }.thenByDescending { it.order })
             })
         }
 
-        private fun compileMatch(element: JsonElement?, path: List<String>): Pattern? {
+        private fun compileMatch(element: JsonElement?, path: List<String>): Match {
             val match = element as? JsonObject ?: throw ThemeContractException(path, "Expected a RegExp or a Markdown selector")
-            if ("markdown" in match) {
-                ensureKeys(match, setOf("markdown"), path)
-                ensure(path + "markdown", string(match["markdown"], path + "markdown") == "emphasis", "Expected emphasis")
-                return null
+            val combination = when {
+                "anyOf" in match -> "anyOf"
+                "allOf" in match -> "allOf"
+                else -> null
             }
+            if (combination != null) {
+                ensureKeys(match, setOf(combination), path)
+                val listPath = path + combination
+                val selectors = match[combination] as? JsonArray
+                    ?: throw ThemeContractException(listPath, "Expected an array of Markdown selectors")
+                ensure(listPath, selectors.size in 1..MAX_MARKDOWN_SELECTORS, "Expected 1 to $MAX_MARKDOWN_SELECTORS Markdown selectors")
+                val compiled = selectors.mapIndexed { index, selector -> compileSelector(selector, listPath + index.toString()) }
+                return Match.Markdown(compiled.distinct(), requireAll = combination == "allOf")
+            }
+            if ("markdown" in match) return Match.Markdown(listOf(compileSelector(match, path)), requireAll = false)
+            return Match.Expression(compileExpression(match, path))
+        }
+
+        private fun compileSelector(element: JsonElement?, path: List<String>): MarkdownSelector {
+            val selector = element as? JsonObject ?: throw ThemeContractException(path, "Expected a Markdown selector object")
+            val name = string(selector["markdown"], path + "markdown")
+            val kind = MarkdownTextKind.entries.firstOrNull { it.id == name }
+                ?: throw ThemeContractException(path + "markdown", "Unknown Markdown selector '$name'")
+            ensureKeys(selector, if (kind == MarkdownTextKind.Heading) setOf("markdown", "level") else setOf("markdown"), path)
+            val level = selector["level"]?.let { value ->
+                (value as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull?.takeIf { it in 1..6 }
+                    ?: throw ThemeContractException(path + "level", "Expected an integer heading level from 1 to 6")
+            }
+            return MarkdownSelector(kind, level)
+        }
+
+        private fun compileExpression(match: JsonObject, path: List<String>): Pattern {
             ensureKeys(match, setOf("source", "flags"), path)
             val source = string(match["source"], path + "source")
             val flags = string(match["flags"], path + "flags")

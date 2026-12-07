@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.ui.common.markdown
 
+import com.ai.assistance.operit.data.theme.script.MarkdownTextKind
 import com.ai.assistance.operit.data.theme.script.MessageTextType
 import com.ai.assistance.operit.data.theme.script.ThemeTextDecorators
 import com.ai.assistance.operit.ui.theme.script.LocalThemeScriptState
@@ -842,9 +843,12 @@ private fun UnifiedCanvasRenderer(
         }
     } else null
     val decoratedBlocks = if (preparedBlocks != null && decorator != null && theme != null) {
-        val blocks = remember(preparedBlocks) {
+        val containers = LocalMarkdownTextContainers.current
+        val headingLevel = if (node.type == MarkdownProcessorType.HEADER) determineHeaderLevel(node.content) else null
+        val blocks = remember(preparedBlocks, containers, headingLevel) {
+            val kinds = if (headingLevel == null) containers + MarkdownTextKind.Paragraph else containers
             preparedBlocks.map { text ->
-                if (text.length in 1..ThemeTextDecorators.MAX_BLOCK_CHARS) messageDecoratorBlock(text) else null
+                if (text.length in 1..ThemeTextDecorators.MAX_BLOCK_CHARS) messageDecoratorBlock(text, kinds, headingLevel) else null
             }
         }
         val ranges = rememberMessageTextDecorations(decorator, MessageTextType.Ai, blocks)

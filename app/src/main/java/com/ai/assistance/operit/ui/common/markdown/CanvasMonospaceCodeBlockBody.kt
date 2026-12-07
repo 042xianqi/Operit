@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -155,7 +154,6 @@ internal fun CanvasMonospaceCodeBlockBody(
     // already scopes this state to the current markdown/code-block instance.
     var verticalOffsetPx by remember(autoWrapEnabled) { mutableStateOf(0f) }
     var horizontalOffsetPx by remember(autoWrapEnabled) { mutableStateOf(0f) }
-    var isHandlingTouch by remember { mutableStateOf(false) }
 
     val displayLines =
         remember(codeLines, highlightedLines) {
@@ -332,12 +330,6 @@ internal fun CanvasMonospaceCodeBlockBody(
                 }
         }
 
-        DisposableEffect(Unit) {
-            onDispose {
-                isHandlingTouch = false
-            }
-        }
-
         suspend fun flingOffset(
             animatable: Animatable<Float, AnimationVector1D>,
             startValue: Float,
@@ -346,6 +338,9 @@ internal fun CanvasMonospaceCodeBlockBody(
             onUpdate: (Float) -> Unit,
         ) {
             if (maxOffset <= 0f || abs(initialVelocity) < 20f) {
+                return
+            }
+            if ((startValue <= 0f && initialVelocity < 0f) || (startValue >= maxOffset && initialVelocity > 0f)) {
                 return
             }
             animatable.stop()
@@ -392,20 +387,7 @@ internal fun CanvasMonospaceCodeBlockBody(
             }
         }
 
-        fun shouldYieldDragToParent(delta: Offset): Boolean {
-            if (verticalOnlyScroll) {
-                return !canConsumeVerticalDrag(delta.y)
-            }
-            return if (isVerticalDominantGesture(delta)) {
-                !canConsumeVerticalDrag(delta.y)
-            } else {
-                !canConsumeHorizontalDrag(delta.x) && !canConsumeVerticalDrag(delta.y)
-            }
-        }
-
-        fun updateOffsets(deltaX: Float, deltaY: Float): Boolean {
-            val previousVerticalOffset = verticalOffsetPx
-            val previousHorizontalOffset = horizontalOffsetPx
+        fun updateOffsets(deltaX: Float, deltaY: Float) {
             verticalOffsetPx = (verticalOffsetPx - deltaY).coerceIn(0f, maxVerticalOffsetPx)
             if (!verticalOnlyScroll) {
                 horizontalOffsetPx = (horizontalOffsetPx - deltaX).coerceIn(0f, maxHorizontalOffsetPx)
@@ -413,7 +395,6 @@ internal fun CanvasMonospaceCodeBlockBody(
             if (!isProgrammaticScroll) {
                 autoScrollEnabled = verticalOffsetPx >= (maxVerticalOffsetPx - 80f)
             }
-            return previousVerticalOffset != verticalOffsetPx || previousHorizontalOffset != horizontalOffsetPx
         }
 
         fun requestPointerFocus() {
@@ -426,17 +407,11 @@ internal fun CanvasMonospaceCodeBlockBody(
         }
 
         fun startGestureCapture() {
-            isHandlingTouch = true
             hostView.parent?.requestDisallowInterceptTouchEvent(true)
             scope.launch {
                 verticalFlingAnim.stop()
                 horizontalFlingAnim.stop()
             }
-        }
-
-        fun stopGestureCapture() {
-            isHandlingTouch = false
-            hostView.parent?.requestDisallowInterceptTouchEvent(false)
         }
 
         Box(
@@ -455,9 +430,7 @@ internal fun CanvasMonospaceCodeBlockBody(
                             var activePointerId: PointerId = down.id
                             var gestureStartPosition = down.position
                             var lastPointerPosition = down.position
-                            var hasDragged = false
                             var hasCapturedGesture = false
-                            var yieldedGestureToParent = false
                             val velocityTracker =
                                 VelocityTracker().apply {
                                     addPosition(down.uptimeMillis, down.position)
@@ -493,7 +466,7 @@ internal fun CanvasMonospaceCodeBlockBody(
                                     }
 
                                     val delta = activeChange.position - lastPointerPosition
-                                    if (!hasDragged) {
+                                    if (!hasCapturedGesture) {
                                         val totalDelta = activeChange.position - gestureStartPosition
                                         val dragExceededTouchSlop =
                                             if (verticalOnlyScroll) {
@@ -503,42 +476,26 @@ internal fun CanvasMonospaceCodeBlockBody(
                                             }
                                         if (dragExceededTouchSlop) {
                                             if (shouldClaimDrag(totalDelta)) {
-                                                hasDragged = true
                                                 hasCapturedGesture = true
                                                 startGestureCapture()
                                             } else {
-                                                yieldedGestureToParent = true
                                                 break
                                             }
                                         }
                                     }
 
-                                    if (hasDragged && delta != Offset.Zero) {
-                                        if (shouldYieldDragToParent(delta)) {
-                                            yieldedGestureToParent = true
-                                            break
-                                        }
-                                        val didScroll =
-                                            updateOffsets(
-                                                deltaX = if (verticalOnlyScroll) 0f else delta.x,
-                                                deltaY = delta.y,
-                                            )
-                                        if (!didScroll) {
-                                            yieldedGestureToParent = true
-                                            break
-                                        }
-                                    }
-
                                     lastPointerPosition = activeChange.position
                                     if (hasCapturedGesture) {
+                                        // 代码块接管后持续消费到抬手。夹到边界时仍接收回拖，并防止聊天列表接走余量。
+                                        if (delta != Offset.Zero) updateOffsets(delta.x, delta.y)
                                         activeChange.consume()
                                     }
                                 }
                             } finally {
-                                stopGestureCapture()
+                                if (hasCapturedGesture) hostView.parent?.requestDisallowInterceptTouchEvent(false)
                             }
 
-                            if (hasDragged && hasCapturedGesture && !yieldedGestureToParent) {
+                            if (hasCapturedGesture) {
                                 val velocity = velocityTracker.calculateVelocity()
                                 scope.launch {
                                     flingOffset(

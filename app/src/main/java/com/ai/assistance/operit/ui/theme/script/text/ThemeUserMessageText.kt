@@ -11,10 +11,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
@@ -22,6 +25,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
@@ -88,12 +92,17 @@ internal fun ThemeUserMessageText(text: String, color: Color, style: TextStyle, 
     val targets = themeTextTarget(style, null)
     val resolvedStyle = applyTextTargets(style.merge(TextStyle(color = color)), targets)
     val inheritedStroke = targetTextStroke(LocalThemeTextStroke.current, targets)
-    val fill = remember(text, ranges, resolvedStyle.fontSize, theme.images) {
+    val hasLocalStroke = ranges.any { it.style.stroke != null }
+    val hasBackground = ranges.any { it.style.backgroundColor != null }
+    val layerBackground = hasBackground && (hasLocalStroke || inheritedStroke != null)
+    val fill = remember(text, ranges, resolvedStyle.fontSize, resolvedStyle.textDecoration, layerBackground, theme.images) {
         buildAnnotatedString {
             append(text)
             for ((start, end, decoration) in ranges) {
                 addStyle(SpanStyle(
                     color = decoration.color?.let(::themeColor) ?: Color.Unspecified,
+                    background = if (layerBackground) Color.Unspecified else decoration.backgroundColor?.let(::themeColor) ?: Color.Unspecified,
+                    textDecoration = messageTextLines(resolvedStyle.textDecoration, decoration.underline, decoration.strikethrough),
                     fontFamily = decoration.family?.let { composeFontFamily(it, theme.images) },
                     fontWeight = decoration.weight?.let(::FontWeight),
                     fontStyle = decoration.fontStyle?.let { if (it == "italic") FontStyle.Italic else FontStyle.Normal },
@@ -105,7 +114,7 @@ internal fun ThemeUserMessageText(text: String, color: Color, style: TextStyle, 
             }
         }
     }
-    if (ranges.none { it.style.stroke != null }) {
+    if (!hasLocalStroke && !layerBackground) {
         ThemeText(fill, modifier = modifier, color = color, style = style)
         return
     }
@@ -114,6 +123,19 @@ internal fun ThemeUserMessageText(text: String, color: Color, style: TextStyle, 
     val measurer = rememberTextMeasurer(cacheSize = 0)
     var measured by remember(fill) { mutableStateOf<TextLayoutResult?>(null) }
     val layout = measured
+    val background = remember(layout, ranges, layerBackground, measurer) {
+        if (layout == null || !layerBackground) null else {
+            val backgroundText = buildAnnotatedString {
+                append(fill)
+                addStyle(SpanStyle(color = Color.Transparent, textDecoration = TextDecoration.None), 0, fill.length)
+                for ((start, end, decoration) in ranges) {
+                    val backgroundColor = decoration.backgroundColor ?: continue
+                    addStyle(SpanStyle(background = themeColor(backgroundColor)), start, end)
+                }
+            }
+            measurer.measureMessageLayer(backgroundText, layout)
+        }
+    }
     val outline = remember(layout, ranges, inheritedStroke, measurer) {
         layout?.let { base ->
             val input = base.layoutInput
@@ -122,7 +144,7 @@ internal fun ThemeUserMessageText(text: String, color: Color, style: TextStyle, 
                 if (fill.isNotEmpty()) {
                     val colorOrClear = inheritedStroke?.color ?: Color.Transparent
                     val defaultDrawStyle = inheritedStroke?.let { Stroke(with(input.density) { it.widthDp.dp.toPx() } * 2f, join = StrokeJoin.Round) }
-                    addStyle(SpanStyle(color = colorOrClear, drawStyle = defaultDrawStyle), 0, fill.length)
+                    addStyle(SpanStyle(color = colorOrClear, drawStyle = defaultDrawStyle, textDecoration = TextDecoration.None), 0, fill.length)
                 }
                 for ((start, end, decoration) in ranges) {
                     val stroke = decoration.stroke ?: continue
@@ -131,16 +153,30 @@ internal fun ThemeUserMessageText(text: String, color: Color, style: TextStyle, 
                         join = StrokeJoin.Round)), start, end)
                 }
             }
-            measurer.measure(outlineText, style = input.style, overflow = input.overflow, maxLines = input.maxLines,
-                softWrap = input.softWrap, density = input.density, layoutDirection = input.layoutDirection,
-                fontFamilyResolver = input.fontFamilyResolver, constraints = input.constraints)
+            measurer.measureMessageLayer(outlineText, base)
         }
     }
     androidx.compose.material3.Text(fill, color = Color.Unspecified, style = resolvedStyle, onTextLayout = { measured = it },
         modifier = modifier.drawWithContent {
+            background?.let { drawText(it) }
             outline?.let { drawText(it) }
             drawContent()
         })
+}
+
+private fun TextMeasurer.measureMessageLayer(text: AnnotatedString, layout: TextLayoutResult): TextLayoutResult {
+    val input = layout.layoutInput
+    return measure(text, style = input.style.copy(shadow = Shadow.None, background = Color.Transparent),
+        overflow = input.overflow, maxLines = input.maxLines, softWrap = input.softWrap, density = input.density,
+        layoutDirection = input.layoutDirection, fontFamilyResolver = input.fontFamilyResolver, constraints = input.constraints)
+}
+
+internal fun messageTextLines(base: TextDecoration?, underline: Boolean?, strikethrough: Boolean?): TextDecoration? {
+    if (underline == null && strikethrough == null) return null
+    return TextDecoration.combine(buildList {
+        if (underline ?: (base?.contains(TextDecoration.Underline) == true)) add(TextDecoration.Underline)
+        if (strikethrough ?: (base?.contains(TextDecoration.LineThrough) == true)) add(TextDecoration.LineThrough)
+    })
 }
 
 private fun composeFontFamily(family: String, assets: Map<String, ThemeScriptImage>): FontFamily = when (family) {
