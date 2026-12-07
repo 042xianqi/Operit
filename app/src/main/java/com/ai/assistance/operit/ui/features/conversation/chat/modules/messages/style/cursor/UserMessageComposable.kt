@@ -57,6 +57,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import com.ai.assistance.operit.ui.theme.script.text.ThemeUserMessageText
 import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -322,7 +323,7 @@ fun UserMessageComposable(
                             VoiceMessagePlayer(voiceMessage.attachment.filePath, voiceMessage.durationMs,
                                 voiceMessage.waveform, voiceMessage.transcript, embedded = true, contentColor = effectiveTextColor, missingState = voiceFileMissing)
                         } else {
-                            Text(
+                            ThemeUserMessageText(
                                 text = textContent,
                                 color = effectiveTextColor,
                                 style = MaterialTheme.typography.bodyMedium

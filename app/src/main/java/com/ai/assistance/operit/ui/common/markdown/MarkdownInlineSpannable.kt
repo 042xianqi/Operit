@@ -1,5 +1,7 @@
 package com.ai.assistance.operit.ui.common.markdown
 
+import com.ai.assistance.operit.data.theme.script.DecorationTextRange
+import com.ai.assistance.operit.data.theme.script.MessageTextBlock
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -36,6 +38,18 @@ import kotlin.math.floor
 private const val TAG = "MarkdownInlineSpannable"
 internal const val INLINE_LATEX_PLACEHOLDER = '\uFFFC'
 private const val MAX_INLINE_RENDER_DEPTH = 24
+
+/** 从原有 span 读取强调和特殊内容的范围，直接匹配用户能看到的正文。 */
+internal fun messageDecoratorBlock(text: CharSequence): MessageTextBlock {
+    if (text !is Spanned) return MessageTextBlock(text.toString())
+    val emphasis = text.getSpans(0, text.length, StyleSpan::class.java)
+        .filter { it.style and Typeface.ITALIC != 0 }
+        .map { DecorationTextRange(text.getSpanStart(it), text.getSpanEnd(it)) }
+    val protected = (text.getSpans(0, text.length, InlineCodeMarkerSpan::class.java).asList() +
+        text.getSpans(0, text.length, ReplacementSpan::class.java).asList())
+        .map { DecorationTextRange(text.getSpanStart(it), text.getSpanEnd(it)) }
+    return MessageTextBlock(text.toString(), emphasis, protected)
+}
 
 /**
  * Places a formula around the surrounding text's visual center instead of aligning the

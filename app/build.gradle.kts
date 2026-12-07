@@ -1088,6 +1088,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
     implementation(libs.jsoup)
+    implementation(libs.re2j)
 
     // DataStore dependencies
     implementation(libs.datastore.preferences)

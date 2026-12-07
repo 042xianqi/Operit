@@ -35,6 +35,8 @@ JS 用当前应用内的 QuickJS 只编译 CommonJS 函数体，不执行顶层�
 
 render 返回对象不合法时，会显示 assets/main.js → render(context) 及输出字段路径。返回值可能由计算产生，不能据此推断是哪行 JS 创建了它。执行阶段报错可通过问题详情进入源码，修改前保留该错误。
 
+主题求值时发现文字装饰规则错误，会标注 `assets/main.js → message.textDecorators(context)` 并列出规则名和字段路径。入口、样式及匹配预算见[聊天正文文字装饰器](theme_script_api.md#聊天正文文字装饰器)。
+
 ## 自动补全
 
 在 theme.json 或 manifest.json 的字段和值位置输入时，光标旁自动出现可点击的候选列表。实体键盘支持上下键选择、Enter 或 Tab 接受、Esc 关闭和 Ctrl+Space 主动请求。手机软键盘回车或完成键也能接受当前候选；候选展开时不会额外插入换行。没有候选时正常换行，Shift+Enter 保持换行，中文组合确认不接受编辑器候选。上下键与 Tab 在候选关闭后保持移动光标和缩进的用途。
@@ -51,6 +53,8 @@ render 返回对象不合法时，会显示 assets/main.js → render(context) �
 主题 JS 使用独立的内置补全服务，按当前文件的标记、声明和有限作用域给出关键词、局部变量、函数与参数。输入 `con` 可补全 `const`，在完整 `const` 中点击不按单个 `c` 推荐 `case`，也不重复提供原词。候选一次替换整个标识符，包含光标后方的剩余字符；未改变原文的候选在生成阶段过滤，不采用插入后再清理的方式。接受前仍检查原文、版本和光标，一次补全可一次撤销。
 
 主题 context 成员来自当前安装包契约，例如 `context.viewport.wi` 提供 `widthDp`、`widthSizeClass`；render 的首参数改名后仍识别同一契约。局部声明遮蔽外层名字，普通函数中同名参数不冒充主题 context。直接别名、简单对象、数组与字符串的确定成员，以及 Math、JSON 等标准对象可提供候选；不会把任意点号后的属性都补成 context 成员。
+
+在 `module.exports` 对象的键位置补全 `message`，可插入装饰器入口。在已有的 `message` 对象里可补全 `textDecorators` 方法。补全提供入口模板和上下文成员，规则数组由宿主在主题求值时校验。
 
 新服务只由主题工作室使用，普通工作区继续使用原补全提供器。当前实现不是完整 LSP 或 JavaScript 类型检查器：不分析跨模块、解构绑定、调用返回值、计算属性或完整控制流；模板字符串整体不触发补全，正则采用基础词法识别。字符串和注释内不提供代码候选。可配合 [CommonJS 示例](../../../plugins/examples/theme-script/starter/assets/main.js)和[类型声明](../../../plugins/examples/theme-script/oktheme.d.ts)使用。
 

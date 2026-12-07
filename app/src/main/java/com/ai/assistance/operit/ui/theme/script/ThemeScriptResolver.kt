@@ -6,6 +6,7 @@ import com.ai.assistance.operit.data.theme.script.ThemeScriptAppearance
 import com.ai.assistance.operit.data.theme.script.ThemeScriptContext
 import com.ai.assistance.operit.data.theme.script.ThemeScriptContract
 import com.ai.assistance.operit.data.theme.script.ThemeResourceLimit
+import com.ai.assistance.operit.data.theme.script.ThemeTextDecorators
 import com.ai.assistance.operit.data.theme.script.authoring.ThemeContractException
 import com.ai.assistance.operit.data.theme.script.authoring.ThemeSourceDiagnostic
 import com.ai.assistance.operit.data.resources.theme.ThemeScriptBundle
@@ -13,7 +14,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 
-/** 独立实例只计算外观数据；工具引擎、Java 桥和异步作业不参与主题求值。 */
+internal data class ThemeScriptEvaluation(val appearance: ThemeScriptAppearance, val textDecorators: ThemeTextDecorators)
+
+/** 独立实例计算外观和消息装饰规则，消息正文由原生渲染器持有。 */
 object ThemeScriptResolver {
     private fun runtime(): QuickJsNativeRuntime = QuickJsNativeRuntime.create(object : QuickJsNativeRuntime.HostBridge {
         override fun onCall(method: String, argsJson: String?): String? = error("Theme scripts do not expose native host calls")
@@ -27,7 +30,7 @@ object ThemeScriptResolver {
         runtime().use { program.requireSuccess(it.compile(program.script, file), compiling = true) }
     }
 
-    suspend fun resolve(bundle: ThemeScriptBundle, context: ThemeScriptContext): ThemeScriptAppearance =
+    internal suspend fun resolve(bundle: ThemeScriptBundle, context: ThemeScriptContext): ThemeScriptEvaluation =
         withContext(Dispatchers.Default) {
             runtime().use { runtime ->
                 ThemeScriptContract.validate(bundle.manifest)
@@ -43,6 +46,10 @@ object ThemeScriptResolver {
                       const freezeObject = Object.freeze;
                       const isFrozen = Object.isFrozen;
                       const keys = Object.keys;
+                      const isArray = Array.isArray;
+                      const apply = Reflect.apply;
+                      const readRegExpSource = Function.call.bind(Object.getOwnPropertyDescriptor(RegExp.prototype, "source").get);
+                      const readRegExpFlags = Function.call.bind(Object.getOwnPropertyDescriptor(RegExp.prototype, "flags").get);
                       function freeze(value) {
                         if (value && typeof value === "object" && !isFrozen(value)) {
                           keys(value).forEach(function (key) { freeze(value[key]); });
@@ -61,6 +68,41 @@ object ThemeScriptResolver {
                       if (!theme || theme.apiVersion !== 1 || typeof theme.render !== "function") {
                         throw new Error("Expected module.exports = { apiVersion: 1, render(context) }");
                       }
+                      globalThis.__okthemeTextDecorators = function () {
+                        const message = theme.message;
+                        const textDecorators = message?.textDecorators;
+                        if (textDecorators === undefined) return [];
+                        if (typeof message !== "object" || isArray(message)) {
+                          throw new Error("Expected module.exports.message to be an object");
+                        }
+                        if (typeof textDecorators !== "function") {
+                          throw new Error("Expected message.textDecorators(context) to be a function");
+                        }
+                        const rules = apply(textDecorators, message, [input]);
+                        if (!isArray(rules) || rules.length > ${ThemeTextDecorators.MAX_RULES}) {
+                          throw new Error("Expected a synchronous array of at most ${ThemeTextDecorators.MAX_RULES} text decorators");
+                        }
+                        const result = [];
+                        for (let index = 0; index < rules.length; index++) {
+                          const rule = rules[index];
+                          if (!rule || typeof rule !== "object" || isArray(rule)) {
+                            result[index] = rule;
+                            continue;
+                          }
+                          const match = rule.match;
+                          // 用原生 getter 验证 RegExp，跨边界只传表达式与标志。
+                          let source;
+                          try { source = readRegExpSource(match); } catch (_) {}
+                          if (source !== undefined) {
+                            result[index] = { ...rule, match: { source, flags: readRegExpFlags(match) } };
+                          } else if (match && typeof match === "object" && !isArray(match) && "markdown" in match) {
+                            result[index] = { ...rule, match };
+                          } else {
+                            result[index] = { ...rule, match: null };
+                          }
+                        }
+                        return result;
+                      };
                       return function () {
                         const result = theme.render(input);
                         if (!result || typeof result !== "object" || typeof result.then === "function") {
@@ -74,12 +116,20 @@ object ThemeScriptResolver {
                 program.requireSuccess(runtime.eval(program.script, bundle.manifest.entry))
                 val result = runtime.callFunction("__okthemeRender", "[]", "oktheme.render")
                 program.requireSuccess(result)
-                try {
+                val appearance = try {
                     ThemeScriptContract.decodeResult(requireNotNull(result.valueJson), bundle.manifest).forMode(context.mode)
                 } catch (failure: ThemeContractException) {
                     // 计算结果并非源码字面量，字段路径可确定，但不能杜撰返回值的源码行列。
                     throw ThemeScriptFailure(ThemeSourceDiagnostic("${bundle.manifest.entry} → render(context)", failure.reason, failure.path))
                 }
+                val decorators = runtime.callFunction("__okthemeTextDecorators", "[]", "oktheme.message.textDecorators")
+                program.requireSuccess(decorators)
+                val textDecorators = try {
+                    ThemeTextDecorators.decode(requireNotNull(decorators.valueJson), bundle.manifest.assets)
+                } catch (failure: ThemeContractException) {
+                    throw ThemeScriptFailure(ThemeSourceDiagnostic("${bundle.manifest.entry} → message.textDecorators(context)", failure.reason, failure.path))
+                }
+                ThemeScriptEvaluation(appearance, textDecorators)
             }
         }
 }

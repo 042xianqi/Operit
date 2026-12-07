@@ -1,0 +1,22 @@
+---
+repo: https://github.com/3316891527/Operit
+branch: feat/theme-text-decorators
+---
+
+# 主题消息文字装饰器
+
+主题作者可在 `main.js` 中为台词、旁白及其他正文片段定义局部样式，并在原生聊天预览检查浅深色效果。
+
+- 从 `message.textDecorators(context)` 收集规则，沿用冻结的主题上下文。按规则名称报告字段错误。
+- 在 Android 用户消息和 AI 正文上应用局部文字样式，重叠命中按属性比较优先级。
+- 在主题求值时编译 RE2/J 表达式，按正文块匹配和缓存。工作室同步脚本接口、类型声明、入口补全和预览样例。
+
+接口定义和样例见[聊天正文文字装饰器](../../../doc-src/feature-protocol/theme_script_api.md#聊天正文文字装饰器)。
+
+## 验证记录
+
+- Kotlin 2.2.21 与 RE2/J 1.8 的定向 JVM 检查覆盖规则交集、Unicode、编译预算、取消、缓存、既有描边协议和编辑器补全，共 60 项通过。
+- 流式 JVM 回放使用 48 个已完成段落与 240 次尾段更新。已完成段落有 11,520 次缓存命中，尾段在引号闭合后首次产生装饰结果。
+- 制作资料 `node tools/theme_authoring.mjs --check` 和 TypeScript 严格类型检查通过。Node VM 验证浅深色规则输出和 JS 收集逻辑。
+- Compose 与原生文字改动通过定向编译检查，使用 Compose UI 1.10.4 和 Android API 28 类型。
+- Android 设备验收覆盖 Cursor、气泡、流式及定稿正文、局部描边与字体、链接和复制。待使用 Debug APK 执行真机预览与仪器测试。

@@ -214,8 +214,8 @@
     <string name="studio_font_serif">衬线</string>
     <string name="studio_font_mono">等宽</string>
     <string name="studio_font_cursive">手写</string>
-    <string name="studio_preview_user_message">帮我安排一下今天的计划。</string>
-    <string name="studio_preview_assistant_message">当然。先完成最重要的事，也记得留一点休息时间。</string>
+    <string name="studio_preview_user_message">“帮我安排一下今天的计划。”</string>
+    <string name="studio_preview_assistant_message">*当然。* “先完成最重要的事，也记得留一点休息时间。”</string>
     <string name="studio_preview_input">输入消息…</string>
     <string name="studio_preview_complete">已完成</string>
     <string name="studio_preview_scene">预览场景</string>

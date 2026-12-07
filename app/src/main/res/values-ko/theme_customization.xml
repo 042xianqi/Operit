@@ -125,12 +125,12 @@
     <string name="studio_popup_position_hint">메뉴 전체를 이동합니다. 콘텐츠 여백은 별도로 조정하세요. 위아래 이동은 동시에 설정할 수 없습니다. 현재 방향을 0으로 되돌리면 반대 방향을 설정할 수 있습니다. 창 가장자리에서 이동이 멈춥니다.</string>
     <string name="studio_popup_up">위로 이동</string>
     <string name="studio_preview">실시간 미리보기</string>
-    <string name="studio_preview_assistant_message">물론이죠. 가장 중요한 일부터 시작하고 쉴 시간도 남겨 두세요.</string>
+    <string name="studio_preview_assistant_message">*물론이죠.* “가장 중요한 일부터 시작하고 쉴 시간도 남겨 두세요.”</string>
     <string name="studio_preview_complete">완료</string>
     <string name="studio_preview_input">메시지 입력…</string>
     <string name="studio_preview_scene">미리보기 장면</string>
     <string name="studio_preview_state">미리보기 상태</string>
-    <string name="studio_preview_user_message">오늘 일정을 계획해 줘.</string>
+    <string name="studio_preview_user_message">“오늘 일정을 계획해 줘.”</string>
     <string name="studio_previous_match">이전 일치 항목</string>
     <string name="studio_project_actions">프로젝트 작업</string>
     <string name="studio_project_id">프로젝트 ID</string>

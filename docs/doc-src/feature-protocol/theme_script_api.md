@@ -137,12 +137,32 @@ Promise、循环引用、未知字段、非法数值和不支持的机器版本�
 容量与执行预算：
 
 - JS 64 KiB，外观结果 128 KiB，独立脚本清单 64 KiB，JSON 深度最多 16 层
-- QuickJS 16 MiB 内存、256 KiB 原生栈，模块加载和 render 分别最多 100 ms
+- QuickJS 16 MiB 内存、256 KiB 原生栈，模块加载、`render` 与 `message.textDecorators` 分别最多 100 ms
 - 最多 96 个图片与字体素材，单个最多 8 MiB，源码与素材总计最多 64 MiB
 - 位图总预算 41,943,040 像素，单张也受同一上限约束，所有部件合计最多 128 层
 - 单 SVG 最多 512 KiB、2048 节点、24 层；允许静态形状、路径、分组、渐变与裁切，禁用脚本、事件、动画、外部资源、样式表、DOCTYPE 和 ENTITY
 
 完整 `.oktheme` 根清单最多 17 层，脚本工程与结果最多 16 层。完整包另限 64 个 ZIP 条目，与 96 个素材 ID 分别计算；具体层级与资源限制见 [完整制作手册](theme_authoring_guide.md#limits)。
+
+## 聊天正文文字装饰器
+
+在主题入口的 `module.exports` 增加可选 `message: { textDecorators }`。宿主在 `render(context)` 后调用该函数，传入同一份冻结的 `context`。函数同步返回规则数组，也可返回 `[]`。对象方法、`function` 声明和 `const` 箭头函数均可使用。主题作者可在工作室的聊天场景查看浅深色效果。完整示例见 [message-text-decorators.js](../../../plugins/examples/theme-script/message-text-decorators.js)。
+
+| 字段 | 规则 |
+| --- | --- |
+| `name` | 唯一规则名，以字母开头，最多 64 个 ASCII 字母、数字、下划线或连字符 |
+| `type` | `userMessage` 选择用户的普通文本，`aiMessage` 选择 AI 的可见 Markdown 正文 |
+| `match` | JavaScript `RegExp` 对象，或 `{ markdown: "emphasis" }` 选择 AI Markdown 的斜体强调片段 |
+| `style` | 至少填写一个局部样式属性 |
+| `priority` | 可选 32 位整数，默认 `0`。优先级较高的规则覆盖自己声明的属性。同优先级时后声明的规则优先 |
+
+`style` 支持 `color`、`family`、`scale`、`weight`、`letterSpacing`、`stroke` 与 `fontStyle`。沿用主题的 RGB/ARGB、内置字体或 `asset:<ID>`、`0.5..2` 倍字号、`1..1000` 字重、`-2..8 sp` 字间距和 `0..8 dp` 描边宽度。`fontStyle` 可填 `normal` 或 `italic`，`stroke.width: 0` 关闭命中区的文字描边。省略或填 `null` 的样式属性继承下层。行高由段落排版控制。
+
+正则在宿主用 RE2/J 编译和匹配，接受 `gimsu`。`i`、`m`、`s` 分别控制忽略大小写、多行锚点和点号匹配换行。所有非空、不重叠的命中都会应用，`g` 可省略，Unicode 由宿主处理。编写时使用 [RE2 语法](https://github.com/google/re2/wiki/Syntax) 与 JavaScript `RegExp` 共用的写法，前后向断言、反向引用、`y` 等语法或标志会报告规则错误。RE2/J 对字符类、锚点和 Unicode 转义的解释可能与 JavaScript 引擎不同。
+
+用户文本以空行分段，AI 以渲染后的标题和正文段落为块。跨块引号分开匹配，行内代码和公式占位保留原有样式。表格单元格、代码块、卡片和界面固定标签由各自渲染器处理。流式正文只对尚无缓存结果的块发起后台匹配。
+
+每次主题求值最多收集 24 条规则。单条表达式限 384 个 UTF-16 单元、512 条 RE2/J 指令，并限制源码中计数重复的展开规模。单块最多匹配 8192 个 UTF-16 单元，每条正则最多查找 128 次，每块按规则优先顺序收集至多 256 个命中。超过块长度预算的正文使用原有样式。这些限制同时适用于主题工作室预览。
 
 ## 文件与分享码
 

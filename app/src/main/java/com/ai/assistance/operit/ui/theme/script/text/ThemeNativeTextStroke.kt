@@ -16,6 +16,7 @@ import android.util.LruCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.DrawStyle
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -26,7 +27,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 
-private data class StrokeLayoutKey(val layout: StaticLayout, val width: Float)
+private data class StrokeLayoutKey(val layout: StaticLayout, val width: Float, val color: Int)
 private val strokeLayouts = LruCache<StrokeLayoutKey, StaticLayout>(32)
 
 /** 行内图片保留测量位置，文字轮廓这一遍不重复绘制图片。 */
@@ -48,13 +49,13 @@ private fun strokePaint(original: Paint, widthPx: Float): TextPaint =
     }
 
 /** 字体与字号 span 继续参与排版，最后只固定轮廓这一遍的绘制方式。 */
-private class OutlineStyleSpan(private val widthPx: Float) : CharacterStyle() {
+private class OutlineStyleSpan(private val widthPx: Float, private val colorArgb: Int) : CharacterStyle() {
     override fun updateDrawState(paint: TextPaint) {
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = widthPx * 2f
         paint.strokeJoin = Paint.Join.ROUND
         paint.clearShadowLayer()
-        paint.color = android.graphics.Color.BLACK
+        paint.color = if (widthPx > 0f) colorArgb else android.graphics.Color.TRANSPARENT
         paint.colorFilter = null
     }
 }
@@ -70,10 +71,11 @@ private inline fun nativeOutline(
     try { draw() } finally { canvas.restoreToCount(checkpoint) }
 }
 
-private fun outlineLayout(layout: StaticLayout, widthPx: Float): StaticLayout {
-    val key = StrokeLayoutKey(layout, widthPx)
+private fun outlineLayout(layout: StaticLayout, widthPx: Float, colorArgb: Int = android.graphics.Color.BLACK): StaticLayout {
+    val key = StrokeLayoutKey(layout, widthPx, colorArgb)
     strokeLayouts.get(key)?.let { return it }
     val text = SpannableString(layout.text)
+    val localOutlines = text.getSpans(0, text.length, MessageTextOutlineSpan::class.java)
     text.getSpans(0, text.length, Any::class.java).forEach { span ->
         when (span) {
             is ForegroundColorSpan, is ClickableSpan, is BackgroundColorSpan, is UnderlineSpan, is StrikethroughSpan -> text.removeSpan(span)
@@ -86,7 +88,13 @@ private fun outlineLayout(layout: StaticLayout, widthPx: Float): StaticLayout {
             }
         }
     }
-    if (text.isNotEmpty()) text.setSpan(OutlineStyleSpan(widthPx), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    if (text.isNotEmpty()) text.setSpan(OutlineStyleSpan(widthPx, colorArgb), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    for (span in localOutlines) {
+        val start = text.getSpanStart(span)
+        val end = text.getSpanEnd(span)
+        text.removeSpan(span)
+        text.setSpan(OutlineStyleSpan(span.widthPx, span.colorArgb), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
     return StaticLayout.Builder.obtain(text, 0, text.length, strokePaint(layout.paint, widthPx), layout.width)
         .setAlignment(layout.alignment)
         .setLineSpacing(layout.spacingAdd, layout.spacingMultiplier)
@@ -96,7 +104,12 @@ private fun outlineLayout(layout: StaticLayout, widthPx: Float): StaticLayout {
 
 /** 使用原有布局坐标双遍绘制，流式裁剪和链接命中继续由原渲染器持有。 */
 fun DrawScope.drawThemeTextLayout(layout: StaticLayout, canvas: android.graphics.Canvas, textStroke: ResolvedThemeTextStroke?) {
-    if (textStroke != null) {
+    val text = layout.text as? Spanned
+    val hasLocalOutline = text != null && text.isNotEmpty() &&
+        (text.nextSpanTransition(0, text.length + 1, MessageTextOutlineSpan::class.java) <= text.length)
+    if (hasLocalOutline) {
+        outlineLayout(layout, textStroke?.widthDp?.dp?.toPx() ?: 0f, textStroke?.color?.let { it.toArgb() } ?: 0).draw(canvas)
+    } else if (textStroke != null) {
         val width = textStroke.widthDp.dp.toPx()
         nativeOutline(canvas, textStroke, android.graphics.RectF(-width, -width, layout.width + width, layout.height + width)) {
             outlineLayout(layout, width).draw(canvas)

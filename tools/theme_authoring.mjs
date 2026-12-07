@@ -14,7 +14,7 @@ const files = new Map([
     [protocol + "theme_acceptance_checklist.md", "acceptance-current.md"],
     ["docs/TODO/feat/theme-script-api/03-verification.md", "verification-current.md"],
     ["docs/TODO/feat/theme-viewport/02-verification.md", "viewport-verification.md"],
-    ...["oktheme.d.ts", "minimal.ts", "interaction.ts", "foundation.js", "capabilities.js", "viewport.js",
+    ...["oktheme.d.ts", "minimal.ts", "interaction.ts", "foundation.js", "capabilities.js", "viewport.js", "message-text-decorators.js",
         "starter/README.md", "starter/manifest.json", "starter/theme.json", "starter/assets/main.js"]
         .map(name => [examples + name, name]),
 ]);

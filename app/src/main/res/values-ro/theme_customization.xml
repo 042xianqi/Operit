@@ -125,12 +125,12 @@
     <string name="studio_popup_position_hint">Mută întregul meniu; ajustează separat spațierea interioară. Sus și jos se exclud reciproc. Resetează direcția activă la zero pentru a o debloca pe cealaltă. Mișcarea se oprește la marginea ferestrei.</string>
     <string name="studio_popup_up">Mută în sus</string>
     <string name="studio_preview">Previzualizare în timp real</string>
-    <string name="studio_preview_assistant_message">Desigur. Începe cu ce contează cel mai mult și păstrează timp și pentru odihnă.</string>
+    <string name="studio_preview_assistant_message">*Desigur.* “Începe cu ce contează cel mai mult și păstrează timp și pentru odihnă.”</string>
     <string name="studio_preview_complete">Finalizat</string>
     <string name="studio_preview_input">Scrie un mesaj…</string>
     <string name="studio_preview_scene">Scena previzualizării</string>
     <string name="studio_preview_state">Starea previzualizării</string>
-    <string name="studio_preview_user_message">Ajută-mă să-mi planific ziua.</string>
+    <string name="studio_preview_user_message">“Ajută-mă să-mi planific ziua.”</string>
     <string name="studio_previous_match">Potrivirea anterioară</string>
     <string name="studio_project_actions">Acțiunile proiectului</string>
     <string name="studio_project_id">ID-ul proiectului</string>

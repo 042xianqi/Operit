@@ -125,12 +125,12 @@
     <string name="studio_popup_position_hint">メニュー全体を移動します。内側の余白は別に調整してください。上下の移動は同時に設定できません。使用中の方向を 0 に戻すと反対方向を設定できます。ウィンドウの端では移動が止まります。</string>
     <string name="studio_popup_up">上に移動</string>
     <string name="studio_preview">リアルタイムプレビュー</string>
-    <string name="studio_preview_assistant_message">もちろん。まず一番大切なことを済ませて、休む時間も取っておこう。</string>
+    <string name="studio_preview_assistant_message">*もちろん。* “まず一番大切なことを済ませて、休む時間も取っておこう。”</string>
     <string name="studio_preview_complete">完了</string>
     <string name="studio_preview_input">メッセージを入力…</string>
     <string name="studio_preview_scene">プレビューする場面</string>
     <string name="studio_preview_state">プレビューする状態</string>
-    <string name="studio_preview_user_message">今日の予定を立てるのを手伝って。</string>
+    <string name="studio_preview_user_message">“今日の予定を立てるのを手伝って。”</string>
     <string name="studio_previous_match">前の一致</string>
     <string name="studio_project_actions">プロジェクトの操作</string>
     <string name="studio_project_id">プロジェクト ID</string>
