@@ -161,7 +161,8 @@ internal class ThemeTextDecorators private constructor(private val byType: Map<M
         private const val MAX_CACHE_ENTRIES = 96
         private const val MAX_CACHE_COST = 131_072
         private val nameFormat = Regex("[A-Za-z][A-Za-z0-9_-]{0,63}")
-        private val countedRepeat = Regex("""\\[\s\S]|\{([0-9]+)(?:,([0-9]*))?}""")
+        // Android 的 ICU 要求把这里作为字面量的右花括号显式转义。
+        private val countedRepeat = Regex("""\\[\s\S]|\{([0-9]+)(?:,([0-9]*))?\}""")
 
         @OptIn(ExperimentalSerializationApi::class)
         fun decode(text: String, assets: Map<String, String>): ThemeTextDecorators {
