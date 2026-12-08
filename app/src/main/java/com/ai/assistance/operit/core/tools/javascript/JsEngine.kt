@@ -40,10 +40,13 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -81,6 +84,7 @@ class JsEngine(private val context: Context) {
     }
     private val quickJsDispatcher = quickJsExecutor.asCoroutineDispatcher()
     private val engineScope = CoroutineScope(SupervisorJob() + quickJsDispatcher)
+    private val functionCallDispatcher = QuickJsFunctionCallDispatcher(engineScope)
     private val quickJsInitLock = Any()
     // A disposed Compose host can otherwise close QuickJS between setup and task dispatch.
     private val executionStartLock = Any()
@@ -92,6 +96,8 @@ class JsEngine(private val context: Context) {
     private data class ExecutionSession(
         val callId: String,
         val future: CompletableFuture<Any?>,
+        val dispatchGeneration: QuickJsFunctionCallDispatcher.Generation,
+        val resultOrMemoryFailure: CompletableFuture<Any?>,
         val intermediateResultCallback: ((Any?) -> Unit)?,
         val dispatchIntermediateOnMain: Boolean,
         val envOverrides: Map<String, String>,
@@ -170,11 +176,8 @@ class JsEngine(private val context: Context) {
         return externalJavaCodeLoader.getEffectiveClassLoader(getJavaBridgeBaseClassLoader())
     }
 
-    private fun <T> runOnQuickJsThreadBlocking(
-        allowWhenDestroyed: Boolean = false,
-        block: () -> T
-    ): T {
-        check(allowWhenDestroyed || !destroyed.get()) { "JsEngine already destroyed" }
+    private fun <T> runOnQuickJsThreadBlocking(block: () -> T): T {
+        check(!destroyed.get()) { "JsEngine already destroyed" }
         return if (Thread.currentThread() === quickJsThread) {
             block()
         } else {
@@ -308,33 +311,32 @@ class JsEngine(private val context: Context) {
 
     private fun launchQuickJsFunctionCall(
         functionName: String,
-        argsJson: String,
-        callSite: String = "<call:$functionName>",
-        onError: ((Exception) -> Unit)? = null
-    ) {
-        if (!canScheduleQuickJsWork()) {
-            return
-        }
-        val engine = quickJs ?: return
-        try {
-            engineScope.launch {
-                try {
-                    if (!canScheduleQuickJsWork()) {
-                        return@launch
-                    }
-                    engine.callFunction<Any?>(functionName, argsJson, callSite)
-                } catch (e: Exception) {
-                    if (onError != null) {
-                        onError(e)
-                    } else {
-                        AppLogger.e(TAG, "QuickJS function call failed: ${e.message}", e)
-                    }
-                }
-            }
-        } catch (_: RejectedExecutionException) {
-        }
+        argsJson: () -> String,
+        callSite: String,
+        session: ExecutionSession? = null,
+        onError: (Exception) -> Unit,
+    ): Job? = launchQuickJsCall(session = session, onError = onError) { engine ->
+        engine.callFunction<Any?>(functionName, argsJson(), callSite)
     }
 
+    // 字符串和分块参数共用同一调度器；过期调用不得重新初始化引擎或写入参数。
+    private fun launchQuickJsCall(
+        session: ExecutionSession? = null,
+        onError: (Exception) -> Unit,
+        call: (OperitQuickJsEngine) -> Unit,
+    ): Job? {
+        if (!canScheduleQuickJsWork()) return null
+        val engine = quickJs ?: return null
+        return functionCallDispatcher.launchCall(
+            generation = session?.dispatchGeneration ?: functionCallDispatcher.currentGeneration(),
+            onError = onError,
+        ) {
+            if (!canScheduleQuickJsWork() || quickJs !== engine) return@launchCall
+            // 已超时或取消的调用不能进入运行时再创建一次脚本状态。
+            if (session != null && activeExecutionSessions[session.callId] !== session) return@launchCall
+            call(engine)
+        }
+    }
 
     private fun nextExecutionCallId(): String {
         return "operit_call_${UUID.randomUUID().toString().replace("-", "")}" 
@@ -352,9 +354,13 @@ class JsEngine(private val context: Context) {
         runtimeMonitorCall: ToolPkgRuntimeMonitor.CallHandle?,
         executionListener: JsExecutionListener?
     ): ExecutionSession {
+        val future = CompletableFuture<Any?>()
+        val generation = functionCallDispatcher.beginExecution()
         return ExecutionSession(
             callId = callId,
-            future = CompletableFuture(),
+            future = future,
+            dispatchGeneration = generation,
+            resultOrMemoryFailure = generation.resultOrMemoryFailure(future),
             intermediateResultCallback = onIntermediateResult,
             dispatchIntermediateOnMain = dispatchIntermediateOnMain,
             envOverrides = envOverrides,
@@ -526,10 +532,11 @@ class JsEngine(private val context: Context) {
         }
     }
 
-    private fun cancelExecutionSessionInJs(callId: String, reason: String) {
-        ensureQuickJs()
+    private fun cancelExecutionSessionInJs(callId: String, reason: String, releaseState: Boolean = false) {
+        if (!canScheduleQuickJsWork() || quickJs == null) return
         val safeCallId = JSONObject.quote(callId)
         val safeReason = JSONObject.quote(reason)
+        val release = if (releaseState) "root.__operitCleanupCallSession($safeCallId);" else ""
         launchQuickJsEvaluation(
             script =
                 """
@@ -540,6 +547,7 @@ class JsEngine(private val context: Context) {
                         if (typeof root.__operitCancelCallSession === 'function') {
                             root.__operitCancelCallSession($safeCallId, $safeReason);
                         }
+                        $release
                     })();
                 """.trimIndent(),
             fileName = "quickjs/runtime/cancel-call-session.js",
@@ -872,28 +880,6 @@ class JsEngine(private val context: Context) {
                 )
             val callId = nextExecutionCallId()
             val runtimeMonitorStartMemory = quickJsMemorySample(resetPeak = true)
-            val runtimeMonitorCall =
-                ToolPkgRuntimeMonitor.beginCall(
-                    callId = callId,
-                    functionName = functionName,
-                    params = effectiveParams,
-                    startMemory = runtimeMonitorStartMemory
-                )
-            val session =
-                createExecutionSession(
-                    callId = callId,
-                    script = script,
-                    functionName = functionName,
-                    params = effectiveParams,
-                    envOverrides = envOverrides,
-                    onIntermediateResult = onIntermediateResult,
-                    dispatchIntermediateOnMain = dispatchIntermediateOnMain,
-                    toolPkgApiVersion = executionToolPkgApiVersion,
-                    runtimeMonitorCall = runtimeMonitorCall,
-                    executionListener = executionListener
-                )
-            activeExecutionSessions[callId] = session
-
             val buildExecutionScriptStartTime = if (shouldLogTiming) messageTimingNow() else 0L
             val paramsObject = JSONObject(effectiveParams)
             // 参数只随执行参数序列化一次，避免总结等大上下文为计时日志再复制一份 JSON。
@@ -920,7 +906,7 @@ class JsEngine(private val context: Context) {
                     .put(functionName)
                     .put(safeTimeoutSec ?: JSONObject.NULL)
                     .put(preTimeoutMs ?: JSONObject.NULL)
-                    .put(buildToolPkgApiContextJson(session.toolPkgApiVersion))
+                    .put(buildToolPkgApiContextJson(executionToolPkgApiVersion))
                     .toString()
             if (shouldLogTiming) {
                 logMessageTiming(
@@ -930,10 +916,33 @@ class JsEngine(private val context: Context) {
                 )
             }
 
+            val runtimeMonitorCall =
+                ToolPkgRuntimeMonitor.beginCall(
+                    callId = callId,
+                    functionName = functionName,
+                    params = effectiveParams,
+                    startMemory = runtimeMonitorStartMemory
+                )
+            val session =
+                createExecutionSession(
+                    callId = callId,
+                    script = script,
+                    functionName = functionName,
+                    params = effectiveParams,
+                    envOverrides = envOverrides,
+                    onIntermediateResult = onIntermediateResult,
+                    dispatchIntermediateOnMain = dispatchIntermediateOnMain,
+                    toolPkgApiVersion = executionToolPkgApiVersion,
+                    runtimeMonitorCall = runtimeMonitorCall,
+                    executionListener = executionListener
+                )
+            activeExecutionSessions[callId] = session
+
             launchQuickJsFunctionCall(
                 functionName = TOOLPKG_EXECUTION_ENTRY_FUNCTION,
-                argsJson = executionArgsJson,
+                argsJson = { executionArgsJson },
                 callSite = "quickjs/runtime/execute-script.call",
+                session = session,
                 onError = { e ->
                     AppLogger.e(
                         TAG,
@@ -968,19 +977,30 @@ class JsEngine(private val context: Context) {
         return try {
             val result =
                 if (safeTimeoutMillis != null) {
-                    session.future.get(safeTimeoutMillis, TimeUnit.MILLISECONDS)
+                    session.resultOrMemoryFailure.get(safeTimeoutMillis, TimeUnit.MILLISECONDS)
                 } else if (safeTimeoutSec == null) {
-                    session.future.get()
+                    session.resultOrMemoryFailure.get()
                 } else {
-                    session.future.get(safeTimeoutSec, TimeUnit.SECONDS)
+                    session.resultOrMemoryFailure.get(safeTimeoutSec, TimeUnit.SECONDS)
                 }
             removeExecutionSession(callId)
+            if (result === QuickJsFunctionMemoryFailure) {
+                val reason = QuickJsFunctionMemoryFailure.MESSAGE
+                try {
+                    ToolPkgRuntimeMonitor.finishCall(session.runtimeMonitorCall, success = false, message = reason)
+                    cancelExecutionSessionInJs(callId, reason, releaseState = true)
+                    session.executionListener?.onFailed(callId, reason)
+                } catch (_: OutOfMemoryError) {
+                    // 堆仍然不足时也要交付预先构造的失败结果。
+                }
+                return QuickJsFunctionMemoryFailure.PAYLOAD
+            }
             val runtimeFailureMessage = session.runtimeFailureMessage.get()
             ToolPkgRuntimeMonitor.finishCall(
                 handle = session.runtimeMonitorCall,
                 success = runtimeFailureMessage == null,
                 message = runtimeFailureMessage,
-                endMemory = quickJsMemorySample(resetPeak = false)
+                endMemory = if (session.dispatchGeneration.isFailed()) null else quickJsMemorySample(resetPeak = false)
             )
             if (shouldLogTiming) {
                 logMessageTiming(
@@ -1027,7 +1047,7 @@ class JsEngine(private val context: Context) {
                 handle = session.runtimeMonitorCall,
                 success = false,
                 message = failureReason,
-                endMemory = quickJsMemorySample(resetPeak = false)
+                endMemory = if (session.dispatchGeneration.isFailed()) null else quickJsMemorySample(resetPeak = false)
             )
             cancelExecutionSessionInJs(callId, failureReason)
             session.executionListener?.onFailed(callId, failureReason)
@@ -1044,6 +1064,9 @@ class JsEngine(private val context: Context) {
                 )
             }
             buildJsExecutionErrorPayload(failureReason)
+        } finally {
+            // 超时或取消后解除本次等待与引擎故障信号的关联。
+            if (!session.resultOrMemoryFailure.isDone) session.future.cancel(false)
         }
     }
 
@@ -2579,7 +2602,7 @@ class JsEngine(private val context: Context) {
                 binaryDataRegistry = binaryDataRegistry, binaryHandlePrefix = BINARY_HANDLE_PREFIX, binaryDataThreshold = BINARY_DATA_THRESHOLD,
                 runtimeContext = resolveExecutionSession(callId)?.toolRuntimeContext,
                 sendToolResult = { callback, result, isError -> sendToolResult(callback, result, isError) },
-                sendIntermediateResult = { callback, result, isError -> sendToolResult(callback, result, isError) },
+                sendIntermediateResult = ::sendToolResult,
             )
         }
 
@@ -2641,33 +2664,31 @@ class JsEngine(private val context: Context) {
                 sendToolResult = { callback, result, isError ->
                     sendToolResult(callback, result, isError)
                 },
-                sendIntermediateResult = { callback, result, isError ->
-                    sendToolResult(callback, result, isError)
-                }
+                sendIntermediateResult = ::sendToolResult
             )
         }
 
+        /** 结构化结果到达存活的引擎时，才分块写入回调参数。 */
+        private fun sendToolResult(callbackId: String, result: JsonObject, isError: Boolean): Job? =
+            launchQuickJsCall(
+                onError = { e -> AppLogger.e(TAG, "Error sending tool result to JavaScript: ${e.message}", e) },
+            ) { engine ->
+                engine.callFunctionWithJsonWriter<Any?>(
+                    TOOL_RESULT_CALLBACK_FUNCTION,
+                    "quickjs/runtime/tool-result.call",
+                ) { writer -> writeToolResultCallbackArgs(writer, callbackId, result, isError) }
+            }
+
         /** 向JavaScript发送工具调用结果 */
-        private fun sendToolResult(callbackId: String, result: String, isError: Boolean) {
-            if (!canScheduleQuickJsWork()) {
-                return
-            }
-            try {
-                ensureQuickJs()
-                val argsJson = buildToolResultCallbackArgs(callbackId, result, isError)
-                // 大结果只作为函数参数传递，不再生成包含结果正文的脚本源码。
-                launchQuickJsFunctionCall(
-                    functionName = TOOL_RESULT_CALLBACK_FUNCTION,
-                    argsJson = argsJson,
-                    callSite = "quickjs/runtime/tool-result.call",
-                    onError = { e ->
-                        AppLogger.e(TAG, "Error sending tool result to JavaScript: ${e.message}", e)
-                    }
-                )
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Error sending tool result to JavaScript: ${e.message}", e)
-            }
-        }
+        private fun sendToolResult(callbackId: String, result: String, isError: Boolean): Job? =
+            launchQuickJsFunctionCall(
+                functionName = TOOL_RESULT_CALLBACK_FUNCTION,
+                argsJson = { buildToolResultCallbackArgs(callbackId, result, isError) },
+                callSite = "quickjs/runtime/tool-result.call",
+                onError = { e ->
+                    AppLogger.e(TAG, "Error sending tool result to JavaScript: ${e.message}", e)
+                }
+            )
 
         /** 通过 QuickJS 函数参数传递 ToolPkg 的 JSON 信封或错误文本。 */
         private fun sendToolPkgStringResult(
@@ -2676,23 +2697,14 @@ class JsEngine(private val context: Context) {
             isError: Boolean,
             apiName: String
         ) {
-            if (!canScheduleQuickJsWork()) {
-                return
-            }
-            try {
-                ensureQuickJs()
-                val argsJson = buildStringResultCallbackArgs(callbackId, result, isError)
-                launchQuickJsFunctionCall(
-                    functionName = STRING_RESULT_CALLBACK_FUNCTION,
-                    argsJson = argsJson,
-                    callSite = "quickjs/runtime/string-result.call",
-                    onError = { e ->
-                        AppLogger.e(TAG, "Error sending $apiName result to JavaScript: ${e.message}", e)
-                    }
-                )
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Error sending $apiName result to JavaScript: ${e.message}", e)
-            }
+            launchQuickJsFunctionCall(
+                functionName = STRING_RESULT_CALLBACK_FUNCTION,
+                argsJson = { buildStringResultCallbackArgs(callbackId, result, isError) },
+                callSite = "quickjs/runtime/string-result.call",
+                onError = { e ->
+                    AppLogger.e(TAG, "Error sending $apiName result to JavaScript: ${e.message}", e)
+                }
+            )
         }
 
         @JavascriptInterface
@@ -2887,8 +2899,7 @@ class JsEngine(private val context: Context) {
                 }
             }
 
-        // The close task uses the same executor as script calls. Interrupt native execution
-        // before waiting for that executor so synchronous package code cannot pin its threads.
+        // 中断同步脚本后再等待原生运行线程清理。
         if (engine != null) {
             try {
                 engine.interrupt()
@@ -2898,6 +2909,7 @@ class JsEngine(private val context: Context) {
         }
 
         try {
+            engineScope.cancel()
             // 确保任何挂起的回调被完成
             drainExecutionSessions("Engine destroyed")
             clearPendingJsBridgeCallbacks("java bridge callback canceled: Engine destroyed")
@@ -2915,11 +2927,8 @@ class JsEngine(private val context: Context) {
             AppLogger.e(TAG, "Error during JsEngine destruction: ${e.message}", e)
         } finally {
             try {
-                if (engine != null) {
-                    runOnQuickJsThreadBlocking(allowWhenDestroyed = true) {
-                        engine.close()
-                    }
-                }
+                // 原生引擎会在自身运行线程退栈后销毁，并保留调用线程的中断状态。
+                engine?.close()
             } catch (e: Exception) {
                 AppLogger.e(TAG, "Error closing QuickJS: ${e.message}", e)
             } finally {

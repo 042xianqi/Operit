@@ -4278,6 +4278,13 @@
     <string name="attachment_notifications">알림</string>
     <string name="attachment_location">위치</string>
     <string name="attachment_package">패키지</string>
+    <string name="attachment_menu_direct_input">직접 입력</string>
+    <string name="attachment_menu_context_capabilities">컨텍스트 및 기능</string>
+    <string name="attachment_menu_tools">스킬 및 도구 패키지</string>
+    <string name="attachment_menu_device_perception">실시간 기기 정보</string>
+    <string name="attachment_menu_screen_description">현재 화면을 이미지로 캡처</string>
+    <string name="attachment_menu_notifications_description">기기의 현재 알림 읽기</string>
+    <string name="attachment_menu_location_description">현재 위치 좌표 가져오기</string>
     <string name="attachment_package_select_title">패키지 선택</string>
     <string name="attachment_package_empty">사용 가능한 패키지가 없습니다.</string>
     <string name="attachment_package_search_placeholder">패키지 이름, 설명 검색</string>

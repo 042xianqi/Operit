@@ -52,6 +52,16 @@ internal class HighlightSnapshot(
         }
     }
 
+    /** 绘制按当前行的文本取色，跨行语义仍由当前版本的完整快照提供。 */
+    fun spansForDrawing(drawnText: EditorTextSnapshot, logicalLine: Int): List<EditorHighlightSpan> {
+        if (drawnText.owner !== text.owner || drawnText.version < version) return emptyList()
+        if (drawnText.version == version) return spansForLine(logicalLine)
+        val activeRules = rules ?: return emptyList()
+        // 编辑前后的未改行共享同一个不可变文本对象，其分词区间与行号移动无关。
+        val cached = drawnText.lines.line(logicalLine).highlightCache
+        return if (cached?.rules === activeRules) cached.spans else emptyList()
+    }
+
     fun styleAt(offset: Int): EditorHighlightStyle {
         if (offset !in 0 until text.length) return EditorHighlightStyle.Default
         var node = root ?: return EditorHighlightStyle.Default

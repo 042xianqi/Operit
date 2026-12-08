@@ -3,6 +3,8 @@ package com.ai.assistance.operit.data.preferences
 import android.content.Context
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.core.edit
+import com.ai.assistance.operit.data.config.model.getModelByIndex
+import com.ai.assistance.operit.data.config.model.getValidModelIndex
 import com.ai.assistance.operit.data.backup.OperitBackupDirs
 import com.ai.assistance.operit.data.model.CharacterCard
 import com.ai.assistance.operit.data.character.CharacterCardChatModelBindingMode
@@ -42,10 +44,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Context.characterCardDataStore by
+internal val Context.characterCardDataStore by
     versionedPreferencesDataStore(
         name = "character_cards",
-        currentVersion = 2,
+        currentVersion = 3,
     ) { appContext ->
         CharacterCardSchemaMigration(appContext)
     }
@@ -65,6 +67,13 @@ private class CharacterCardSchemaMigration(
             0 -> versionZeroResult =
                 CharacterCardManager.migratePreferencesFromVersionZero(context, preferences)
             1 -> CharacterCardManager.migratePreferencesFromVersionOne(preferences)
+            2 -> {
+                val configs = ModelConfigManager(context).getAllConfigSummaries()
+                CharacterCardManager.migratePreferencesFromVersionTwo(
+                    preferences,
+                    configs.associate { it.id to it.modelName },
+                )
+            }
             else -> missingPreferencesSchemaMigration(version)
         }
     }
@@ -126,6 +135,24 @@ class CharacterCardManager private constructor(private val context: Context) {
             }
             // 所有索引校验完成后才写入，保留原索引值且不产生溢出截断或部分迁移。
             normalizedIndices.forEach { (key, value) -> preferences[key] = value }
+        }
+
+        internal fun migratePreferencesFromVersionTwo(
+            preferences: MutablePreferences,
+            modelNamesByConfig: Map<String, String>,
+        ) {
+            val cardIds = preferences[CHARACTER_CARD_LIST].orEmpty()
+            for (id in cardIds) {
+                val mode = preferences[stringPreferencesKey("character_card_${id}_chat_model_binding_mode")]
+                if (CharacterCardChatModelBindingMode.normalize(mode) != CharacterCardChatModelBindingMode.FIXED_CONFIG) continue
+                val modelIdKey = stringPreferencesKey("character_card_${id}_chat_model_id")
+                if (preferences[modelIdKey] != null) continue
+                val configId = preferences[stringPreferencesKey("character_card_${id}_chat_model_config_id")]
+                val modelNames = modelNamesByConfig[configId] ?: continue
+                val index = (preferences[intPreferencesKey("character_card_${id}_chat_model_index")] ?: 0).coerceAtLeast(0)
+                val modelId = getModelByIndex(modelNames, index)
+                if (modelId.isNotEmpty()) preferences[modelIdKey] = modelId
+            }
         }
 
         internal suspend fun migratePreferencesFromVersionZero(
@@ -216,6 +243,7 @@ class CharacterCardManager private constructor(private val context: Context) {
             preferences[chatModelBindingModeKey] = CharacterCardChatModelBindingMode.FOLLOW_GLOBAL
             preferences.remove(chatModelConfigIdKey)
             preferences[chatModelIndexKey] = 0
+            preferences.remove(stringPreferencesKey("character_card_${id}_chat_model_id"))
             preferences[memoryProfileBindingModeKey] = CharacterCardMemoryProfileBindingMode.FOLLOW_GLOBAL
             preferences.remove(memoryProfileIdKey)
             preferences.remove(toolAccessConfigKey)
@@ -355,6 +383,7 @@ class CharacterCardManager private constructor(private val context: Context) {
             chatModelBindingMode = CharacterCardChatModelBindingMode.normalize(preferences[chatModelBindingModeKey]),
             chatModelConfigId = preferences[chatModelConfigIdKey],
             chatModelIndex = (preferences[chatModelIndexKey] ?: 0).coerceAtLeast(0),
+            chatModelId = preferences[stringPreferencesKey("character_card_${id}_chat_model_id")],
             memoryProfileBindingMode = CharacterCardMemoryProfileBindingMode.normalize(preferences[memoryProfileBindingModeKey]),
             memoryProfileId = preferences[memoryProfileIdKey],
             toolAccessConfig = parseToolAccessConfig(preferences[toolAccessConfigKey]),
@@ -422,6 +451,35 @@ class CharacterCardManager private constructor(private val context: Context) {
         }
     }
 
+    private suspend fun captureChatModelId(card: CharacterCard): CharacterCard {
+        val configId = card.chatModelConfigId
+        if (CharacterCardChatModelBindingMode.normalize(card.chatModelBindingMode) != CharacterCardChatModelBindingMode.FIXED_CONFIG || configId.isNullOrBlank()) {
+            return card.copy(chatModelId = null)
+        }
+        if (card.chatModelId != null) return card
+        val modelNames = ModelConfigManager(context).getModelConfig(configId)?.modelName.orEmpty()
+        return card.copy(chatModelId = getModelByIndex(modelNames, card.chatModelIndex).takeIf { it.isNotEmpty() })
+    }
+
+    private fun writeChatModelBinding(preferences: MutablePreferences, card: CharacterCard) {
+        val prefix = "character_card_${card.id}_chat_model"
+        preferences[stringPreferencesKey("${prefix}_binding_mode")] = CharacterCardChatModelBindingMode.normalize(card.chatModelBindingMode)
+        preferences[intPreferencesKey("${prefix}_index")] = card.chatModelIndex.coerceAtLeast(0)
+        val configKey = stringPreferencesKey("${prefix}_config_id")
+        val modelKey = stringPreferencesKey("${prefix}_id")
+        if (card.chatModelConfigId.isNullOrBlank()) preferences.remove(configKey)
+        else preferences[configKey] = card.chatModelConfigId
+        if (card.chatModelId == null) preferences.remove(modelKey)
+        else preferences[modelKey] = card.chatModelId
+    }
+
+    private fun CharacterCard.withCurrentModelIndex(modelNames: String?): CharacterCard =
+        if (modelNames != null && chatModelId != null) {
+            copy(chatModelIndex = getValidModelIndex(modelNames, chatModelIndex, chatModelId))
+        } else {
+            this
+        }
+
     // 创建角色卡
     suspend fun createCharacterCard(card: CharacterCard): String {
         // Target activation must not interleave with a theme snapshot save.
@@ -433,7 +491,7 @@ class CharacterCardManager private constructor(private val context: Context) {
     private suspend fun createCharacterCardLocked(card: CharacterCard): String {
         val emojiSourcePrompt = resolveEmojiSourcePrompt()
         val id = if (card.isDefault) DEFAULT_CHARACTER_CARD_ID else UUID.randomUUID().toString()
-        val newCard = card.copy(id = id)
+        val newCard = captureChatModelId(card.copy(id = id))
         var activatedCard = false
 
         dataStore.edit { preferences ->
@@ -454,15 +512,7 @@ class CharacterCardManager private constructor(private val context: Context) {
             preferences[stringSetPreferencesKey("character_card_${id}_attached_tag_ids")] = newCard.attachedTagIds.toSet()
             preferences[stringPreferencesKey("character_card_${id}_advanced_custom_prompt")] = newCard.advancedCustomPrompt
             preferences[stringPreferencesKey("character_card_${id}_marks")] = newCard.marks
-            preferences[stringPreferencesKey("character_card_${id}_chat_model_binding_mode")] =
-                CharacterCardChatModelBindingMode.normalize(newCard.chatModelBindingMode)
-            val chatModelConfigIdKey = stringPreferencesKey("character_card_${id}_chat_model_config_id")
-            if (newCard.chatModelConfigId.isNullOrBlank()) {
-                preferences.remove(chatModelConfigIdKey)
-            } else {
-                preferences[chatModelConfigIdKey] = newCard.chatModelConfigId
-            }
-            preferences[intPreferencesKey("character_card_${id}_chat_model_index")] = newCard.chatModelIndex.coerceAtLeast(0)
+            writeChatModelBinding(preferences, newCard)
             preferences[stringPreferencesKey("character_card_${id}_memory_profile_binding_mode")] =
                 CharacterCardMemoryProfileBindingMode.normalize(newCard.memoryProfileBindingMode)
             val memoryProfileIdKey = stringPreferencesKey("character_card_${id}_memory_profile_id")
@@ -501,6 +551,7 @@ class CharacterCardManager private constructor(private val context: Context) {
     // 更新角色卡
     suspend fun updateCharacterCard(card: CharacterCard) {
         val previousName = getCharacterCard(card.id).name
+        val modelBinding = captureChatModelId(card)
         dataStore.edit { preferences ->
             preferences[stringPreferencesKey("character_card_${card.id}_name")] = card.name
             preferences[stringPreferencesKey("character_card_${card.id}_description")] = card.description
@@ -511,15 +562,7 @@ class CharacterCardManager private constructor(private val context: Context) {
             preferences[stringSetPreferencesKey("character_card_${card.id}_attached_tag_ids")] = card.attachedTagIds.toSet()
             preferences[stringPreferencesKey("character_card_${card.id}_advanced_custom_prompt")] = card.advancedCustomPrompt
             preferences[stringPreferencesKey("character_card_${card.id}_marks")] = card.marks
-            preferences[stringPreferencesKey("character_card_${card.id}_chat_model_binding_mode")] =
-                CharacterCardChatModelBindingMode.normalize(card.chatModelBindingMode)
-            val chatModelConfigIdKey = stringPreferencesKey("character_card_${card.id}_chat_model_config_id")
-            if (card.chatModelConfigId.isNullOrBlank()) {
-                preferences.remove(chatModelConfigIdKey)
-            } else {
-                preferences[chatModelConfigIdKey] = card.chatModelConfigId
-            }
-            preferences[intPreferencesKey("character_card_${card.id}_chat_model_index")] = card.chatModelIndex.coerceAtLeast(0)
+            writeChatModelBinding(preferences, modelBinding)
             preferences[stringPreferencesKey("character_card_${card.id}_memory_profile_binding_mode")] =
                 CharacterCardMemoryProfileBindingMode.normalize(card.memoryProfileBindingMode)
             val memoryProfileIdKey = stringPreferencesKey("character_card_${card.id}_memory_profile_id")
@@ -572,6 +615,7 @@ class CharacterCardManager private constructor(private val context: Context) {
                 "character_card_${id}_chat_model_binding_mode",
                 "character_card_${id}_chat_model_config_id",
                 "character_card_${id}_chat_model_index",
+                "character_card_${id}_chat_model_id",
                 "character_card_${id}_memory_profile_binding_mode",
                 "character_card_${id}_memory_profile_id",
                 "character_card_${id}_tool_access_config_json",
@@ -739,6 +783,7 @@ class CharacterCardManager private constructor(private val context: Context) {
         val chatModelBindingMode: String = CharacterCardChatModelBindingMode.FOLLOW_GLOBAL,
         val chatModelConfigId: String? = null,
         val chatModelIndex: Int = 0,
+        val chatModelId: String? = null,
         val memoryProfileBindingMode: String = CharacterCardMemoryProfileBindingMode.FOLLOW_GLOBAL,
         val memoryProfileId: String? = null,
         val toolAccessConfig: CharacterCardToolAccessConfig? = null,
@@ -761,6 +806,7 @@ class CharacterCardManager private constructor(private val context: Context) {
                 chatModelBindingMode = CharacterCardChatModelBindingMode.normalize(chatModelBindingMode),
                 chatModelConfigId = chatModelConfigId?.takeIf { it.isNotBlank() },
                 chatModelIndex = chatModelIndex.coerceAtLeast(0),
+                chatModelId = chatModelId,
                 memoryProfileBindingMode = CharacterCardMemoryProfileBindingMode.normalize(memoryProfileBindingMode),
                 memoryProfileId = memoryProfileId?.takeIf { it.isNotBlank() },
                 toolAccessConfig = toolAccessConfig?.normalized() ?: CharacterCardToolAccessConfig(),
@@ -782,7 +828,10 @@ class CharacterCardManager private constructor(private val context: Context) {
 
     suspend fun exportAllCharacterCardsToBackupFile(): String? {
         return try {
-            val cards = getAllCharacterCards()
+            val modelNamesByConfig = ModelConfigManager(context).getAllConfigSummaries().associate { it.id to it.modelName }
+            val cards = getAllCharacterCards().map { card ->
+                card.withCurrentModelIndex(modelNamesByConfig[card.chatModelConfigId])
+            }
             val referencedTagIds = cards.flatMap { it.attachedTagIds }.distinct()
             val attachedTags = referencedTagIds.mapNotNull { tagId ->
                 runCatching { tagManager.getPromptTagFlow(tagId).first() }.getOrNull()
@@ -898,6 +947,7 @@ class CharacterCardManager private constructor(private val context: Context) {
     }
 
     private suspend fun upsertCharacterCardWithIdLocked(card: CharacterCard) {
+        val modelBinding = captureChatModelId(card)
         var activatedCardId: String? = null
         dataStore.edit { preferences ->
             val id = card.id
@@ -916,15 +966,7 @@ class CharacterCardManager private constructor(private val context: Context) {
             preferences[stringSetPreferencesKey("character_card_${id}_attached_tag_ids")] = card.attachedTagIds.toSet()
             preferences[stringPreferencesKey("character_card_${id}_advanced_custom_prompt")] = card.advancedCustomPrompt
             preferences[stringPreferencesKey("character_card_${id}_marks")] = card.marks
-            preferences[stringPreferencesKey("character_card_${id}_chat_model_binding_mode")] =
-                CharacterCardChatModelBindingMode.normalize(card.chatModelBindingMode)
-            val chatModelConfigIdKey = stringPreferencesKey("character_card_${id}_chat_model_config_id")
-            if (card.chatModelConfigId.isNullOrBlank()) {
-                preferences.remove(chatModelConfigIdKey)
-            } else {
-                preferences[chatModelConfigIdKey] = card.chatModelConfigId
-            }
-            preferences[intPreferencesKey("character_card_${id}_chat_model_index")] = card.chatModelIndex.coerceAtLeast(0)
+            writeChatModelBinding(preferences, modelBinding)
             preferences[stringPreferencesKey("character_card_${id}_memory_profile_binding_mode")] =
                 CharacterCardMemoryProfileBindingMode.normalize(card.memoryProfileBindingMode)
             val memoryProfileIdKey = stringPreferencesKey("character_card_${id}_memory_profile_id")
@@ -1046,6 +1088,7 @@ class CharacterCardManager private constructor(private val context: Context) {
                     chatModelBindingMode = CharacterCardChatModelBindingMode.normalize(operitPayload.chatModelBindingMode),
                     chatModelConfigId = operitPayload.chatModelConfigId?.takeIf { it.isNotBlank() },
                     chatModelIndex = operitPayload.chatModelIndex.coerceAtLeast(0),
+                    chatModelId = operitPayload.chatModelId,
                     memoryProfileBindingMode = CharacterCardMemoryProfileBindingMode.normalize(operitPayload.memoryProfileBindingMode),
                     memoryProfileId = operitPayload.memoryProfileId?.takeIf { it.isNotBlank() },
                     toolAccessConfig = operitPayload.toolAccessConfig?.normalized() ?: CharacterCardToolAccessConfig(),
@@ -1084,7 +1127,9 @@ class CharacterCardManager private constructor(private val context: Context) {
 
     suspend fun exportCharacterCardToTavernJson(characterCardId: String): Result<String> {
         return try {
-            val card = getCharacterCard(characterCardId)
+            val storedCard = getCharacterCard(characterCardId)
+            val modelNames = storedCard.chatModelConfigId?.let { ModelConfigManager(context).getModelConfig(it)?.modelName }
+            val card = storedCard.withCurrentModelIndex(modelNames)
             val attachedTags = card.attachedTagIds.mapNotNull { tagId ->
                 runCatching { tagManager.getPromptTagFlow(tagId).first() }.getOrNull()
             }
@@ -1114,6 +1159,7 @@ class CharacterCardManager private constructor(private val context: Context) {
                     chatModelBindingMode = CharacterCardChatModelBindingMode.normalize(card.chatModelBindingMode),
                     chatModelConfigId = card.chatModelConfigId?.takeIf { it.isNotBlank() },
                     chatModelIndex = card.chatModelIndex.coerceAtLeast(0),
+                    chatModelId = card.chatModelId,
                     memoryProfileBindingMode = CharacterCardMemoryProfileBindingMode.normalize(card.memoryProfileBindingMode),
                     memoryProfileId = card.memoryProfileId?.takeIf { it.isNotBlank() },
                     toolAccessConfig = card.toolAccessConfig.normalized()

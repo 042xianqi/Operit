@@ -6150,6 +6150,13 @@
     <string name="character_count">%1$d 人のキャラクター</string>
     <string name="attachment_photo">写真</string>
     <string name="attachment_camera">撮影</string>
+    <string name="attachment_menu_direct_input">直接入力</string>
+    <string name="attachment_menu_context_capabilities">コンテキストと機能</string>
+    <string name="attachment_menu_tools">スキルとツールパッケージ</string>
+    <string name="attachment_menu_device_perception">デバイスの現在の状況</string>
+    <string name="attachment_menu_screen_description">現在の画面を画像として添付</string>
+    <string name="attachment_menu_notifications_description">デバイスの現在の通知を読み取る</string>
+    <string name="attachment_menu_location_description">現在地の座標を取得</string>
     <string name="attachment_package_select_title">パッケージを選択</string>
     <string name="attachment_package_empty">利用可能なパッケージはありません</string>
     <string name="attachment_package_search_placeholder">パッケージ名や説明を検索</string>

@@ -1,522 +1,232 @@
 package com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments
 
-import com.ai.assistance.operit.ui.common.oktoast.OKToast
-import com.ai.assistance.operit.ui.theme.script.ThemeScriptPopupPanel
-import com.ai.assistance.operit.ui.theme.script.ThemeScriptPopupHost
-
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DeviceHub
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ScreenshotMonitor
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Search
-import com.ai.assistance.operit.ui.theme.script.ThemeScriptAlertDialog as AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import com.ai.assistance.operit.ui.theme.script.ThemeScriptIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
-import com.ai.assistance.operit.ui.theme.script.text.ThemeOutlinedTextField as OutlinedTextField
 import androidx.compose.material3.Surface
-import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
-import com.ai.assistance.operit.ui.theme.script.ThemeScriptTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.ai.assistance.operit.R
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.images.ChatImagePickerDialog
-import com.ai.assistance.operit.core.tools.runtime.AIToolHandler
-import com.ai.assistance.operit.core.tools.packTool.runtime.PackageManager as ToolPackageManager
-import com.ai.assistance.operit.data.skill.SkillRepository
-import kotlinx.coroutines.launch
-import java.io.File
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.ai.assistance.operit.R
+import com.ai.assistance.operit.ui.common.oktoast.OKToast
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.images.ChatImagePickerDialog
+import com.ai.assistance.operit.ui.theme.script.ComposerMenuMotion
+import com.ai.assistance.operit.ui.theme.script.composerMenuInputGate
+import com.ai.assistance.operit.ui.theme.script.ComposerMenuEntrance
+import com.ai.assistance.operit.ui.theme.script.ThemeScriptPopupHost
+import com.ai.assistance.operit.ui.theme.script.ThemeScriptPopupPanel
+import java.io.File
+import kotlinx.coroutines.launch
+import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 
-/** 简约风格的附件选择器组件 */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun AttachmentSelectorPanel(
-        visible: Boolean,
-        onContinueGeneration: () -> Unit,
-        continueGenerationEnabled: Boolean,
-        onAttachImage: (String) -> Unit,
-        onAttachFile: (String) -> Unit,
-        onAttachScreenContent: () -> Unit,
-        onAttachNotifications: () -> Unit = {},
-        onAttachLocation: () -> Unit = {},
-        onVoiceCall: () -> Unit = {},
-        onAttachMemory: () -> Unit = {},
-        onAttachPackage: (String) -> Unit = {},
-        onTakePhoto: (Uri) -> Unit,
-        userQuery: String = "",
-        onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    val launchCameraCapture = rememberCameraCaptureLauncher(
-        onTakePhoto = onTakePhoto,
-        onDismiss = onDismiss,
-    )
+internal sealed interface AttachmentMenuPlacement {
+    data object Inline : AttachmentMenuPlacement
 
-    var showPackageDialog by remember { mutableStateOf(false) }
-
-    var showImagePicker by remember { mutableStateOf(false) }
-    val filePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris: List<Uri> ->
-        if (uris.isNotEmpty()) {
-            coroutineScope.launch {
-                uris.forEach { uri ->
-                    getAttachmentSource(uri)?.let { path ->
-                        onAttachFile(path)
-                    }
-                }
-                onDismiss()
-            }
-        }
-    }
-
-    // 附件选择面板 - 使用展开动画，从下方向上展开
-    AnimatedVisibility(
-            visible = visible,
-            enter =
-                    expandVertically(
-                            animationSpec = tween(200),
-                            expandFrom = androidx.compose.ui.Alignment.Bottom
-                    ) + fadeIn(),
-            exit =
-                    shrinkVertically(
-                            animationSpec = tween(200),
-                            shrinkTowards = androidx.compose.ui.Alignment.Bottom
-                    ) + fadeOut()
-    ) {
-        Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 1.dp,
-                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-                modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
-                // 顶部指示器
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    HorizontalDivider(
-                            modifier =
-                                    Modifier.width(32.dp)
-                                            .height(3.dp)
-                                            .clip(RoundedCornerShape(1.5.dp)),
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                val panelItems =
-                        listOf(
-                                AttachmentPanelItem(
-                                        icon = Icons.Default.Image,
-                                        label = context.getString(R.string.attachment_photo),
-                                        onClick = { showImagePicker = true }
-                                ),
-                                AttachmentPanelItem(
-                                        icon = Icons.Default.PhotoCamera,
-                                        label = context.getString(R.string.attachment_camera),
-                                        onClick = launchCameraCapture
-                                ),
-                                AttachmentPanelItem(
-                                        icon = Icons.Default.Memory,
-                                        label = context.getString(R.string.attachment_memory),
-                                        onClick = {
-                                            onAttachMemory()
-                                            onDismiss()
-                                        }
-                                ),
-                                AttachmentPanelItem(
-                                        icon = Icons.Default.Description,
-                                        label = context.getString(R.string.attachment_file),
-                                        onClick = { filePickerLauncher.launch(arrayOf("*/*")) }
-                                ),
-                                AttachmentPanelItem(
-                                        icon = Icons.Default.ScreenshotMonitor,
-                                        label = context.getString(R.string.attachment_screen_content),
-                                        onClick = {
-                                            onAttachScreenContent()
-                                            onDismiss()
-                                        }
-                                ),
-                                AttachmentPanelItem(
-                                        icon = Icons.Default.Notifications,
-                                        label = context.getString(R.string.attachment_notifications),
-                                        onClick = {
-                                            onAttachNotifications()
-                                            onDismiss()
-                                        }
-                                ),
-                                AttachmentPanelItem(
-                                        icon = Icons.Default.LocationOn,
-                                        label = context.getString(R.string.attachment_location),
-                                        onClick = {
-                                            onAttachLocation()
-                                            onDismiss()
-                                        }
-                                ),
-                                AttachmentPanelItem(
-                                        icon = Icons.Default.PlayArrow,
-                                        label = context.getString(R.string.chat_continue_generation),
-                                        enabled = continueGenerationEnabled,
-                                        onClick = {
-                                            onDismiss()
-                                            onContinueGeneration()
-                                        }
-                                ),
-                                AttachmentPanelItem(
-                                        icon = Icons.Default.Call,
-                                        label = context.getString(R.string.floating_voice_call),
-                                        onClick = {
-                                            onDismiss()
-                                            onVoiceCall()
-                                        }
-                                ),
-                                AttachmentPanelItem(
-                                        icon = Icons.Default.AutoAwesome,
-                                        label = context.getString(R.string.attachment_package),
-                                        onClick = { showPackageDialog = true }
-                                )
-                        )
-
-                val pages = panelItems.chunked(8).ifEmpty { listOf(emptyList()) }
-                val pagerState = rememberPagerState(pageCount = { pages.size })
-
-                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { pageIndex ->
-                    val pageItems = pages[pageIndex]
-                    val paddedItems = pageItems + List(8 - pageItems.size) { null }
-
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        // 第一行选项
-                        Row(
-                                modifier =
-                                        Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                                                .heightIn(min = 96.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            paddedItems.take(4).forEach { item ->
-                                if (item == null) {
-                                    AttachmentOptionPlaceholder()
-                                } else {
-                                    AttachmentOption(
-                                            icon = item.icon,
-                                            label = item.label,
-                                            onClick = item.onClick,
-                                            enabled = item.enabled
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // 第二行选项
-                        Row(
-                                modifier =
-                                        Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                                                .heightIn(min = 96.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            paddedItems.drop(4).take(4).forEach { item ->
-                                if (item == null) {
-                                    AttachmentOptionPlaceholder()
-                                } else {
-                                    AttachmentOption(
-                                            icon = item.icon,
-                                            label = item.label,
-                                            onClick = item.onClick,
-                                            enabled = item.enabled
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (pages.size > 1) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        repeat(pages.size) { index ->
-                            val selected = index == pagerState.currentPage
-                            Box(
-                                    modifier =
-                                            Modifier.padding(horizontal = 4.dp)
-                                                    .size(if (selected) 7.dp else 6.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                            if (selected)
-                                                                MaterialTheme.colorScheme.primary
-                                                            else
-                                                                MaterialTheme.colorScheme.onSurface.copy(
-                                                                        alpha = 0.2f
-                                                                )
-                                                    )
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (showImagePicker) {
-        ChatImagePickerDialog(
-            onDismiss = { showImagePicker = false },
-            onImagesSelected = { uris ->
-                uris.forEach { onAttachImage(it.toString()) }
-                showImagePicker = false
-                onDismiss()
-            },
-        )
-    }
-    // 包选择对话框
-    PackageSelectorDialog(
-        visible = showPackageDialog,
-        onDismiss = { showPackageDialog = false },
-        onPackageSelected = { packageName ->
-            onAttachPackage(packageName)
-            showPackageDialog = false
-            onDismiss()
-        }
-    )
+    data class Popup(
+        val containerColor: Color,
+        val embedded: Boolean = false,
+    ) : AttachmentMenuPlacement
 }
+
+private enum class AttachmentMenuPage { Home, DeviceContext, Packages }
+
 @Composable
-fun AttachmentSelectorPopupPanel(
-        visible: Boolean,
-        containerColor: Color,
-        onContinueGeneration: () -> Unit,
-        continueGenerationEnabled: Boolean,
-        onAttachImage: (String) -> Unit,
-        onAttachFile: (String) -> Unit,
-        onAttachScreenContent: () -> Unit,
-        onAttachNotifications: () -> Unit = {},
-        onAttachLocation: () -> Unit = {},
-        onVoiceCall: () -> Unit = {},
-        onAttachMemory: () -> Unit = {},
-        onAttachPackage: (String) -> Unit = {},
-        onTakePhoto: (Uri) -> Unit,
-        embedded: Boolean = false,
-        onDismiss: () -> Unit
+internal fun AttachmentSelector(
+    menuMotion: ComposerMenuMotion,
+    placement: AttachmentMenuPlacement,
+    onContinueGeneration: () -> Unit,
+    continueGenerationEnabled: Boolean,
+    onAttachImage: (String) -> Unit,
+    onAttachFile: (String) -> Unit,
+    onAttachScreenContent: () -> Unit,
+    onAttachNotifications: () -> Unit = {},
+    onAttachLocation: () -> Unit = {},
+    onVoiceCall: () -> Unit = {},
+    onAttachMemory: () -> Unit = {},
+    onAttachPackage: (String) -> Unit = {},
+    onTakePhoto: (Uri) -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    if (!visible) return
+    if (placement is AttachmentMenuPlacement.Popup && !menuMotion.mounted) return
 
-    val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    val launchCameraCapture = rememberCameraCaptureLauncher(
-            onTakePhoto = onTakePhoto,
-            onDismiss = onDismiss,
-    )
-
-    var showPackageDialog by remember { mutableStateOf(false) }
-
+    var page by remember { mutableStateOf(AttachmentMenuPage.Home) }
     var showImagePicker by remember { mutableStateOf(false) }
-    val filePickerLauncher = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris: List<Uri> ->
+    val scope = rememberCoroutineScope()
+    val launchCamera = rememberCameraCaptureLauncher(onTakePhoto, onDismiss)
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
-            coroutineScope.launch {
-                uris.forEach { uri ->
-                    getAttachmentSource(uri)?.let { path ->
-                        onAttachFile(path)
-                    }
-                }
+            scope.launch {
+                uris.forEach { uri -> getAttachmentSource(uri)?.let(onAttachFile) }
                 onDismiss()
             }
         }
     }
-
-    val panelItems =
-            listOf(
-                    AttachmentPanelItem(
-                            icon = Icons.Default.Image,
-                            label = context.getString(R.string.attachment_photo),
-                            onClick = { showImagePicker = true }
-                    ),
-                    AttachmentPanelItem(
-                            icon = Icons.Default.PhotoCamera,
-                            label = context.getString(R.string.attachment_camera),
-                            onClick = launchCameraCapture
-                    ),
-                    AttachmentPanelItem(
-                            icon = Icons.Default.Memory,
-                            label = context.getString(R.string.attachment_memory),
-                            onClick = {
-                                onAttachMemory()
-                                onDismiss()
-                            }
-                    ),
-                    AttachmentPanelItem(
-                            icon = Icons.Default.Description,
-                            label = context.getString(R.string.attachment_file),
-                            onClick = { filePickerLauncher.launch(arrayOf("*/*")) }
-                    ),
-                    AttachmentPanelItem(
-                            icon = Icons.Default.ScreenshotMonitor,
-                            label = context.getString(R.string.attachment_screen_content),
-                            onClick = {
-                                onAttachScreenContent()
-                                onDismiss()
-                            }
-                    ),
-                    AttachmentPanelItem(
-                            icon = Icons.Default.Notifications,
-                            label = context.getString(R.string.attachment_notifications),
-                            onClick = {
-                                onAttachNotifications()
-                                onDismiss()
-                            }
-                    ),
-                    AttachmentPanelItem(
-                            icon = Icons.Default.LocationOn,
-                            label = context.getString(R.string.attachment_location),
-                            onClick = {
-                                onAttachLocation()
-                                onDismiss()
-                            }
-                    ),
-                    AttachmentPanelItem(
-                            icon = Icons.Default.PlayArrow,
-                            label = context.getString(R.string.chat_continue_generation),
-                            enabled = continueGenerationEnabled,
-                            onClick = {
-                                onDismiss()
-                                onContinueGeneration()
-                            }
-                    ),
-                    AttachmentPanelItem(
-                            icon = Icons.Default.Call,
-                            label = context.getString(R.string.floating_voice_call),
-                            onClick = {
-                                onDismiss()
-                                onVoiceCall()
-                            }
-                    ),
-                    AttachmentPanelItem(
-                            icon = Icons.Default.AutoAwesome,
-                            label = context.getString(R.string.attachment_package),
-                            onClick = { showPackageDialog = true }
-                    )
+    val onBack: () -> Unit = {
+        if (menuMotion.isInteractive) {
+            if (page == AttachmentMenuPage.Home) onDismiss() else page = AttachmentMenuPage.Home
+        }
+    }
+    val menuContent: @Composable () -> Unit = {
+        when (page) {
+            AttachmentMenuPage.Home -> AttachmentMenuHome(
+                onFile = { filePicker.launch(arrayOf("*/*")) },
+                onPhoto = { showImagePicker = true },
+                onCamera = launchCamera,
+                onMemory = {
+                    onAttachMemory()
+                    onDismiss()
+                },
+                onPackages = { page = AttachmentMenuPage.Packages },
+                onDeviceContext = { page = AttachmentMenuPage.DeviceContext },
+                continueGenerationEnabled = continueGenerationEnabled,
+                onContinueGeneration = {
+                    onDismiss()
+                    onContinueGeneration()
+                },
+                onVoiceCall = {
+                    onDismiss()
+                    onVoiceCall()
+                },
             )
+            AttachmentMenuPage.DeviceContext -> DeviceContextMenu(
+                onBack = onBack,
+                onScreenContent = {
+                    onAttachScreenContent()
+                    onDismiss()
+                },
+                onNotifications = {
+                    onAttachNotifications()
+                    onDismiss()
+                },
+                onLocation = {
+                    onAttachLocation()
+                    onDismiss()
+                },
+            )
+            AttachmentMenuPage.Packages -> Column(Modifier.fillMaxWidth().padding(8.dp)) {
+                AttachmentSubpageHeader(stringResource(R.string.attachment_menu_tools), onBack)
+                AttachmentPackageList(onPackageSelected = { name ->
+                    onAttachPackage(name)
+                    onDismiss()
+                })
+            }
+        }
+    }
 
-    ThemeScriptPopupHost(embedded = embedded, onDismiss = onDismiss) {
-        Box(
-                modifier =
-                        Modifier.fillMaxSize()
-                                .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = onDismiss
-                                ),
-                contentAlignment = Alignment.BottomEnd
-        ) {
-            ThemeScriptPopupPanel(
-                    surfaceId = "attachmentMenu",
-                    containerColor = containerColor,
-                    modifier =
-                            Modifier.width(200.dp)
-                                    .heightIn(max = 420.dp)
-                                    .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            onClick = {}
-                                    )
+    when (placement) {
+        AttachmentMenuPlacement.Inline -> {
+            BackHandler(enabled = menuMotion.mounted, onBack = onBack)
+            LaunchedEffect(menuMotion.expanded) {
+                if (menuMotion.expanded) page = AttachmentMenuPage.Home
+            }
+            // 经典布局保留输入区占位过渡，弹性缩放作用于绘制层。
+            menuMotion.transition.AnimatedVisibility(
+                visible = { it },
+                enter = expandVertically(tween(200), expandFrom = Alignment.Bottom, clip = false),
+                exit = shrinkVertically(tween(200), shrinkTowards = Alignment.Bottom, clip = false) + fadeOut(),
             ) {
-                Column(
-                        modifier =
-                                Modifier.fillMaxWidth()
-                                        .padding(vertical = 4.dp)
-                                        .verticalScroll(rememberScrollState())
-                ) {
-                    panelItems.forEach { item ->
-                        Row(
-                                modifier =
-                                        Modifier.fillMaxWidth()
-                                                .height(36.dp)
-                                                .clickable(enabled = item.enabled, onClick = item.onClick)
-                                                .alpha(if (item.enabled) 1f else 0.38f)
-                                                .padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                    imageVector = item.icon,
-                                    contentDescription = item.label,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                    text = item.label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
+                ComposerMenuEntrance(menuMotion) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).composerMenuInputGate(menuMotion),
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 1.dp,
+                        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+                        content = menuContent,
+                    )
                 }
+            }
+        }
+        is AttachmentMenuPlacement.Popup -> ThemeScriptPopupHost(embedded = placement.embedded, onDismiss = onBack) {
+            Box(Modifier.fillMaxSize().imePadding().composerMenuInputGate(menuMotion)) {
+                // 面板在遮罩上方，背景点击关闭菜单，子页返回只改变面板内容。
+                Spacer(
+                    Modifier.matchParentSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { if (menuMotion.isInteractive) onDismiss() },
+                        )
+                        .clearAndSetSemantics {},
+                )
+                ThemeScriptPopupPanel(
+                    surfaceId = "attachmentMenu",
+                    containerColor = placement.containerColor,
+                    // 保留面板空白区域的命中，触摸事件仍能到达行和搜索框。
+                    modifier = Modifier.width(272.dp).heightIn(max = 320.dp).pointerInput(Unit) {},
+                    menuMotion = menuMotion,
+                    defaultShape = RoundedCornerShape(14.dp),
+                    content = menuContent,
+                )
             }
         }
     }
@@ -531,37 +241,259 @@ fun AttachmentSelectorPopupPanel(
             },
         )
     }
-    // 包选择对话框
-    PackageSelectorDialog(
-        visible = showPackageDialog,
-        onDismiss = { showPackageDialog = false },
-        onPackageSelected = { packageName ->
-            onAttachPackage(packageName)
-            showPackageDialog = false
-            onDismiss()
+}
+
+private data class AttachmentInputTile(val icon: ImageVector, val label: String, val onClick: () -> Unit)
+
+@Composable
+private fun AttachmentMenuHome(
+    onFile: () -> Unit,
+    onPhoto: () -> Unit,
+    onCamera: () -> Unit,
+    onMemory: () -> Unit,
+    onPackages: () -> Unit,
+    onDeviceContext: () -> Unit,
+    continueGenerationEnabled: Boolean,
+    onContinueGeneration: () -> Unit,
+    onVoiceCall: () -> Unit,
+) {
+    val inputTiles = listOf(
+        AttachmentInputTile(Icons.Default.Description, stringResource(R.string.attachment_file), onFile),
+        AttachmentInputTile(Icons.Default.Image, stringResource(R.string.attachment_photo), onPhoto),
+        AttachmentInputTile(Icons.Default.PhotoCamera, stringResource(R.string.attachment_camera), onCamera),
+        AttachmentInputTile(Icons.Default.Memory, stringResource(R.string.attachment_memory), onMemory),
+    )
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        AttachmentSectionLabel(stringResource(R.string.attachment_menu_direct_input))
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // 窄窗口分成两行，给每个卡片保留足够的触控宽度。
+            val columnCount = if (maxWidth >= 210.dp) 4 else 2
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                inputTiles.chunked(columnCount).forEach { tiles ->
+                    Row(
+                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        tiles.forEach { tile ->
+                            AttachmentInputCard(tile, Modifier.weight(1f).fillMaxHeight())
+                        }
+                    }
+                }
+            }
         }
+        Spacer(Modifier.height(2.dp))
+        AttachmentSectionLabel(stringResource(R.string.attachment_menu_context_capabilities))
+        AttachmentMenuRow(
+            icon = Icons.Default.AutoAwesome,
+            title = stringResource(R.string.attachment_menu_tools),
+            subtitle = "${stringResource(R.string.attachment_package)} · ${stringResource(R.string.package_tab_skills)} · MCP",
+            accented = true,
+            onClick = onPackages,
+            trailing = { AttachmentChevron() },
+        )
+        AttachmentMenuRow(
+            icon = Icons.Default.DeviceHub,
+            title = stringResource(R.string.attachment_menu_device_perception),
+            subtitle = listOf(
+                stringResource(R.string.attachment_screen_content),
+                stringResource(R.string.attachment_notifications),
+                stringResource(R.string.attachment_location),
+            ).joinToString(" · "),
+            onClick = onDeviceContext,
+            trailing = { AttachmentChevron() },
+        )
+        HorizontalDivider(Modifier.padding(horizontal = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            AttachmentQuickAction(
+                icon = Icons.Default.PlayArrow,
+                title = stringResource(R.string.chat_continue_generation),
+                modifier = Modifier.weight(1f),
+                enabled = continueGenerationEnabled,
+                onClick = onContinueGeneration,
+            )
+            AttachmentQuickAction(
+                icon = Icons.Default.Call,
+                title = stringResource(R.string.floating_voice_call),
+                modifier = Modifier.weight(1f),
+                enabled = true,
+                onClick = onVoiceCall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AttachmentSectionLabel(title: String) {
+    Text(
+        text = title,
+        modifier = Modifier.padding(start = 6.dp, top = 2.dp, bottom = 2.dp).semantics { heading() },
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
-private data class AttachmentPanelItem(
-        val icon: ImageVector,
-        val label: String,
-        val onClick: () -> Unit,
-        val enabled: Boolean = true
-)
-
-private enum class AttachmentPackageKind {
-    PACKAGE,
-    SKILL,
-    MCP
+@Composable
+private fun AttachmentInputCard(tile: AttachmentInputTile, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier.heightIn(min = 64.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.onSurface.copy(alpha = 0.05f))
+            .clickable(role = Role.Button, onClick = tile.onClick)
+            .padding(horizontal = 3.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+    ) {
+        Icon(tile.icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(22.dp))
+        Text(
+            text = tile.label,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurface,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
-private data class AttachmentPackageOption(
-        val packageName: String,
-        val title: String,
-        val description: String,
-        val kind: AttachmentPackageKind
-)
+@Composable
+private fun AttachmentQuickAction(
+    icon: ImageVector,
+    title: String,
+    modifier: Modifier,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val labelColor = if (enabled) colors.onSurfaceVariant else colors.onSurface.copy(alpha = 0.38f)
+    Row(
+        modifier.heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = labelColor, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(title, style = MaterialTheme.typography.labelMedium, color = labelColor)
+    }
+}
+
+@Composable
+private fun DeviceContextMenu(
+    onBack: () -> Unit,
+    onScreenContent: () -> Unit,
+    onNotifications: () -> Unit,
+    onLocation: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(8.dp)) {
+        AttachmentSubpageHeader(stringResource(R.string.attachment_menu_device_perception), onBack)
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            AttachmentMenuRow(
+                icon = Icons.Default.ScreenshotMonitor,
+                title = stringResource(R.string.attachment_screen_content),
+                subtitle = stringResource(R.string.attachment_menu_screen_description),
+                onClick = onScreenContent,
+            )
+            AttachmentMenuRow(
+                icon = Icons.Default.Notifications,
+                title = stringResource(R.string.attachment_notifications),
+                subtitle = stringResource(R.string.attachment_menu_notifications_description),
+                onClick = onNotifications,
+            )
+            AttachmentMenuRow(
+                icon = Icons.Default.LocationOn,
+                title = stringResource(R.string.attachment_location),
+                subtitle = stringResource(R.string.attachment_menu_location_description),
+                onClick = onLocation,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AttachmentSubpageHeader(title: String, onBack: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(end = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button, onClick = onBack)
+                .padding(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = colors.primary,
+                modifier = Modifier.size(16.dp))
+            Text(stringResource(R.string.back), style = MaterialTheme.typography.labelLarge, color = colors.primary)
+        }
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.onSurface,
+            textAlign = TextAlign.End,
+        )
+    }
+}
+
+@Composable
+private fun AttachmentChevron() {
+    Icon(
+        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        contentDescription = null,
+        modifier = Modifier.size(18.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+internal fun AttachmentMenuRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String?,
+    onClick: () -> Unit,
+    accented: Boolean = false,
+    titleMaxLines: Int = 2,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(
+                if (accented) colors.primary.copy(alpha = 0.14f) else colors.onSurface.copy(alpha = 0.08f),
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp),
+                tint = if (accented) colors.primary else colors.onSurfaceVariant)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface,
+                maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        trailing?.invoke()
+    }
+}
 
 @Composable
 private fun rememberCameraCaptureLauncher(
@@ -630,269 +562,5 @@ private fun getAttachmentSource(uri: Uri): String? {
         "file" -> uri.path
         "content" -> uri.toString()
         else -> null
-    }
-}
-
-/** 简约的附件选项组件 */
-@Composable
-private fun AttachmentOption(icon: ImageVector, label: String, onClick: () -> Unit, enabled: Boolean = true) {
-    Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier =
-                    Modifier.clickable(enabled = enabled, onClick = onClick)
-                            .alpha(if (enabled) 1f else 0.38f)
-                            .width(70.dp)
-                            .padding(horizontal = 8.dp, vertical = 8.dp)
-    ) {
-        // 图标区域 - 改为圆角方形
-        Box(
-                modifier =
-                        Modifier.size(56.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                        MaterialTheme.colorScheme.secondaryContainer.copy(
-                                                alpha = 0.7f
-                                        )
-                                ),
-                contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // 标签
-        Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun AttachmentOptionPlaceholder() {
-    Spacer(modifier = Modifier.width(70.dp).padding(horizontal = 8.dp, vertical = 8.dp))
-}
-
-/** 包选择对话框 */
-@Composable
-fun PackageSelectorDialog(
-        visible: Boolean,
-        onDismiss: () -> Unit,
-        onPackageSelected: (String) -> Unit
-) {
-    if (!visible) return
-
-    val context = LocalContext.current
-    val toolHandler = remember { AIToolHandler.getInstance(context.applicationContext) }
-    val packageManager = remember {
-        ToolPackageManager.getInstance(context.applicationContext, toolHandler)
-    }
-    val skillRepository = remember { SkillRepository.getInstance(context.applicationContext) }
-    var packageOptions by remember { mutableStateOf<List<AttachmentPackageOption>>(emptyList()) }
-    var searchQuery by remember { mutableStateOf("") }
-    val filteredPackageOptions =
-            remember(packageOptions, searchQuery) {
-                val query = searchQuery.trim()
-                if (query.isEmpty()) {
-                    packageOptions
-                } else {
-                    packageOptions.filter { option ->
-                        option.title.contains(query, ignoreCase = true) ||
-                            option.packageName.contains(query, ignoreCase = true) ||
-                            option.description.contains(query, ignoreCase = true)
-                    }
-                }
-            }
-
-    LaunchedEffect(visible) {
-        if (visible) {
-            searchQuery = ""
-            packageOptions =
-                buildAttachmentPackageOptions(
-                    context = context.applicationContext,
-                    packageManager = packageManager,
-                    skillRepository = skillRepository
-                )
-        }
-    }
-
-    AlertDialog(
-            onDismissRequest = onDismiss,
-            title = {
-                Text(
-                        text = context.getString(R.string.attachment_package_select_title),
-                        style = MaterialTheme.typography.titleMedium
-                )
-            },
-            text = {
-                if (packageOptions.isEmpty()) {
-                    Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                            contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                                text = context.getString(R.string.attachment_package_empty),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                } else {
-                    Column(
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState())
-                    ) {
-                        OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                singleLine = true,
-                                placeholder = {
-                                    Text(context.getString(R.string.attachment_package_search_placeholder))
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                            imageVector = Icons.Default.Search,
-                                            contentDescription = context.getString(R.string.search)
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (searchQuery.isNotEmpty()) {
-                                        IconButton(onClick = { searchQuery = "" }) {
-                                            Icon(
-                                                    imageVector = Icons.Default.Clear,
-                                                    contentDescription = context.getString(R.string.clear_search)
-                                            )
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
-                        )
-
-                        if (filteredPackageOptions.isEmpty()) {
-                            Box(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                                    contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                        text = context.getString(R.string.attachment_package_search_empty),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else {
-                            filteredPackageOptions.forEach { option ->
-                                Surface(
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = Color.Transparent,
-                                        onClick = { onPackageSelected(option.packageName) }
-                                ) {
-                                    Row(
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                                imageVector = Icons.Default.AutoAwesome,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(20.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                    text = option.title,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Text(
-                                                    text = buildAttachmentPackageSubtitle(option),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = onDismiss) {
-                    Text(context.getString(R.string.cancel))
-                }
-            }
-    )
-}
-
-private fun buildAttachmentPackageOptions(
-        context: Context,
-        packageManager: ToolPackageManager,
-        skillRepository: SkillRepository
-): List<AttachmentPackageOption> {
-    val options = linkedMapOf<String, AttachmentPackageOption>()
-
-    packageManager.getAvailablePackages().toSortedMap().forEach { (packageName, toolPackage) ->
-        if (packageManager.isToolPkgContainer(packageName)) {
-            return@forEach
-        }
-        options.putIfAbsent(
-                packageName,
-                AttachmentPackageOption(
-                        packageName = packageName,
-                        title = toolPackage.displayName.resolve(context).ifBlank { packageName },
-                        description = toolPackage.description.resolve(context),
-                        kind = AttachmentPackageKind.PACKAGE
-                )
-        )
-    }
-
-    skillRepository.getAiVisibleSkillPackages().toSortedMap().forEach { (skillName, skillPackage) ->
-        options.putIfAbsent(
-                skillName,
-                AttachmentPackageOption(
-                        packageName = skillName,
-                        title = skillName,
-                        description = skillPackage.description,
-                        kind = AttachmentPackageKind.SKILL
-                )
-        )
-    }
-
-    packageManager.getAvailableServerPackages().toSortedMap().forEach { (serverName, serverConfig) ->
-        options.putIfAbsent(
-                serverName,
-                AttachmentPackageOption(
-                        packageName = serverName,
-                        title = serverConfig.name.ifBlank { serverName },
-                        description = serverConfig.description,
-                        kind = AttachmentPackageKind.MCP
-                )
-        )
-    }
-
-    return options.values.toList()
-}
-
-private fun buildAttachmentPackageSubtitle(option: AttachmentPackageOption): String {
-    val typeLabel =
-            when (option.kind) {
-                AttachmentPackageKind.PACKAGE -> "包"
-                AttachmentPackageKind.SKILL -> "技能"
-                AttachmentPackageKind.MCP -> "MCP"
-            }
-    return if (option.description.isBlank()) {
-        typeLabel
-    } else {
-        "$typeLabel · ${option.description}"
     }
 }

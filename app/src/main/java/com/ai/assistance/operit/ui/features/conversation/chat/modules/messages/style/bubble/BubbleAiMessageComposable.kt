@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.style.bubble
 
+import com.ai.assistance.operit.ui.theme.script.text.LocalAiMessageTextDecorators
 import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 import com.ai.assistance.operit.ui.theme.script.themeScriptShape
 import com.ai.assistance.operit.ui.theme.script.themeScriptFill
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assistant
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -413,51 +415,53 @@ fun BubbleAiMessageComposable(
                             Modifier.widthIn(max = maxBubbleWidth).defaultMinSize(minHeight = 44.dp)
                         }
                     val renderContent: @Composable () -> Unit = {
-                        key(message.timestamp) {
-                            val stream = if (LocalMarkdownRenderFragment.current != null) null else rememberRevisableTextStream(message.contentStream)
-                            if (stream != null) {
-                                StreamMarkdownChunkRenderer(
-                                    markdownStream = stream,
-                                    textColor = themedTextColor,
-                                    backgroundColor = effectiveBackgroundColor,
-                                    onLinkClick = rememberedOnLinkClick,
-                                    xmlRenderer = xmlRenderer,
-                                    nodeGrouper = nodeGrouper,
-                                    enableDialogs = enableDialogs,
-                                    modifier =
-                                        Modifier.padding(
-                                            start = bubbleContentPaddingLeft.dp,
-                                            // 气泡内部保持上下对称；过程与正文的距离由外层时间线控制。
-                                            top = if (slice?.shellFirst != false) 12.dp else 0.dp,
-                                            end = bubbleContentPaddingRight.dp,
-                                            bottom = if (slice?.shellLast != false) 12.dp else 0.dp,
-                                    ),
-                                    state = rendererState,
-                                    fillMaxWidth = shouldUseExpandedBubbleLayout,
-                                )
-                            } else {
-                                StreamMarkdownRenderer(
-                                    sections = rememberDisplayMessageSections(message),
-                                    collapseCompletedProcess = collapseCompletedProcess,
-                                    responseDurationMs = (message.waitDurationMs + message.outputDurationMs).coerceAtLeast(0L),
-                                    showThinkingProcess = effectiveShowThinkingProcess,
-                                    textColor = themedTextColor,
-                                    backgroundColor = effectiveBackgroundColor,
-                                    onLinkClick = rememberedOnLinkClick,
-                                    xmlRenderer = xmlRenderer,
-                                    nodeGrouper = nodeGrouper,
-                                    enableDialogs = enableDialogs,
-                                    modifier =
-                                        Modifier.padding(
-                                            start = bubbleContentPaddingLeft.dp,
-                                            // 气泡内部保持上下对称；过程与正文的距离由外层时间线控制。
-                                            top = if (slice?.shellFirst != false) 12.dp else 0.dp,
-                                            end = bubbleContentPaddingRight.dp,
-                                            bottom = if (slice?.shellLast != false) 12.dp else 0.dp,
-                                    ),
-                                    state = rendererState,
-                                    fillMaxWidth = shouldUseExpandedBubbleLayout,
-                                )
+                        CompositionLocalProvider(LocalAiMessageTextDecorators provides true) {
+                            key(message.timestamp) {
+                                val stream = if (LocalMarkdownRenderFragment.current != null) null else rememberRevisableTextStream(message.contentStream)
+                                if (stream != null) {
+                                    StreamMarkdownChunkRenderer(
+                                        markdownStream = stream,
+                                        textColor = themedTextColor,
+                                        backgroundColor = effectiveBackgroundColor,
+                                        onLinkClick = rememberedOnLinkClick,
+                                        xmlRenderer = xmlRenderer,
+                                        nodeGrouper = nodeGrouper,
+                                        enableDialogs = enableDialogs,
+                                        modifier =
+                                            Modifier.padding(
+                                                start = bubbleContentPaddingLeft.dp,
+                                                // 气泡内部保持上下对称；过程与正文的距离由外层时间线控制。
+                                                top = if (slice?.shellFirst != false) 12.dp else 0.dp,
+                                                end = bubbleContentPaddingRight.dp,
+                                                bottom = if (slice?.shellLast != false) 12.dp else 0.dp,
+                                        ),
+                                        state = rendererState,
+                                        fillMaxWidth = shouldUseExpandedBubbleLayout,
+                                    )
+                                } else {
+                                    StreamMarkdownRenderer(
+                                        sections = rememberDisplayMessageSections(message),
+                                        collapseCompletedProcess = collapseCompletedProcess,
+                                        responseDurationMs = (message.waitDurationMs + message.outputDurationMs).coerceAtLeast(0L),
+                                        showThinkingProcess = effectiveShowThinkingProcess,
+                                        textColor = themedTextColor,
+                                        backgroundColor = effectiveBackgroundColor,
+                                        onLinkClick = rememberedOnLinkClick,
+                                        xmlRenderer = xmlRenderer,
+                                        nodeGrouper = nodeGrouper,
+                                        enableDialogs = enableDialogs,
+                                        modifier =
+                                            Modifier.padding(
+                                                start = bubbleContentPaddingLeft.dp,
+                                                // 气泡内部保持上下对称；过程与正文的距离由外层时间线控制。
+                                                top = if (slice?.shellFirst != false) 12.dp else 0.dp,
+                                                end = bubbleContentPaddingRight.dp,
+                                                bottom = if (slice?.shellLast != false) 12.dp else 0.dp,
+                                        ),
+                                        state = rendererState,
+                                        fillMaxWidth = shouldUseExpandedBubbleLayout,
+                                    )
+                                }
                             }
                         }
                     }
@@ -641,53 +645,55 @@ fun BubbleAiMessageComposable(
                     val renderContent: @Composable () -> Unit = {
                         // 使用 message.timestamp 作为 key，确保在重组期间，
                         // 只要是同一条消息，StreamMarkdownRenderer就不会被销毁和重建。
-                        key(message.timestamp) {
-                            val stream = if (LocalMarkdownRenderFragment.current != null) null else rememberRevisableTextStream(message.contentStream)
-                            if (stream != null) {
-                                StreamMarkdownChunkRenderer(
-                                    markdownStream = stream,
-                                    textColor = themedTextColor,
-                                    backgroundColor = effectiveBackgroundColor,
-                                    onLinkClick = rememberedOnLinkClick,
-                                    xmlRenderer = xmlRenderer,
-                                    nodeGrouper = nodeGrouper,
-                                    enableDialogs = enableDialogs,
-                                    modifier =
-                                        Modifier.padding(
-                                            start = bubbleContentPaddingLeft.dp,
-                                            // 气泡内部保持上下对称；过程与正文的距离由外层时间线控制。
-                                            top = if (slice?.shellFirst != false) 12.dp else 0.dp,
-                                            end = bubbleContentPaddingRight.dp,
-                                            bottom = if (slice?.shellLast != false) 12.dp else 0.dp,
-                                    ),
-                                    state = rendererState,
-                                    fillMaxWidth = shouldUseExpandedBubbleLayout,
-                                )
-                            } else {
-                                // 对于已完成的静态消息，使用 content 参数的渲染器以支持Markdown
-                                // 共享相同的state，避免重新计算nodes等状态
-                                StreamMarkdownRenderer(
-                                    sections = rememberDisplayMessageSections(message),
-                                    collapseCompletedProcess = collapseCompletedProcess,
-                                    responseDurationMs = (message.waitDurationMs + message.outputDurationMs).coerceAtLeast(0L),
-                                    showThinkingProcess = effectiveShowThinkingProcess,
-                                    textColor = themedTextColor,
-                                    backgroundColor = effectiveBackgroundColor,
-                                    onLinkClick = rememberedOnLinkClick,
-                                    xmlRenderer = xmlRenderer,
-                                    nodeGrouper = nodeGrouper,
-                                    enableDialogs = enableDialogs,
-                                    modifier =
-                                        Modifier.padding(
-                                            start = bubbleContentPaddingLeft.dp,
-                                            // 气泡内部保持上下对称；过程与正文的距离由外层时间线控制。
-                                            top = if (slice?.shellFirst != false) 12.dp else 0.dp,
-                                            end = bubbleContentPaddingRight.dp,
-                                            bottom = if (slice?.shellLast != false) 12.dp else 0.dp,
-                                    ),
-                                    state = rendererState,
-                                    fillMaxWidth = shouldUseExpandedBubbleLayout,
-                                )
+                        CompositionLocalProvider(LocalAiMessageTextDecorators provides true) {
+                            key(message.timestamp) {
+                                val stream = if (LocalMarkdownRenderFragment.current != null) null else rememberRevisableTextStream(message.contentStream)
+                                if (stream != null) {
+                                    StreamMarkdownChunkRenderer(
+                                        markdownStream = stream,
+                                        textColor = themedTextColor,
+                                        backgroundColor = effectiveBackgroundColor,
+                                        onLinkClick = rememberedOnLinkClick,
+                                        xmlRenderer = xmlRenderer,
+                                        nodeGrouper = nodeGrouper,
+                                        enableDialogs = enableDialogs,
+                                        modifier =
+                                            Modifier.padding(
+                                                start = bubbleContentPaddingLeft.dp,
+                                                // 气泡内部保持上下对称；过程与正文的距离由外层时间线控制。
+                                                top = if (slice?.shellFirst != false) 12.dp else 0.dp,
+                                                end = bubbleContentPaddingRight.dp,
+                                                bottom = if (slice?.shellLast != false) 12.dp else 0.dp,
+                                        ),
+                                        state = rendererState,
+                                        fillMaxWidth = shouldUseExpandedBubbleLayout,
+                                    )
+                                } else {
+                                    // 对于已完成的静态消息，使用 content 参数的渲染器以支持Markdown
+                                    // 共享相同的state，避免重新计算nodes等状态
+                                    StreamMarkdownRenderer(
+                                        sections = rememberDisplayMessageSections(message),
+                                        collapseCompletedProcess = collapseCompletedProcess,
+                                        responseDurationMs = (message.waitDurationMs + message.outputDurationMs).coerceAtLeast(0L),
+                                        showThinkingProcess = effectiveShowThinkingProcess,
+                                        textColor = themedTextColor,
+                                        backgroundColor = effectiveBackgroundColor,
+                                        onLinkClick = rememberedOnLinkClick,
+                                        xmlRenderer = xmlRenderer,
+                                        nodeGrouper = nodeGrouper,
+                                        enableDialogs = enableDialogs,
+                                        modifier =
+                                            Modifier.padding(
+                                                start = bubbleContentPaddingLeft.dp,
+                                                // 气泡内部保持上下对称；过程与正文的距离由外层时间线控制。
+                                                top = if (slice?.shellFirst != false) 12.dp else 0.dp,
+                                                end = bubbleContentPaddingRight.dp,
+                                                bottom = if (slice?.shellLast != false) 12.dp else 0.dp,
+                                        ),
+                                        state = rendererState,
+                                        fillMaxWidth = shouldUseExpandedBubbleLayout,
+                                    )
+                                }
                             }
                         }
                     }

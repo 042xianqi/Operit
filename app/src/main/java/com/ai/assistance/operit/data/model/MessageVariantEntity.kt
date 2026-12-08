@@ -76,7 +76,7 @@ data class MessageVariantEntity(
                 chatId = chatId,
                 messageTimestamp = messageTimestamp,
                 variantIndex = variantIndex,
-                sections = MessageSectionStorage.encode(sections),
+                sections = MessageSectionStorage.encodeForDatabase(sections),
                 searchText = MessageSectionCodec.searchText(sections),
                 roleName = message.roleName,
                 provider = message.provider,

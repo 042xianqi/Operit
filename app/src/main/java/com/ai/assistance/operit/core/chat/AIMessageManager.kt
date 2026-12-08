@@ -366,6 +366,7 @@ object AIMessageManager {
         disableWarning: Boolean = false,
         historyOnly: Boolean = false,
         onVoiceMessageResolved: suspend (VoiceMessageData, VoiceAnalysis) -> Unit = { _, _ -> },
+        chatModelIdOverride: String? = null,
     ): SharedStream<String> {
         val totalStartTime = messageTimingNow()
         val voiceNormalizedMessage = VoiceMessageMarkup.toRequestContent(messageContent)
@@ -479,6 +480,7 @@ object AIMessageManager {
                     notifyReplyOverride = notifyReplyOverride,
                     chatModelConfigIdOverride = chatModelConfigIdOverride,
                     chatModelIndexOverride = chatModelIndexOverride,
+                    chatModelIdOverride = chatModelIdOverride,
                     memorySpaceIdOverride = memorySpaceIdOverride,
                     disableWarning = disableWarning,
                     historyOnly = historyOnly,

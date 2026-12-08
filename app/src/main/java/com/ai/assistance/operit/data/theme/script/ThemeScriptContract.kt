@@ -147,7 +147,7 @@ object ThemeScriptContract {
         }
     }
 
-    private fun validateGradient(gradient: ThemeGradient, path: ThemeJsonPath) {
+    internal fun validateGradient(gradient: ThemeGradient, path: ThemeJsonPath) {
         ensure(path + "stops", gradient.stops.size in 2..16, "Gradients require 2..16 color stops")
         gradient.stops.zipWithNext().forEachIndexed { index, (a, b) ->
             ensure(path + listOf("stops", (index + 1).toString(), "offset"), a.offset < b.offset, "Gradient stops must strictly increase")

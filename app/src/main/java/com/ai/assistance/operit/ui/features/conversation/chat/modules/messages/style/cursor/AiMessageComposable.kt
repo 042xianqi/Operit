@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.style.cursor
 
 import com.ai.assistance.operit.ui.theme.script.text.ThemeTypographyScope
+import com.ai.assistance.operit.ui.theme.script.text.LocalAiMessageTextDecorators
 import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 import com.ai.assistance.operit.ui.theme.script.themeScriptMessageFraction
 import com.ai.assistance.operit.ui.theme.script.themeScriptShape
@@ -22,6 +23,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -208,39 +210,41 @@ fun AiMessageComposable(
         // 使用 message.timestamp 作为 key，确保在重组期间，
         // 只要是同一条消息，StreamMarkdownRenderer就不会被销毁和重建。
         // 这可以防止流被不必要地取消，保证了渲染的连续性。
-        key(message.timestamp) {
-            val streamToRender = if (LocalMarkdownRenderFragment.current != null) null else rememberRevisableTextStream(overrideStream ?: message.contentStream)
-            if (streamToRender != null) {
-                // 对于正在流式传输的消息，使用流式渲染器
-                // 保留上游增量块，避免显示层再次逐字符转发。
-                StreamMarkdownChunkRenderer(
-                    markdownStream = streamToRender,
-                    textColor = themedTextColor,
-                    backgroundColor = backgroundColor,
-                    onLinkClick = rememberedOnLinkClick,
-                    xmlRenderer = xmlRenderer,
-                    nodeGrouper = nodeGrouper,
-                    enableDialogs = enableDialogs,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = if (waifuLayout == null) 16.dp else 0.dp),
-                    state = rendererState,
-                )
-            } else {
-                // 对于已完成的静态消息，使用新的字符串渲染器以提高性能
-                // 共享相同的state，避免重新计算nodes等状态
-                StreamMarkdownRenderer(
-                    sections = rememberDisplayMessageSections(message),
-                    collapseCompletedProcess = collapseCompletedProcess,
-                    responseDurationMs = (message.waitDurationMs + message.outputDurationMs).coerceAtLeast(0L),
-                    showThinkingProcess = effectiveShowThinkingProcess,
-                    textColor = themedTextColor,
-                    backgroundColor = backgroundColor,
-                    onLinkClick = rememberedOnLinkClick,
-                    xmlRenderer = xmlRenderer,
-                    nodeGrouper = nodeGrouper,
-                    enableDialogs = enableDialogs,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = if (waifuLayout == null) 16.dp else 0.dp),
-                    state = rendererState,
-                )
+        CompositionLocalProvider(LocalAiMessageTextDecorators provides true) {
+            key(message.timestamp) {
+                val streamToRender = if (LocalMarkdownRenderFragment.current != null) null else rememberRevisableTextStream(overrideStream ?: message.contentStream)
+                if (streamToRender != null) {
+                    // 对于正在流式传输的消息，使用流式渲染器
+                    // 保留上游增量块，避免显示层再次逐字符转发。
+                    StreamMarkdownChunkRenderer(
+                        markdownStream = streamToRender,
+                        textColor = themedTextColor,
+                        backgroundColor = backgroundColor,
+                        onLinkClick = rememberedOnLinkClick,
+                        xmlRenderer = xmlRenderer,
+                        nodeGrouper = nodeGrouper,
+                        enableDialogs = enableDialogs,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = if (waifuLayout == null) 16.dp else 0.dp),
+                        state = rendererState,
+                    )
+                } else {
+                    // 对于已完成的静态消息，使用新的字符串渲染器以提高性能
+                    // 共享相同的state，避免重新计算nodes等状态
+                    StreamMarkdownRenderer(
+                        sections = rememberDisplayMessageSections(message),
+                        collapseCompletedProcess = collapseCompletedProcess,
+                        responseDurationMs = (message.waitDurationMs + message.outputDurationMs).coerceAtLeast(0L),
+                        showThinkingProcess = effectiveShowThinkingProcess,
+                        textColor = themedTextColor,
+                        backgroundColor = backgroundColor,
+                        onLinkClick = rememberedOnLinkClick,
+                        xmlRenderer = xmlRenderer,
+                        nodeGrouper = nodeGrouper,
+                        enableDialogs = enableDialogs,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = if (waifuLayout == null) 16.dp else 0.dp),
+                        state = rendererState,
+                    )
+                }
             }
         }
     }

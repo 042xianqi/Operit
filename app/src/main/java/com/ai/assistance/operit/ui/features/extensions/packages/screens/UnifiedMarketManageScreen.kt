@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -90,11 +92,13 @@ import com.ai.assistance.operit.ui.features.extensions.packages.market.MarketSta
 import com.ai.assistance.operit.ui.features.extensions.packages.market.PublishArtifactType
 import com.ai.assistance.operit.ui.features.extensions.packages.market.labelResId
 import com.ai.assistance.operit.ui.features.extensions.packages.market.resolveMarketReviewSnapshot
-import com.ai.assistance.operit.ui.features.extensions.packages.screens.market.viewmodel.UnifiedMarketBrowseScope
-import com.ai.assistance.operit.ui.features.extensions.packages.screens.market.viewmodel.UnifiedMarketBrowseViewModel
+import com.ai.assistance.operit.ui.features.extensions.packages.market.MarketNotificationBadge
+import com.ai.assistance.operit.ui.features.extensions.packages.market.RefreshMarketNotificationBadge
+import com.ai.assistance.operit.ui.features.extensions.packages.market.rememberMarketNotificationInbox
 import com.ai.assistance.operit.ui.features.extensions.packages.screens.market.viewmodel.UnifiedMarketManageKind
 import com.ai.assistance.operit.ui.features.extensions.packages.screens.market.viewmodel.UnifiedMarketManageViewModel
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private enum class ManageTypeTab(val labelRes: Int) {
     ALL(R.string.market_tab_all),
@@ -138,14 +142,9 @@ fun UnifiedMarketManageScreen(
                     UnifiedMarketManageKind.ALL
                 )
         )
-    val notificationViewModel: UnifiedMarketBrowseViewModel =
-        viewModel(
-            key = "market-creator-notifications",
-            factory = UnifiedMarketBrowseViewModel.Factory(
-                context.applicationContext,
-                UnifiedMarketBrowseScope.All
-            )
-        )
+    val inbox = rememberMarketNotificationInbox()
+    val inboxState by inbox.state.collectAsStateWithLifecycle()
+    if (!embedded) RefreshMarketNotificationBadge(inbox, inboxState.accountId)
 
     val isLoggedIn by viewModel.isLoggedIn.collectAsState()
     val currentUser by githubAuth.userInfoFlow.collectAsState(initial = null)
@@ -154,7 +153,6 @@ fun UnifiedMarketManageScreen(
     val entries by viewModel.entries.collectAsState()
     val hasLoaded by viewModel.hasLoaded.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
-    val notifications by notificationViewModel.notifications.collectAsState()
 
     var showDeleteDialog by remember { mutableStateOf<MarketV2PublisherEntrySummary?>(null) }
     var showReviewDialog by remember { mutableStateOf<MarketV2PublisherEntrySummary?>(null) }
@@ -167,16 +165,14 @@ fun UnifiedMarketManageScreen(
         searchPlaceholderRes = UnifiedMarketBrowseConfig.searchPlaceholderRes,
     )
 
-    // Reset both stores on account changes so an old response cannot repopulate this screen.
+    // 账号切换时清除旧账号的发布列表和弹窗。
     LaunchedEffect(isLoggedIn, currentUser?.id) {
         viewModel.reset()
-        notificationViewModel.clearNotifications()
         selectedTab = ManageTypeTab.ALL
         showDeleteDialog = null
         showReviewDialog = null
         if (isLoggedIn && currentUser != null) {
             viewModel.loadEntries()
-            notificationViewModel.loadNotifications()
         }
     }
 
@@ -192,7 +188,10 @@ fun UnifiedMarketManageScreen(
         onRefresh = {
             if (accountReady) {
                 viewModel.loadEntries(refresh = true)
-                notificationViewModel.loadNotifications()
+                val accountId = inboxState.accountId
+                if (accountId == currentUser?.id && accountId != null) {
+                    coroutineScope.launch { inbox.refreshUnread(accountId) }
+                }
             }
         },
         embedded = embedded,
@@ -204,7 +203,7 @@ fun UnifiedMarketManageScreen(
                 publishedCount = entries.count { it.isOpen() && it.listingState != "pending_listing" },
                 reviewingCount = entries.count { it.resolveMarketReviewSnapshot().state == MarketReviewState.PENDING },
                 changesCount = entries.count { it.resolveMarketReviewSnapshot().state == MarketReviewState.CHANGES_REQUESTED },
-                notificationCount = notifications.size,
+                unreadNotificationCount = if (inboxState.accountId == currentUser?.id) inboxState.unreadCount else 0,
                 onLogin = { showGitHubLogin = true },
                 onOpenAccount = onNavigateToGitHubAccount,
                 onLogout = { coroutineScope.launch { githubAuth.logout() } },
@@ -319,7 +318,7 @@ private fun CreatorAccountHeader(
     publishedCount: Int,
     reviewingCount: Int,
     changesCount: Int,
-    notificationCount: Int,
+    unreadNotificationCount: Int,
     onLogin: () -> Unit,
     onOpenAccount: () -> Unit,
     onLogout: () -> Unit,
@@ -440,13 +439,31 @@ private fun CreatorAccountHeader(
                         modifier = Modifier.weight(1f),
                         emphasis = changesCount > 0,
                     )
-                    CreatorStatCell(
-                        value = notificationCount,
-                        label = stringResource(R.string.market_notifications_title),
+                    Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clickable(onClick = onOpenNotifications),
-                    )
+                            .clickable(role = Role.Button, onClick = onOpenNotifications)
+                            .padding(vertical = 9.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Box(modifier = Modifier.height(28.dp), contentAlignment = Alignment.Center) {
+                            MarketNotificationBadge(unreadNotificationCount) {
+                                Icon(
+                                    imageVector = Icons.Default.Notifications,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.market_notifications_title),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -926,4 +943,3 @@ private fun MarketV2Entry.marketStatsType(): MarketStatsType? {
 private fun MarketV2PublisherEntrySummary.marketStatsType(): MarketStatsType? {
     return MarketStatsType.entries.firstOrNull { it.wireValue == type.lowercase() }
 }
-

@@ -69,7 +69,13 @@ class PersonalWakeListener(
         speechDurationMs = 30,
     ) { audioRecord, vad ->
         val buffer = ShortArray(config.frameSize)
-        val segment = ArrayList<Short>()
+        val frameDurationMs = config.frameSize * 1000L / config.sampleRate
+        require(frameDurationMs > 0L) { "Wake frame duration must be at least 1 ms" }
+        val maxSpeechFrames = (config.maxSegmentMs.coerceAtLeast(1L) - 1L) / frameDurationMs + 1L
+        require(maxSpeechFrames <= Int.MAX_VALUE / config.frameSize) { "Wake segment exceeds the sample limit" }
+        // 语音帧达到上限后立即结算，整段 PCM 只需一块可复用的原始类型缓冲区。
+        val segment = ShortArray(maxSpeechFrames.toInt() * config.frameSize)
+        var segmentSize = 0
 
         var seenSpeech = false
         var speechMs = 0L
@@ -105,13 +111,12 @@ class PersonalWakeListener(
                 seenSpeech = true
                 silenceMs = 0L
                 speechMs += chunkMs
-                for (i in 0 until read) {
-                    segment.add(buffer[i])
-                }
+                buffer.copyInto(segment, destinationOffset = segmentSize, endIndex = read)
+                segmentSize += read
 
                 if (speechMs >= config.maxSegmentMs) {
-                    flushSegmentIfNeeded(config, segment, speechMs, noiseRmsEma)
-                    resetSegment(segment)
+                    flushSegmentIfNeeded(config, segment, segmentSize, speechMs, noiseRmsEma)
+                    segmentSize = 0
                     seenSpeech = false
                     speechMs = 0L
                     silenceMs = 0L
@@ -120,8 +125,8 @@ class PersonalWakeListener(
                 if (seenSpeech) {
                     silenceMs += chunkMs
                     if (silenceMs >= config.endSilenceMs) {
-                        flushSegmentIfNeeded(config, segment, speechMs, noiseRmsEma)
-                        resetSegment(segment)
+                        flushSegmentIfNeeded(config, segment, segmentSize, speechMs, noiseRmsEma)
+                        segmentSize = 0
                         seenSpeech = false
                         speechMs = 0L
                         silenceMs = 0L
@@ -137,11 +142,12 @@ class PersonalWakeListener(
 
     private fun flushSegmentIfNeeded(
         config: Config,
-        segment: ArrayList<Short>,
+        segment: ShortArray,
+        segmentSize: Int,
         speechMs: Long,
         noiseRms: Float,
     ) {
-        if (segment.isEmpty()) return
+        if (segmentSize == 0) return
         if (speechMs < config.minSegmentMs) return
 
         val templates = templatesProvider()
@@ -150,21 +156,16 @@ class PersonalWakeListener(
             return
         }
 
-        val pcm = ShortArray(segment.size)
-        for (i in pcm.indices) {
-            pcm[i] = segment[i]
-        }
-
-        val rms = computeRms(pcm)
+        val rms = computeRms(segment, segmentSize)
         val rmsGate = max(config.minRms, noiseRms + config.rmsNoiseMargin)
         if (rms < rmsGate) {
             maybeDebug(
-                "drop: rms too low (rms=$rms < gate=$rmsGate min=${config.minRms} noise=$noiseRms margin=${config.rmsNoiseMargin}) speechMs=$speechMs samples=${pcm.size}"
+                "drop: rms too low (rms=$rms < gate=$rmsGate min=${config.minRms} noise=$noiseRms margin=${config.rmsNoiseMargin}) speechMs=$speechMs samples=$segmentSize"
             )
             return
         }
 
-        val feat = PersonalWakeFeatureExtractor.extractFeatures(pcm, pcm.size)
+        val feat = PersonalWakeFeatureExtractor.extractFeatures(segment, segmentSize)
         if (feat.isEmpty()) {
             maybeDebug("drop: empty features")
             return
@@ -276,14 +277,6 @@ class PersonalWakeListener(
         }
         val std = kotlin.math.sqrt(max(1e-10f, varSum / x.size))
         return mean to std
-    }
-
-    private fun resetSegment(segment: ArrayList<Short>) {
-        segment.clear()
-    }
-
-    private fun computeRms(pcm: ShortArray): Float {
-        return computeRms(pcm, pcm.size)
     }
 
     private fun computeRms(pcm: ShortArray, len: Int): Float {

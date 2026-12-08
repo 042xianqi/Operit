@@ -11,12 +11,17 @@
 [返回 TODO 总览](../README.md)
 
 ## 计划索引
+- [降低异步 JavaScript 工具结果的回传峰值](js-tool-result-serialization-memory/index.md)
 
+- [文件日志 OOM 与队列积压](log-writer-backpressure/index.md)
+
+- [个人化唤醒与 ToolPkg 高频调用的堆分配](reported-heap-pressure/index.md)
 - [个人化唤醒 VAD 资源释放与帧分配](personal-wake-vad-memory/index.md)
 - [外部存储文本打开路径](workspace-external-text-open/index.md)
 - [编辑器滚动指示条显示和长度](workspace-editor-scrollbar/index.md)
 - [主题源码可读性与制作资料更新](theme-source-authoring-refresh/index.md)
 - [返回流式对话时工具块反复展开](chat-tool-collapse-on-return/index.md)
+- [工具组批量挂载时的主线程工作](tool-group-render-burst/index.md)
 - [冷启动首批会话消息](chat-startup-first-message/index.md)
 
 - [文本编辑器首帧和滚动绘制](workspace-editor-first-paint/index.md)
@@ -25,6 +30,7 @@
 
 - [插入消息后的气泡显示积压](steered-stream-display-backlog/index.md)
 
+- [刷新模型列表后保留所选模型](preserve-model-selection/index.md)
 - [角色卡模型索引偏好类型修复](character-card-numeric-preferences/index.md)
 - [只记录当前对话绑定的工作区](workspace-write-monitor-lock/index.md)
 - [Waifu 头像对齐回复正文](waifu-avatar-body-alignment/index.md)
@@ -82,6 +88,7 @@
 - [崩溃报告自动换行开关反馈](crash-report-wrap-feedback/index.md)
 - [DeepSeek Responses Reasoning Replay](deepseek_responses_reasoning_replay_20260907/index.md) · `deepseek_responses_reasoning_replay_20260907`
 - [悬浮窗 NaN 崩溃修复](floating_window_nan_crash_20260917/index.md) · `floating_window_nan_crash_20260917`
+- [悬浮聊天窗口的几何更新去重](floating-window-redundant-layout/index.md)
 - [Gemini tool history and thinking repair](gemini_tool_history_and_thinking_repair_20260907/index.md) · `gemini_tool_history_and_thinking_repair_20260907`
 - [GitHub 登录浏览器选择](github_login_browser_choice_20260801/index.md) · `github_login_browser_choice_20260801`
 - [GitHub OAuth Broker](github_oauth_broker/index.md) · `github_oauth_broker`
@@ -103,6 +110,7 @@
 - [市场版本范围下载状态](market_version_download_state/index.md) · `market_version_download_state`
 - [记忆工作台选择器与默认空间删除状态](memory-workbench-selectors/index.md)
 - [记忆检索相关性与诊断（#1320）](memory-search-1320/01-relevance-and-diagnostics.md) · `memory-search-1320`
+- [降低本地记忆搜索的实体加载峰值](memory-search-bounded-materialization/index.md)
 - [额外信息注入并发时限](message_insert_parallel_deadline_20260808/index.md) · `message_insert_parallel_deadline_20260808`
 - [模型配置默认启用 Tool Call](model_tool_call_default_20260807/index.md) · `model_tool_call_default_20260807`
 - [工作流并发、总结与语音条内存排查](oom-workflow-audio/index.md) · `oom-workflow-audio`

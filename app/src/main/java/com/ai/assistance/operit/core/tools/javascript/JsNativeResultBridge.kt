@@ -1,7 +1,14 @@
 package com.ai.assistance.operit.core.tools.javascript
 
+import com.google.gson.stream.JsonWriter
+import java.io.Writer
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 internal const val TOOL_RESULT_CALLBACK_FUNCTION = "__operitDeliverToolResult"
 internal const val STRING_RESULT_CALLBACK_FUNCTION = "__operitDeliverStringResult"
@@ -27,6 +34,48 @@ internal fun buildNativeResultCallbackRuntime(): String = """
         });
     })();
 """.trimIndent()
+
+internal fun writeToolResultCallbackArgs(
+    destination: Writer,
+    callbackId: String,
+    result: JsonObject,
+    isError: Boolean
+) {
+    // JsonWriter 把未转义的字符串区段直接交给底层 Writer，不构造完整的转义结果。
+    val json = JsonWriter(destination).apply { setSerializeNulls(true) }
+    json.beginArray()
+    json.value(callbackId)
+    json.writeToolResultElement(result)
+    json.value(isError)
+    json.endArray()
+}
+
+private fun JsonWriter.writeToolResultElement(node: JsonElement) {
+    when (node) {
+        is JsonObject -> {
+            beginObject()
+            for ((key, value) in node) {
+                name(key)
+                writeToolResultElement(value)
+            }
+            endObject()
+        }
+        is JsonArray -> {
+            beginArray()
+            for (value in node) writeToolResultElement(value)
+            endArray()
+        }
+        JsonNull -> nullValue()
+        is JsonPrimitive -> {
+            if (node.isString) {
+                value(node.content)
+            } else {
+                // 单个数值或布尔值沿用原有序列化规则，不引入另一套数值语义。
+                jsonValue(Json.encodeToString(JsonElement.serializer(), node))
+            }
+        }
+    }
+}
 
 internal fun buildToolResultCallbackArgs(
     callbackId: String,

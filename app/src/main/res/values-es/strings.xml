@@ -6486,6 +6486,13 @@
     <string name="toolpkg_widget_picker_selecting">Configurando…</string>
     <string name="chat_message_locator_favorites_filter">Solo mensajes favoritos</string>
     <string name="attachment_package">Paquete</string>
+    <string name="attachment_menu_direct_input">Entrada directa</string>
+    <string name="attachment_menu_context_capabilities">Contexto y capacidades</string>
+    <string name="attachment_menu_tools">Habilidades y paquetes de herramientas</string>
+    <string name="attachment_menu_device_perception">Contexto del dispositivo en tiempo real</string>
+    <string name="attachment_menu_screen_description">Capturar la pantalla actual como imagen</string>
+    <string name="attachment_menu_notifications_description">Leer las notificaciones actuales</string>
+    <string name="attachment_menu_location_description">Obtener las coordenadas de ubicación actuales</string>
     <string name="attachment_package_select_title">Seleccionar paquete</string>
     <string name="attachment_package_empty">No hay paquetes disponibles</string>
     <string name="attachment_package_search_placeholder">Buscar nombre de paquete, descripción</string>

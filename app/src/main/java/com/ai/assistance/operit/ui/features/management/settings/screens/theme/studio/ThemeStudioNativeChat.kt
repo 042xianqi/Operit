@@ -18,6 +18,7 @@ import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.s
 import com.ai.assistance.operit.ui.permissions.PermissionLevel
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.usage.ChatContextUsageEntryContent
 import com.ai.assistance.operit.ui.theme.LocalThemePreferenceSnapshot
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** 两种消息风格直接使用正式消息，字体、头像、图片气泡和元信息随草稿变化。 */
 @Composable
@@ -91,13 +92,16 @@ internal fun StudioNativeInput(state: ThemeStudioState) {
     val snapshot = LocalThemePreferenceSnapshot.current
     val values = snapshot.values
     val runtime = rememberStudioChatInputRuntime()
+    val inputStyle = values.requiredString("input_style")
+    val attachmentPanelState = remember(inputStyle) { MutableStateFlow(false) }
+    val updateAttachmentPanelState: (Boolean) -> Unit = { attachmentPanelState.value = it }
     // 编辑输入区域时展示真实占位符，避免固定样例文字遮住变化。
     val text = TextFieldValue(
         if (state.target.id in setOf("input", "composer.stop", "composer.microphone")) ""
         else stringResource(R.string.studio_preview_input)
     )
     val processing = state.target.id in setOf("composer.stop", "composer.queue")
-    if (values.requiredString("input_style") == "agent") {
+    if (inputStyle == "agent") {
         AgentChatInputContent(
             runtime = runtime, userMessage = text, onUserMessageChange = {},
             onSendMessage = {}, onRecordVoiceMessage = {}, onContinueGeneration = {}, continueGenerationEnabled = false,
@@ -109,6 +113,8 @@ internal fun StudioNativeInput(state: ThemeStudioState) {
             chatInputFloating = snapshot.chatInputFloating,
             chatInputLiquidGlass = snapshot.chatInputLiquidGlass,
             chatInputWaterGlass = snapshot.chatInputWaterGlass,
+            externalAttachmentPanelState = attachmentPanelState,
+            onAttachmentPanelStateChange = updateAttachmentPanelState,
         )
     } else {
         Column {
@@ -135,6 +141,8 @@ internal fun StudioNativeInput(state: ThemeStudioState) {
                 chatInputFloating = snapshot.chatInputFloating,
                 chatInputLiquidGlass = snapshot.chatInputLiquidGlass,
                 chatInputWaterGlass = snapshot.chatInputWaterGlass,
+                externalAttachmentPanelState = attachmentPanelState,
+                onAttachmentPanelStateChange = updateAttachmentPanelState,
             )
         }
     }

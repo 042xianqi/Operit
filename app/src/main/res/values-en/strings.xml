@@ -7589,6 +7589,13 @@
     <string name="github_login_external_waiting">Browser opened. Please return to the app after completing authorization.</string>
     <string name="chat_message_locator_favorites_filter">Favorites Only</string>
     <string name="attachment_package">Package</string>
+    <string name="attachment_menu_direct_input">Direct input</string>
+    <string name="attachment_menu_context_capabilities">Context and capabilities</string>
+    <string name="attachment_menu_tools">Skills and tool packages</string>
+    <string name="attachment_menu_device_perception">Live device context</string>
+    <string name="attachment_menu_screen_description">Capture the current screen as an image</string>
+    <string name="attachment_menu_notifications_description">Read current device notifications</string>
+    <string name="attachment_menu_location_description">Get the current location coordinates</string>
     <string name="attachment_package_select_title">Select Package</string>
     <string name="attachment_package_empty">No packages available</string>
     <string name="attachment_package_search_placeholder">Search package name, description</string>

@@ -125,12 +125,12 @@
     <string name="studio_popup_position_hint">Move o menu inteiro; ajuste o espaçamento interno separadamente. Acima e abaixo são mutuamente exclusivos. Zere a direção ativa para liberar a outra. O movimento para na borda da janela.</string>
     <string name="studio_popup_up">Mover para cima</string>
     <string name="studio_preview">Prévia em tempo real</string>
-    <string name="studio_preview_assistant_message">Claro. Comece pelo mais importante e reserve um tempo para descansar.</string>
+    <string name="studio_preview_assistant_message">*Claro.* “Comece pelo mais importante e reserve um tempo para descansar.”</string>
     <string name="studio_preview_complete">Concluído</string>
     <string name="studio_preview_input">Escreva uma mensagem…</string>
     <string name="studio_preview_scene">Cenário da prévia</string>
     <string name="studio_preview_state">Estado da prévia</string>
-    <string name="studio_preview_user_message">Ajude-me a planejar meu dia.</string>
+    <string name="studio_preview_user_message">“Ajude-me a planejar meu dia.”</string>
     <string name="studio_previous_match">Ocorrência anterior</string>
     <string name="studio_project_actions">Ações do projeto</string>
     <string name="studio_project_id">ID do projeto</string>

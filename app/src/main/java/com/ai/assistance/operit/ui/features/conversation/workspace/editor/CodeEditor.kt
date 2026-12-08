@@ -248,7 +248,11 @@ fun CodeEditor(
                         // 会话模式只订阅文档版本；受控字符串模式只在外部内容确实变化时同步。
                         if (latestOnDocumentChange.value == null && lastExternalCode[0] != latestCode.value) {
                             lastExternalCode[0] = latestCode.value
-                            if (view.getText() != latestCode.value) view.setText(latestCode.value, fromUpdate = true)
+                            if (view.getText() != latestCode.value) {
+                                view.setText(latestCode.value, fromUpdate = true)
+                                // 外部载入的文档版本已由调用方持有，销毁视图时无需当作输入再次回传。
+                                lastNotifiedRevision[0] = editorSession.document.version
+                            }
                         }
                         view.setDiagnostics(diagnostics)
                         view.setSearchMatches(searchMatches, activeSearchMatch)

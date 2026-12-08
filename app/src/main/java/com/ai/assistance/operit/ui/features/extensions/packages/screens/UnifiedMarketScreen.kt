@@ -1,7 +1,6 @@
 package com.ai.assistance.operit.ui.features.extensions.packages.screens
 
 import com.ai.assistance.operit.ui.common.oktoast.OKToast
-
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -61,6 +61,8 @@ import androidx.compose.material3.TabRowDefaults
 import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -69,6 +71,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,8 +94,13 @@ import com.ai.assistance.operit.ui.features.extensions.packages.market.MarketSta
 import com.ai.assistance.operit.ui.features.extensions.packages.market.UnifiedMarketBrowseConfig
 import com.ai.assistance.operit.ui.features.extensions.packages.market.UnifiedMarketCategoryConfig
 import com.ai.assistance.operit.ui.features.extensions.packages.market.toUnifiedMarketBrowseEntry
+import com.ai.assistance.operit.ui.features.extensions.packages.market.MarketNotificationBadge
+import com.ai.assistance.operit.ui.features.extensions.packages.market.RefreshMarketNotificationBadge
+import com.ai.assistance.operit.ui.features.extensions.packages.market.rememberMarketNotificationInbox
 import com.ai.assistance.operit.ui.features.extensions.packages.screens.market.viewmodel.UnifiedMarketBrowseScope
 import com.ai.assistance.operit.ui.features.extensions.packages.screens.market.viewmodel.UnifiedMarketBrowseViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 
 enum class MarketHomeTab(@StringRes val labelRes: Int) {
     ALL(R.string.market_tab_all),
@@ -170,6 +179,9 @@ fun UnifiedMarketScreen(
     onNavigateToBuiltInDetail: ((String) -> Unit)? = null,
 ) {
     var selectedTab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
+    val inbox = rememberMarketNotificationInbox()
+    val inboxState by inbox.state.collectAsStateWithLifecycle()
+    RefreshMarketNotificationBadge(inbox, inboxState.accountId)
 
     val openEntry: (MarketV2Entry) -> Unit = onNavigateToDetail
 
@@ -220,14 +232,17 @@ fun UnifiedMarketScreen(
                         selectedTab = tab
                     },
                     icon = {
-                        Icon(
-                            imageVector = when (tab) {
-                                MarketHomeTab.ALL -> Icons.Default.Store
-                                MarketHomeTab.CATEGORIES -> Icons.AutoMirrored.Filled.List
-                                MarketHomeTab.MINE -> Icons.Default.Person
-                            },
-                            contentDescription = stringResource(tab.labelRes)
-                        )
+                        val badgeCount = if (tab == MarketHomeTab.MINE) inboxState.unreadCount else 0
+                        MarketNotificationBadge(badgeCount) {
+                            Icon(
+                                imageVector = when (tab) {
+                                    MarketHomeTab.ALL -> Icons.Default.Store
+                                    MarketHomeTab.CATEGORIES -> Icons.AutoMirrored.Filled.List
+                                    MarketHomeTab.MINE -> Icons.Default.Person
+                                },
+                                contentDescription = stringResource(tab.labelRes),
+                            )
+                        }
                     },
                     label = null
                 )
@@ -526,62 +541,99 @@ private fun MarketTypedListPane(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MarketNotificationsPane() {
-    val context = LocalContext.current
-    val viewModel: UnifiedMarketBrowseViewModel =
-        viewModel(
-            key = "market-notifications",
-            factory = UnifiedMarketBrowseViewModel.Factory(
-                context.applicationContext,
-                UnifiedMarketBrowseScope.All
-            )
-        )
-    val notifications by viewModel.notifications.collectAsState()
-    val isLoading by viewModel.isLoading.collectAsState()
-    val errorMessage by viewModel.errorMessage.collectAsState()
+    val inbox = rememberMarketNotificationInbox()
+    val state by inbox.state.collectAsStateWithLifecycle()
+    val accountId = state.accountId
+    val history = state.history
+    val scope = rememberCoroutineScope()
+    val refresh: () -> Unit = {
+        if (accountId != null && !state.isRefreshing) scope.launch { inbox.openHistory(accountId) }
+    }
 
     BindMarketSearchToTopBar(
         enabled = false,
         searchQuery = "",
-        onSearchQueryChanged = { _ -> },
-        searchPlaceholderRes = UnifiedMarketBrowseConfig.searchPlaceholderRes
+        onSearchQueryChanged = {},
+        searchPlaceholderRes = UnifiedMarketBrowseConfig.searchPlaceholderRes,
     )
 
-    LaunchedEffect(Unit) {
-        viewModel.loadNotifications()
+    LaunchedEffect(inbox, accountId) {
+        if (accountId != null) inbox.openHistory(accountId)
+    }
+    DisposableEffect(inbox, accountId) {
+        onDispose { if (accountId != null) inbox.closeHistory(accountId) }
     }
 
-    errorMessage?.let { error ->
-        LaunchedEffect(error) {
-            OKToast.error(context, error, OKToast.LENGTH_LONG).show()
-            viewModel.clearError()
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    PullToRefreshBox(
+        isRefreshing = state.isRefreshing && history != null,
+        onRefresh = refresh,
+        modifier = Modifier.fillMaxSize(),
     ) {
-        if (isLoading && notifications.isEmpty()) {
-            MarketAccountLoadingCard()
-        } else if (notifications.isEmpty()) {
-            MarketEmptyCard(
-                title = stringResource(R.string.market_notifications_empty_title),
-                description = stringResource(R.string.market_notifications_empty_description)
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(notifications, key = { it.id }) { notification ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (state.refreshFailed) {
+                item(key = "refresh-error") { MarketNotificationRetry(onRetry = refresh) }
+            }
+            if (accountId != null && history == null && !state.refreshFailed) {
+                item(key = "loading") { MarketAccountLoadingCard() }
+            } else if (history?.items.isNullOrEmpty() && !state.refreshFailed) {
+                item(key = "empty") {
+                    MarketEmptyCard(
+                        title = stringResource(R.string.market_notifications_empty_title),
+                        description = stringResource(R.string.market_notifications_empty_description),
+                    )
+                }
+            }
+            if (history != null) {
+                items(history.items, key = { "notification:" + it.id }) { notification ->
                     MarketNotificationCard(notification = notification)
+                }
+                val nextOffset = history.nextOffset
+                if (accountId != null && nextOffset != null) {
+                    item(key = "next-page") {
+                        if (state.loadMoreFailed) {
+                            MarketNotificationRetry(onRetry = {
+                                scope.launch { inbox.loadMore(accountId, nextOffset) }
+                            })
+                        } else if (!state.isRefreshing) {
+                            LaunchedEffect(inbox, accountId, nextOffset) {
+                                if (!state.isLoadingMore) scope.launch { inbox.loadMore(accountId, nextOffset) }
+                            }
+                            Box(
+                                modifier = Modifier.fillMaxWidth().height(40.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (state.isLoadingMore) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MarketNotificationRetry(onRetry: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.market_notifications_load_failed),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
     }
 }
 

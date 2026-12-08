@@ -1,5 +1,13 @@
 package com.ai.assistance.operit.ui.common.markdown
 
+import com.ai.assistance.operit.data.theme.script.MarkdownTextKind
+import com.ai.assistance.operit.data.theme.script.MessageTextType
+import com.ai.assistance.operit.data.theme.script.ThemeTextDecorators
+import com.ai.assistance.operit.ui.theme.script.LocalThemeScriptState
+import com.ai.assistance.operit.ui.theme.script.ThemeScriptState
+import com.ai.assistance.operit.ui.theme.script.text.LocalAiMessageTextDecorators
+import com.ai.assistance.operit.ui.theme.script.text.decorateNativeMessageText
+import com.ai.assistance.operit.ui.theme.script.text.rememberMessageTextDecorations
 import com.ai.assistance.operit.ui.theme.script.text.LocalThemeTextStroke
 import com.ai.assistance.operit.ui.theme.script.text.drawThemeTextLayout
 import com.ai.assistance.operit.ui.theme.script.text.drawThemeNativeText
@@ -650,6 +658,7 @@ private fun renderNodeContent(
         MarkdownProcessorType.XML_BLOCK -> {
             CompositionLocalProvider(
                 LocalMarkdownCardNodeIndex provides index,
+                LocalAiMessageTextDecorators provides false,
                 LocalA2uiOwner provides null,
             ) {
             xmlRenderer.RenderXmlContent(
@@ -820,6 +829,34 @@ private fun UnifiedCanvasRenderer(
             ?: android.graphics.Typeface.DEFAULT_BOLD
     }
 
+    val theme = if (LocalAiMessageTextDecorators.current) LocalThemeScriptState.current as? ThemeScriptState.Ready else null
+    val decorator = theme?.textDecorators?.takeIf { it.hasRules(MessageTextType.Ai) }
+    val preparedBlocks = if (decorator != null) {
+        val headerSize = headerTextSize(node.content, bodyMediumSize, headlineMediumSize, headlineSmallSize,
+            titleLargeSize, titleMediumSize, titleSmallSize)
+        remember(node, textColor, primaryColor, density, headerSize, bodyMediumSize) {
+            when (node.type) {
+                MarkdownProcessorType.HEADER -> listOf(headerInlineText(node, textColor, primaryColor, density, headerSize))
+                MarkdownProcessorType.PLAIN_TEXT -> plainTextParagraphs(node, textColor, primaryColor, density, bodyMediumSize)
+                else -> emptyList()
+            }
+        }
+    } else null
+    val decoratedBlocks = if (preparedBlocks != null && decorator != null && theme != null) {
+        val containers = LocalMarkdownTextContainers.current
+        val headingLevel = if (node.type == MarkdownProcessorType.HEADER) determineHeaderLevel(node.content) else null
+        val blocks = remember(preparedBlocks, containers, headingLevel) {
+            val kinds = if (headingLevel == null) containers + MarkdownTextKind.Paragraph else containers
+            preparedBlocks.map { text ->
+                if (text.length in 1..ThemeTextDecorators.MAX_BLOCK_CHARS) messageDecoratorBlock(text, kinds, headingLevel) else null
+            }
+        }
+        val ranges = rememberMessageTextDecorations(decorator, MessageTextType.Ai, blocks)
+        remember(preparedBlocks, ranges, theme.images, density) {
+            preparedBlocks.mapIndexed { index, text -> decorateNativeMessageText(text, ranges[index], theme.images, density) }
+        }
+    } else null
+
     BoxWithConstraints(modifier = modifier) {
         val localDensity = LocalDensity.current
         val availableWidthPx = with(localDensity) { maxWidth.toPx() }.toInt()
@@ -848,6 +885,7 @@ private fun UnifiedCanvasRenderer(
             boldTypeface,
             isLastNode,
             node.children,
+            decoratedBlocks,
             textLayoutSettings.lineHeightMultiplier,
             textLayoutSettings.letterSpacingSp
         ) {
@@ -869,7 +907,8 @@ private fun UnifiedCanvasRenderer(
                 isLastNode = isLastNode,
                 globalLineHeightMultiplier = textLayoutSettings.lineHeightMultiplier,
                 globalLetterSpacingSp = textLayoutSettings.letterSpacingSp,
-                globalParagraphSpacingDp = textLayoutSettings.paragraphSpacingDp
+                globalParagraphSpacingDp = textLayoutSettings.paragraphSpacingDp,
+                decoratedBlocks = decoratedBlocks,
             )
         }
         val textLayoutInstructions = layoutResult.instructions.filterIsInstance<DrawInstruction.TextLayout>()
@@ -1227,7 +1266,8 @@ private fun calculateLayout(
     typewriterTailAlpha: Float = 1f,
     globalLineHeightMultiplier: Float = 1f,
     globalLetterSpacingSp: Float = 0f,
-    globalParagraphSpacingDp: Float = 0f
+    globalParagraphSpacingDp: Float = 0f,
+    decoratedBlocks: List<CharSequence>? = null,
 ): LayoutResult {
     if (availableWidthPx <= 0) return LayoutResult(0f, 0f, emptyList())
 
@@ -1243,16 +1283,9 @@ private fun calculateLayout(
             val level = determineHeaderLevel(content)
             val headerText = content.trimStart('#', ' ').trimAll()
             
-            // 减小标题字号：使用更小一级的字体
-            val fontSize = when (level) {
-                1 -> headlineMediumSize  // 原：headlineLargeSize
-                2 -> headlineSmallSize   // 原：headlineMediumSize
-                3 -> titleLargeSize      // 原：headlineSmallSize
-                4 -> titleMediumSize     // 原：titleLargeSize
-                5 -> titleSmallSize      // 原：titleMediumSize
-                else -> bodyMediumSize   // 原：titleSmallSize
-            }
-            
+            val fontSize = headerTextSize(content, bodyMediumSize, headlineMediumSize, headlineSmallSize,
+                titleLargeSize, titleMediumSize, titleSmallSize)
+
             // 增大上下间距，提高可读性
             val topPadding = when (level) {
                 1 -> 12f  // 原：8f
@@ -1277,37 +1310,13 @@ private fun calculateLayout(
                 calculateCanvasLetterSpacingEm(fontSize, globalLetterSpacingSp)
             )
 
-            val layout = if (node.children.isNotEmpty()) {
-                // 处理子节点列表，去除第一个子节点中的标题标记
-                val modifiedChildren = node.children.toMutableList()
-                val firstChild = modifiedChildren[0]
-                val newContent = firstChild.content.trimStart('#', ' ')
-                val newFirstChild = MarkdownNodeStable(firstChild.type, content = newContent, children = firstChild.children)
-                modifiedChildren[0] = newFirstChild
-
-                createSafeInlineStaticLayout(
-                    children = modifiedChildren,
-                    fallbackText = headerText,
-                    textColor = textColor,
-                    primaryColor = primaryColor,
-                    density = density,
-                    fontSize = fontSize,
-                    textPaint = textPaint,
-                    width = safeAvailableWidthPx,
-                    lineSpacingMultiplier = lineSpacingMultiplier,
-                    contextLabel = "header"
-                )
+            val layoutText = decoratedBlocks?.single() ?: headerInlineText(node, textColor, primaryColor, density, fontSize)
+            val layout = if (layoutText is String) {
+                LayoutCache.getLayout(layoutText, textPaint, safeAvailableWidthPx, textColor, boldTypeface, lineSpacingMultiplier)
             } else {
-                LayoutCache.getLayout(
-                    headerText,
-                    textPaint,
-                    safeAvailableWidthPx,
-                    textColor,
-                    boldTypeface,
-                    lineSpacingMultiplier
-                )
+                createStaticLayout(layoutText, textPaint, safeAvailableWidthPx, lineSpacingMultiplier)
             }
-            
+
             instructions.add(DrawInstruction.TextLayout(layout, 0f, currentY, layout.text))
             currentY += layout.height
             maxWidth = maxOf(maxWidth, calculateActualWidth(layout, 0f, safeAvailableWidthPx))
@@ -1506,25 +1515,7 @@ private fun calculateLayout(
                 calculateCanvasLetterSpacingEm(bodyMediumSize, globalLetterSpacingSp)
             )
 
-            val trimmedContent: CharSequence =
-                if (node.children.isNotEmpty()) {
-                    try {
-                        buildSpannableFromChildren(
-                            children = node.children,
-                            textColor = textColor,
-                            primaryColor = primaryColor,
-                            density = density,
-                            fontSize = bodyMediumSize
-                        ).trimAllPreservingSpans()
-                    } catch (t: Throwable) {
-                        AppLogger.w(TAG, "Inline markdown layout failed in plain-text, fallback to raw text", t)
-                        content.trimAll()
-                    }
-                } else {
-                    content.trimAll()
-                }
-
-            val paragraphs = splitPlainTextParagraphs(trimmedContent)
+            val paragraphs = decoratedBlocks ?: plainTextParagraphs(node, textColor, primaryColor, density, bodyMediumSize)
             if (paragraphs.isEmpty()) return LayoutResult(0f, 0f, emptyList())
 
             val paragraphBreakHeight = with(density) { DEFAULT_PARAGRAPH_BREAK_DP.dp.toPx() }
@@ -1586,6 +1577,53 @@ private fun calculateLayout(
     }
     
     return LayoutResult(currentY, maxWidth, instructions)
+}
+
+private fun headerTextSize(
+    content: String,
+    body: TextUnit,
+    headlineMedium: TextUnit,
+    headlineSmall: TextUnit,
+    titleLarge: TextUnit,
+    titleMedium: TextUnit,
+    titleSmall: TextUnit,
+): TextUnit = when (determineHeaderLevel(content)) {
+    1 -> headlineMedium
+    2 -> headlineSmall
+    3 -> titleLarge
+    4 -> titleMedium
+    5 -> titleSmall
+    else -> body
+}
+
+private fun headerInlineText(
+    node: MarkdownNodeStable, textColor: Color, primaryColor: Color, density: Density, fontSize: TextUnit,
+): CharSequence {
+    val header = node.content.trimStart('#', ' ').trimAll()
+    if (node.children.isEmpty()) return header
+    val children = node.children.toMutableList()
+    val first = children.first()
+    children[0] = MarkdownNodeStable(first.type, content = first.content.trimStart('#', ' '), children = first.children)
+    return try {
+        buildSpannableFromChildren(children, textColor, primaryColor, density, fontSize)
+    } catch (error: Throwable) {
+        AppLogger.w(TAG, "Inline markdown layout failed in header, fallback to plain text", error)
+        header
+    }
+}
+
+private fun plainTextParagraphs(
+    node: MarkdownNodeStable, textColor: Color, primaryColor: Color, density: Density, fontSize: TextUnit,
+): List<CharSequence> {
+    val content = node.content.trimAll()
+    if (content.isEmpty()) return emptyList()
+    val visible = if (node.children.isEmpty()) content else try {
+        buildSpannableFromChildren(node.children, textColor, primaryColor, density, fontSize).trimAllPreservingSpans()
+    } catch (error: Throwable) {
+        AppLogger.w(TAG, "Inline markdown layout failed in plain-text, fallback to raw text", error)
+        content
+    }
+    return splitPlainTextParagraphs(visible)
 }
 
 private fun buildSpannableFromChildren(

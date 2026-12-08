@@ -2,6 +2,9 @@ package com.ai.assistance.operit.core.tools.builtin.filesystem
 import com.ai.assistance.operit.data.stats.TokenRequestSource
 
 import android.content.Context
+import com.ai.assistance.operit.core.files.transfer.BinaryFileInput
+import com.ai.assistance.operit.core.files.transfer.BinaryFileIo
+import com.ai.assistance.operit.core.files.transfer.BinaryReadLimitExceeded
 import com.ai.assistance.operit.core.files.transfer.FileCopyObserver
 import com.ai.assistance.operit.core.files.transfer.FileCopyObservers
 import com.ai.assistance.operit.core.files.transfer.LocalTransferPaths
@@ -37,10 +40,15 @@ import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
+import java.io.FilterInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -64,6 +72,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import android.content.ActivityNotFoundException
@@ -92,6 +102,7 @@ import com.ai.assistance.operit.core.tools.builtin.web.StandardWebVisitTool
 open class StandardFileSystemTools(protected val context: Context) {
     companion object {
         protected const val TAG = "FileSystemTools"
+        private val inlineBinaryReadLock = Mutex()
         // 特殊文件类型扩展名列表（需要特殊处理提取文本的文件类型）
         protected val SPECIAL_FILE_EXTENSIONS = listOf(
             "doc", "docx",      // Word documents
@@ -1550,63 +1561,114 @@ open class StandardFileSystemTools(protected val context: Context) {
         }
     }
 
-    /** Read binary file content and return base64-encoded data */
-    open suspend fun readFileBinary(tool: AITool): ToolResult {
-        val path = tool.parameters.find { it.name == "path" }?.value ?: ""
-        val environment = tool.parameters.find { it.name == "environment" }?.value
-
-        // 如果是Linux环境，委托给LinuxFileSystemTools
-        if (isLinuxEnvironment(environment)) {
-            return linuxTools.readFileBinary(tool)
+    /** 调用端在 IO 线程打开并关闭字节流。 */
+    internal suspend fun openBinaryInput(path: String, environment: String?, rootPath: String? = null): BinaryFileInput {
+        val invalid = when {
+            isLinuxEnvironment(environment) -> PathValidator.validateLinuxPath(path, "read_file_binary")
+            isSafEnvironment(environment) -> null
+            else -> PathValidator.validateAndroidPath(path, "read_file_binary")
         }
-
-        if (isSafEnvironment(environment)) {
-            return safTools.readFileBinary(tool)
+        if (invalid != null) throw IllegalArgumentException(invalid.error)
+        return when {
+            isLinuxEnvironment(environment) -> {
+                val (input, size) = getLinuxFileSystem().openBinaryInput(path, rootPath)
+                BinaryFileInput(input, size)
+            }
+            isSafEnvironment(environment) -> safTools.openBinaryInput(path, environment, rootPath)
+            else -> {
+                val file = File(path).canonicalFile
+                if (rootPath != null && !file.toPath().startsWith(File(rootPath).canonicalFile.toPath())) {
+                    throw SecurityException("File is outside the workspace root")
+                }
+                if (!file.isFile) throw FileNotFoundException("Not a regular file: $path")
+                val input = file.inputStream()
+                try {
+                    BinaryFileInput(input, input.channel.size())
+                } catch (failure: IOException) {
+                    input.close()
+                    throw failure
+                }
+            }
         }
-        PathValidator.validateAndroidPath(path, tool.name)?.let { return it }
+    }
 
-        if (path.isBlank()) {
-            return ToolResult(
-                toolName = tool.name,
-                success = false,
-                result = StringResultData(""),
-                error = "Path parameter is required"
-            )
+    internal suspend fun writeBinaryFrom(path: String, environment: String?, input: InputStream) {
+        val execution = currentCoroutineContext()
+        execution.ensureActive()
+        when {
+            isLinuxEnvironment(environment) -> {
+                val invalid = PathValidator.validateLinuxPath(path, "write_file_binary")
+                if (invalid != null) throw IllegalArgumentException(invalid.error)
+                val cancellable = object : FilterInputStream(input) {
+                    override fun read(): Int {
+                        execution.ensureActive()
+                        return super.read()
+                    }
+
+                    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                        execution.ensureActive()
+                        return super.read(buffer, offset, length)
+                    }
+                }
+                getLinuxFileSystem().writeBinaryFrom(path, cancellable)
+            }
+            isSafEnvironment(environment) -> safTools.writeBinaryFrom(path, environment, input)
+            else -> {
+                val invalid = PathValidator.validateAndroidPath(path, "write_file_binary")
+                if (invalid != null) throw IllegalArgumentException(invalid.error)
+                File(path).outputStream().use { BinaryFileIo.copy(input, it) { execution.ensureActive() } }
+            }
         }
+    }
 
+    /** 将已写完的同目录临时文件重命名，再对外暴露最终文件名。 */
+    internal suspend fun publishBinaryFile(source: String, destination: String, environment: String?) {
+        currentCoroutineContext().ensureActive()
+        require(source.substringBeforeLast('/') == destination.substringBeforeLast('/'))
+        when {
+            isLinuxEnvironment(environment) -> getLinuxFileSystem().renameBinaryFile(source, destination)
+            isSafEnvironment(environment) -> safTools.publishBinaryFile(source, destination, environment)
+            else -> Files.move(File(source).toPath(), File(destination).toPath(), StandardCopyOption.ATOMIC_MOVE)
+        }
+    }
+
+    /** 仅供需要内联 Base64 的工具调用，传输和预览直接消费文件流。 */
+    open suspend fun readFileBinary(tool: AITool): ToolResult = readInlineBinary(
+        tool, tool.parameters.find { it.name == "environment" }?.value,
+    )
+
+    protected suspend fun readInlineBinary(tool: AITool, environment: String?): ToolResult {
+        val path = tool.parameters.find { it.name == "path" }?.value.orEmpty()
+        val invalid = when {
+            isLinuxEnvironment(environment) -> PathValidator.validateLinuxPath(path, tool.name)
+            isSafEnvironment(environment) -> null
+            else -> PathValidator.validateAndroidPath(path, tool.name)
+        }
+        if (invalid != null) return invalid
         return withContext(Dispatchers.IO) {
             try {
-                val file = File(path)
-                if (!file.exists() || !file.isFile) {
-                    return@withContext ToolResult(
-                        toolName = tool.name,
-                        success = false,
-                        result = StringResultData(""),
-                        error = "File does not exist or is not a regular file: $path"
-                    )
+                val execution = currentCoroutineContext()
+                inlineBinaryReadLock.withLock {
+                    openBinaryInput(path, environment).use { input ->
+                        val (base64, size) = BinaryFileIo.encode(input, BinaryFileIo.inlineByteLimit()) {
+                            execution.ensureActive()
+                        }
+                        val label = when {
+                            isLinuxEnvironment(environment) -> "linux"
+                            isSafEnvironment(environment) -> checkNotNull(environment).trim()
+                            else -> "android"
+                        }
+                        ToolResult(tool.name, true, BinaryFileContentData(path, base64, size, label), "")
+                    }
                 }
-
-                val bytes = file.readBytes()
-                val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-
-                ToolResult(
-                    toolName = tool.name,
-                    success = true,
-                    result = BinaryFileContentData(
-                        path = path,
-                        contentBase64 = base64,
-                        size = file.length()
-                    ),
-                    error = ""
-                )
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Error reading binary file", e)
-                ToolResult(
-                    toolName = tool.name,
-                    success = false,
-                    result = StringResultData(""),
-                    error = "Error reading binary file: ${e.message}"
-                )
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: BinaryReadLimitExceeded) {
+                ToolResult(tool.name, false, StringResultData(""),
+                    "${failure.message}. Use a file copy or transfer operation for large files.")
+            } catch (failure: Exception) {
+                AppLogger.e(TAG, "Error reading binary file", failure)
+                ToolResult(tool.name, false, StringResultData(""), "Error reading binary file: ${failure.message}")
             }
         }
     }

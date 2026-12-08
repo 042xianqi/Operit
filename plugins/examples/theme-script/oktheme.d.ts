@@ -155,9 +155,49 @@ export interface ThemeContext {
         readonly floats: Readonly<Record<string, number>>;
     };
 }
+/** 局部字号相对于消息基础字号。省略或 null 保留下层属性。 */
+export interface ThemeTextDecoratorStyle {
+    family?: Typography["family"];
+    scale?: number | null;
+    weight?: number | null;
+    letterSpacing?: number | null;
+    color?: Color | null;
+    /** 与 color 互斥；按命中片段的每个显示行定位。 */
+    colorGradient?: Gradient | null;
+    stroke?: TextStroke | null;
+    fontStyle?: "normal" | "italic" | null;
+    backgroundColor?: Color | null;
+    underline?: boolean | null;
+    strikethrough?: boolean | null;
+}
+export type ThemeMarkdownTextSelector =
+    | { markdown: "heading"; level?: 1 | 2 | 3 | 4 | 5 | 6 }
+    | {
+        markdown: "paragraph" | "blockquote" | "listItem" | "definitionTerm" | "definitionDescription" | "footnote"
+            | "emphasis" | "strong" | "underline" | "strikethrough" | "highlight" | "subscript" | "superscript" | "link";
+        level?: never;
+    };
+type ThemeMarkdownSelectorList = readonly [ThemeMarkdownTextSelector, ...ThemeMarkdownTextSelector[]];
+export type ThemeTextDecoratorMatch = RegExp
+    | (ThemeMarkdownTextSelector & { anyOf?: never; allOf?: never })
+    | { anyOf: ThemeMarkdownSelectorList; allOf?: never; markdown?: never; level?: never }
+    | { allOf: ThemeMarkdownSelectorList; anyOf?: never; markdown?: never; level?: never };
+export interface ThemeTextDecoratorRule {
+    /** 以字母起始，最多 64 个 ASCII 字母、数字、下划线和连字符。 */
+    name: string;
+    type: "userMessage" | "aiMessage";
+    /** 使用宿主 RE2/J 正则子集，或选择 AI Markdown 的可见文字。 */
+    match: ThemeTextDecoratorMatch;
+    style: ThemeTextDecoratorStyle;
+    /** 32 位整数，默认 0，同值时后声明的规则优先。 */
+    priority?: number;
+}
 export interface ThemeScript {
     apiVersion: 1;
     render(context: ThemeContext): Appearance;
+    message?: {
+        textDecorators(context: ThemeContext): readonly ThemeTextDecoratorRule[];
+    };
 }
 /** 制作信息与相对 assets/ 空目录随完整主题包保留。 */
 export interface StudioMetadata {

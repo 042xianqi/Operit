@@ -27,8 +27,6 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.EnhancedAIService
 import com.ai.assistance.operit.data.model.FunctionType
 import com.ai.assistance.operit.data.config.model.ModelConfigSelection
-import com.ai.assistance.operit.data.config.model.getModelByIndex
-import com.ai.assistance.operit.data.config.model.getValidModelIndex
 import com.ai.assistance.operit.data.preferences.FunctionalConfigManager
 import com.ai.assistance.operit.data.preferences.ModelConfigManager
 import com.ai.assistance.operit.ui.common.oktoast.OKToast
@@ -83,7 +81,7 @@ fun ModelFunctionAssignments(currentConfigId: String, saveCoordinator: ModelConf
     val visibleFunctions = FunctionType.values().filter { function ->
         val mapping = mappings[function]
         val config = selection.allConfigs.find { it.id == mapping?.configId }
-        val boundModel = if (config != null && mapping != null) getModelByIndex(config.modelName, getValidModelIndex(config.modelName, mapping.modelIndex)) else ""
+        val boundModel = if (config != null && mapping != null) mapping.resolveModelId(config.modelName) else ""
         (!onlyCurrent || mapping?.configId == currentConfigId) &&
             (query.isBlank() || (names.getValue(function) + " " + config?.name.orEmpty() + " " + boundModel).contains(query, ignoreCase = true))
     }
@@ -123,7 +121,7 @@ fun ModelFunctionAssignments(currentConfigId: String, saveCoordinator: ModelConf
                                 Text(config?.name ?: stringResource(R.string.not_configured), modifier = Modifier.widthIn(max = 132.dp), style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            Text(if (config != null && mapping != null) getModelByIndex(config.modelName, getValidModelIndex(config.modelName, mapping.modelIndex)) else "",
+                            Text(if (config != null && mapping != null) mapping.resolveModelId(config.modelName) else "",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)

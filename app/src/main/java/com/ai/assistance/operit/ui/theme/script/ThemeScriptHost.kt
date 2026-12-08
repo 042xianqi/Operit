@@ -29,6 +29,7 @@ import com.ai.assistance.operit.data.theme.script.ThemeScriptAppearance
 import com.ai.assistance.operit.data.theme.script.ThemeScriptContext
 import com.ai.assistance.operit.data.theme.script.ThemeScriptSettings
 import com.ai.assistance.operit.data.theme.script.ThemeScriptViewport
+import com.ai.assistance.operit.data.theme.script.ThemeTextDecorators
 import com.ai.assistance.operit.data.preferences.ThemePreferenceSnapshot
 import com.ai.assistance.operit.data.preferences.ThemePreferenceValues
 import com.ai.assistance.operit.data.resources.theme.ThemeScriptBundle
@@ -44,7 +45,11 @@ import kotlinx.coroutines.withContext
 internal sealed interface ThemeScriptState {
     data object Disabled : ThemeScriptState
     data object Loading : ThemeScriptState
-    data class Ready(val appearance: ThemeScriptAppearance, val images: Map<String, ThemeScriptImage>) : ThemeScriptState
+    data class Ready(
+        val appearance: ThemeScriptAppearance,
+        val images: Map<String, ThemeScriptImage>,
+        val textDecorators: ThemeTextDecorators,
+    ) : ThemeScriptState
     data class Failed(val message: String) : ThemeScriptState
 }
 
@@ -81,13 +86,13 @@ fun ThemeScriptHost(
                 }
             }
             val base = loaded.bundle.manifest.appearance
-            val appearance = ThemeScriptResolver.resolve(loaded.bundle, input.copy(
+            val evaluated = ThemeScriptResolver.resolve(loaded.bundle, input.copy(
                 appearance = base,
                 colors = themeColorTokens(applyThemePalette(colors, base.palette, dark)),
             ))
-            ThemeScriptAssets.validateAppearance(appearance, loaded.images)
+            ThemeScriptAssets.validateAppearance(evaluated.appearance, loaded.images)
             ensureActive()
-            state = ThemeScriptState.Ready(appearance, loaded.images)
+            state = ThemeScriptState.Ready(evaluated.appearance, loaded.images, evaluated.textDecorators)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {

@@ -91,11 +91,7 @@ class MultiServiceManager(
     internal suspend fun getThinkingRequestForFunction(functionType: FunctionType): FunctionThinkingRequest {
         val configMapping = functionalConfigManager.getConfigMappingForFunction(functionType)
         val config = modelConfigManager.getModelConfigFlow(configMapping.configId).first()
-        val modelName =
-            getModelByIndex(
-                config.modelName,
-                getValidModelIndex(config.modelName, configMapping.modelIndex)
-            )
+        val modelName = configMapping.resolveModelId(config.modelName)
         val mapping =
             ThinkingQualityMappingRegistry.resolve(
                 providerTypeId = config.apiProviderTypeId,
@@ -118,10 +114,10 @@ class MultiServiceManager(
     }
 
     /** 根据配置ID和模型索引获取AIService（不会修改功能映射） */
-    suspend fun getServiceForConfig(configId: String, modelIndex: Int): AIService {
+    suspend fun getServiceForConfig(configId: String, modelIndex: Int, modelId: String? = null): AIService {
         ensureInitialized()
         return serviceMutex.withLock {
-            getOrCreateServiceForConfigLocked(configId, modelIndex).service
+            getOrCreateServiceForConfigLocked(configId, modelIndex, modelId).service
         }
     }
 
@@ -146,11 +142,11 @@ class MultiServiceManager(
         )
     }
 
-    suspend fun acquireServiceForConfig(configId: String, modelIndex: Int): ServiceLease {
+    suspend fun acquireServiceForConfig(configId: String, modelIndex: Int, modelId: String? = null): ServiceLease {
         ensureInitialized()
         val managedService =
             serviceMutex.withLock {
-                getOrCreateServiceForConfigLocked(configId, modelIndex).also { it.activeLeases += 1 }
+                getOrCreateServiceForConfigLocked(configId, modelIndex, modelId).also { it.activeLeases += 1 }
             }
         // 参数读取也可能被取消；尚未交给调用方的租约必须在这里归还。
         val modelParameters = try {
@@ -186,8 +182,9 @@ class MultiServiceManager(
         // 每次取用都核对持久化配置，不能要求所有配置写入入口记得手动刷新缓存。
         val configMapping = functionalConfigManager.getConfigMappingForFunction(functionType)
         val config = modelConfigManager.getModelConfigFlow(configMapping.configId).first()
+        val modelIndex = configMapping.resolveModelIndex(config.modelName)
         val cachedService = serviceInstances[functionType]
-        if (cachedService != null && isCacheValid(cachedService, configMapping.configId, configMapping.modelIndex, config)) {
+        if (cachedService != null && isCacheValid(cachedService, configMapping.configId, modelIndex, config)) {
             return cachedService
         }
         cachedService?.let {
@@ -197,7 +194,7 @@ class MultiServiceManager(
             retireManagedServiceLocked(it)
         }
 
-        val rawService = createServiceFromConfig(config, configMapping.modelIndex)
+        val rawService = createServiceFromConfig(config, modelIndex)
         // 对话继续由输入栏逐次控制；其他生成类功能使用各自的思考映射。
         val service = if (functionType == FunctionType.CHAT || functionType == FunctionType.MEMORY_EMBEDDING) {
             rawService
@@ -207,7 +204,7 @@ class MultiServiceManager(
         val managedService = ManagedService(
             service = service,
             modelConfig = config,
-            modelIndex = configMapping.modelIndex
+            modelIndex = modelIndex
         )
         serviceInstances[functionType] = managedService
 
@@ -215,14 +212,23 @@ class MultiServiceManager(
             defaultService = managedService
         }
 
-        AppLogger.d(TAG, "已为功能${functionType}创建服务实例，使用配置${config.name}，模型索引${configMapping.modelIndex}")
+        AppLogger.d(TAG, "已为功能${functionType}创建服务实例，使用配置${config.name}，模型索引$modelIndex")
         return managedService
     }
 
-    private suspend fun getOrCreateServiceForConfigLocked(configId: String, modelIndex: Int): ManagedService {
-        val normalizedIndex = modelIndex.coerceAtLeast(0)
-        val cacheKey = "$configId#$normalizedIndex"
+    private suspend fun getOrCreateServiceForConfigLocked(
+        configId: String,
+        modelIndex: Int,
+        modelId: String?,
+    ): ManagedService {
         val config = modelConfigManager.getModelConfigFlow(configId).first()
+        // 用创建服务的同一份配置解析模型，避免请求准备期间列表变化后按旧序号取模型。
+        val normalizedIndex = if (modelId != null) {
+            getValidModelIndex(config.modelName, modelIndex, modelId)
+        } else {
+            modelIndex.coerceAtLeast(0)
+        }
+        val cacheKey = "$configId#$normalizedIndex"
         val cachedService = customServiceInstances[cacheKey]
         if (cachedService != null && isCacheValid(cachedService, configId, normalizedIndex, config)) {
             return cachedService

@@ -7,7 +7,7 @@ import com.ai.assistance.operit.ui.features.conversation.workspace.editor.comple
 
 /** 主题脚本的嵌入式补全服务：词法、当前文件作用域和确定的成员，不实现 LSP 或模块类型检查。 */
 internal class ThemeJavaScriptCompletionService(private val capabilities: () -> List<ThemeSourceCapability>) {
-    private data class Candidate(val name: String, val detail: String, val kind: CompletionItemKind)
+    private data class Candidate(val name: String, val detail: String, val kind: CompletionItemKind, val insertion: String = name)
     private sealed class Shape {
         data class Contract(val path: String) : Shape()
         data class Builtin(val name: String) : Shape()
@@ -40,17 +40,56 @@ internal class ThemeJavaScriptCompletionService(private val capabilities: () -> 
                 Candidate(it.name, if (it.parameter) "函数参数" else "当前作用域声明", it.kind)
             }
             val shadowed = visible.map { it.name }.toSet()
-            locals + keywords.filter { it !in shadowed }.map { Candidate(it, "JavaScript 关键字", CompletionItemKind.KEYWORD) } +
+            listOfNotNull(exportEntry(index, previous, current)) + locals +
+                keywords.filter { it !in shadowed }.map { Candidate(it, "JavaScript 关键字", CompletionItemKind.KEYWORD) } +
                 globals.filter { it !in shadowed }.map { Candidate(it, "主题脚本可用的 JavaScript 对象", CompletionItemKind.VARIABLE) }
         }
         return candidates.asSequence()
-            .filter { it.name.startsWith(prefix) && it.name != original }
+            .filter { it.name.startsWith(prefix) && it.insertion != original }
             .distinctBy { it.name }
             .map { candidate ->
-                val selection = start + candidate.name.length
-                CompletionItem(candidate.name, candidate.name, candidate.detail, candidate.kind,
+                val selection = start + candidate.insertion.length
+                CompletionItem(candidate.name, candidate.insertion, candidate.detail, candidate.kind,
                     CompletionTextEdit(source, start, end, selection, selection))
             }.toList()
+    }
+
+    private fun exportEntry(index: ThemeJavaScriptSymbols, previous: Int, current: JsToken?): Candidate? {
+        val tokens = index.tokens
+        if (tokens.getOrNull(previous)?.text !in setOf("{", ",")) return null
+        val next = tokens.getOrNull(previous + if (current == null) 1 else 2)?.text
+        if (next !in setOf(null, "}", ",")) return null
+        val open = tokens.indices.firstOrNull { at ->
+            at <= previous && tokens.getOrNull(at - 4)?.text == "module" &&
+                tokens.getOrNull(at - 5)?.text !in setOf(".", "?.") &&
+                tokens.getOrNull(at - 3)?.text == "." && tokens.getOrNull(at - 2)?.text == "exports" &&
+                tokens.getOrNull(at - 1)?.text == "=" && tokens[at].text == "{" &&
+                index.visible(tokens[at - 4].start).none { it.name == "module" } &&
+                previous < (index.pairs[at] ?: tokens.size)
+        } ?: return null
+        val exports = literalMembers(open, index)
+        if (isPropertyStart(index, open, previous) && "message" !in exports) {
+            return Candidate("message", "聊天正文装饰规则入口", CompletionItemKind.PROPERTY,
+                "message: { textDecorators(context) { return []; } }")
+        }
+        val message = exports["message"] ?: return null
+        if (tokens.getOrNull(message)?.text == "{" && isPropertyStart(index, message, previous) &&
+            "textDecorators" !in literalMembers(message, index)
+        ) {
+            return Candidate("textDecorators", "同步返回聊天正文装饰规则", CompletionItemKind.METHOD,
+                "textDecorators(context) { return []; }")
+        }
+        return null
+    }
+
+    private fun isPropertyStart(index: ThemeJavaScriptSymbols, open: Int, previous: Int): Boolean {
+        if (previous < open || previous >= (index.pairs[open] ?: index.tokens.size)) return false
+        var at = open + 1
+        while (at < previous) {
+            val token = index.tokens[at]
+            at = if (token.text in setOf("(", "[", "{")) (index.pairs[at] ?: return false) + 1 else at + 1
+        }
+        return at == previous || previous == open
     }
 
     private fun receiver(tokens: List<JsToken>, last: Int): List<String> {

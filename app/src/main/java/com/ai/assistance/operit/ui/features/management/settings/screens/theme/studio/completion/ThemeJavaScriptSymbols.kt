@@ -18,6 +18,7 @@ internal class ThemeJavaScriptSymbols(val tokens: List<JsToken>, val source: Str
     private val braceScopes = mutableMapOf<Int, JsScope>()
     private val symbols = mutableListOf<JsSymbol>()
     private val controls = setOf("if", "for", "while", "switch", "with", "catch")
+    private val themeEntryPoints = setOf("render", "textDecorators")
 
     init {
         val stack = mutableListOf<Int>()
@@ -79,7 +80,7 @@ internal class ThemeJavaScriptSymbols(val tokens: List<JsToken>, val source: Str
             if (name.kind != JsTokenKind.IDENTIFIER && !(name.text == "*" && tokens.getOrNull(nameIndex - 1)?.text == "function")) continue
             scope.start = tokens[open].start
             scope.function = true
-            addParameters(open + 1, body - 1, scope, name.text == "render")
+            addParameters(open + 1, body - 1, scope, name.text in themeEntryPoints)
             val functionIndex = when {
                 name.text == "function" -> nameIndex
                 tokens.getOrNull(nameIndex - 1)?.text == "function" -> nameIndex - 1
@@ -101,8 +102,9 @@ internal class ThemeJavaScriptSymbols(val tokens: List<JsToken>, val source: Str
             val scope = braceScopes[body]?.also { it.function = true; it.start = tokens[first].start }
                 ?: JsScope(tokens[first].start, expressionEnd(body), true).also { scopes += it }
             val header = open ?: (arrow - 1)
-            val render = tokens.getOrNull(header - 1)?.text in setOf("=", ":") && tokens.getOrNull(header - 2)?.text == "render"
-            addParameters(first, end, scope, render)
+            val themeContext = tokens.getOrNull(header - 1)?.text in setOf("=", ":") &&
+                tokens.getOrNull(header - 2)?.text in themeEntryPoints
+            addParameters(first, end, scope, themeContext)
         }
     }
 

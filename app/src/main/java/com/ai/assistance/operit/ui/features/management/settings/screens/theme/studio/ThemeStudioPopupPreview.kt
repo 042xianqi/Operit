@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.ui.features.management.settings.screens.theme.studio
 
+import com.ai.assistance.operit.ui.theme.script.rememberComposerMenuMotion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -19,7 +20,8 @@ import com.ai.assistance.operit.data.preferences.FunctionalConfigManager
 import com.ai.assistance.operit.data.preferences.ModelConfigManager
 import com.ai.assistance.operit.data.preferences.UserPreferencesManager
 import com.ai.assistance.operit.data.preferences.transparency.ThemeTransparencyPreferences
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentSelectorPopupPanel
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentMenuPlacement
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentSelector
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.agent.AgentExtraSettingsPopup
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.agent.AgentModelSelectorPopup
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.agent.agentInputPopupContainerColor
@@ -37,16 +39,15 @@ internal fun StudioChatPopupPreview(state: ThemeStudioState) {
         chatInputOpacity = snapshot.values.float(ThemeTransparencyPreferences.INPUT),
     )
     when (state.target.id) {
-        "attachmentMenu" -> AttachmentSelectorPopupPanel(
-            visible = true,
-            containerColor = color,
+        "attachmentMenu" -> AttachmentSelector(
+            menuMotion = rememberComposerMenuMotion(expanded = true, initiallyExpanded = true),
+            placement = AttachmentMenuPlacement.Popup(color, embedded = true),
             onContinueGeneration = {},
             continueGenerationEnabled = false,
             onAttachImage = {},
             onAttachFile = {},
             onAttachScreenContent = {},
             onTakePhoto = {},
-            embedded = true,
             onDismiss = {},
         )
         "modelMenu" -> StudioModelPopupPreview(color)
@@ -101,7 +102,7 @@ private fun StudioSettingsPopupPreview(color: Color) {
         profiles = preferences.memorySpaceListFlow.first().map { preferences.getMemorySpaceFlow(it).first() }
     }
     AgentExtraSettingsPopup(
-        visible = true,
+        menuMotion = rememberComposerMenuMotion(expanded = true, initiallyExpanded = true),
         runtime = rememberStudioChatInputRuntime(),
         onContextUsageClick = {},
         popupContainerColor = color,
