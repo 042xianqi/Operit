@@ -55,6 +55,52 @@ class WorkspaceEditorInputEditingTest {
         }
     }
 
+    @Test fun backspaceKeepsTheGeneratedCloserForAnUnclosedOuterBraceAndUndoRestoresBothBraces() {
+        val deletes: List<(EditorDocument) -> Unit> = listOf(
+            { it.deleteBackward() }, { it.deleteSurroundingText(1, 0) },
+            { it.deleteSurroundingCodePoints(1, 0) },
+        )
+        for (delete in deletes) {
+            val document = EditorDocument("{\n")
+            assertTrue(document.insertTypedText("{", "javascript"))
+            assertEquals("{\n{}", document.textString())
+            assertEquals(3, document.selectionEnd)
+
+            delete(document)
+            assertEquals("{\n}", document.textString())
+            assertEquals(2, document.selectionStart)
+            assertEquals(2, document.selectionEnd)
+            assertTrue(document.undo())
+            assertEquals("{\n{}", document.textString())
+            assertEquals(3, document.selectionEnd)
+            assertTrue(document.redo())
+            assertEquals("{\n}", document.textString())
+            assertEquals(2, document.selectionEnd)
+            val version = document.version
+            assertFalse(document.insertTypedText("}", "javascript"))
+            assertEquals(version, document.version)
+            assertEquals("{\n}", document.textString())
+            assertEquals(3, document.selectionEnd)
+        }
+    }
+
+    @Test fun backspaceDeletesManualBracesAndOrdinaryGeneratedBracesAsPairs() {
+        for ((prefix, suffix) in listOf("" to "", "{\n    " to "\n}")) {
+            val document = EditorDocument(prefix + suffix)
+            document.collapseSelection(prefix.length)
+            assertTrue(document.insertTypedText("{", "javascript"))
+            document.deleteBackward()
+            assertEquals(prefix + suffix, document.textString())
+            assertEquals(prefix.length, document.selectionEnd)
+        }
+
+        val manual = EditorDocument("{\n{}")
+        manual.collapseSelection(3)
+        manual.deleteBackward()
+        assertEquals("{\n", manual.textString())
+        assertEquals(2, manual.selectionEnd)
+    }
+
     @Test fun backspaceNeverPairsAfterTheCloserInsideNonemptyPairsOrForFullWidthCharacters() {
         for ((source, cursor, expected) in listOf(
             Triple("()", 2, "("), Triple("( )", 1, " )"), Triple("（ ）", 1, " ）"),
