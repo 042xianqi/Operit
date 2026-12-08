@@ -431,14 +431,16 @@ class WebChatHttpBridge(
                         activeCard.copy(
                             chatModelBindingMode = CharacterCardChatModelBindingMode.FIXED_CONFIG,
                             chatModelConfigId = selectedId,
-                            chatModelIndex = normalizedModelIndex
+                            chatModelIndex = normalizedModelIndex,
+                            chatModelId = targetConfig.models.getOrNull(normalizedModelIndex),
                         )
                     )
                 } else {
                     functionalConfigManager.setConfigForFunction(
                         FunctionType.CHAT,
                         selectedId,
-                        normalizedModelIndex
+                        normalizedModelIndex,
+                        targetConfig.models.getOrNull(normalizedModelIndex),
                     )
                 }
                 EnhancedAIService.refreshServiceForFunction(appContext, FunctionType.CHAT)
@@ -1539,7 +1541,8 @@ class WebChatHttpBridge(
         val currentConfigMapping = if (lockedCard != null) {
             FunctionConfigMapping(
                 configId = lockedCard.chatModelConfigId ?: FunctionalConfigManager.DEFAULT_CONFIG_ID,
-                modelIndex = lockedCard.chatModelIndex.coerceAtLeast(0)
+                modelIndex = lockedCard.chatModelIndex.coerceAtLeast(0),
+                modelId = lockedCard.chatModelId,
             )
         } else {
             functionalConfigManager.getConfigMappingForFunction(FunctionType.CHAT)
@@ -1547,7 +1550,7 @@ class WebChatHttpBridge(
 
         val currentConfig = configSummaries.firstOrNull { it.id == currentConfigMapping.configId }
         val currentModelIndex = currentConfig?.let {
-            getValidModelIndex(it.modelName, currentConfigMapping.modelIndex)
+            currentConfigMapping.resolveModelIndex(it.modelName)
         } ?: 0
         val currentModelName = currentConfig?.let {
             getModelByIndex(it.modelName, currentModelIndex)
@@ -1583,7 +1586,7 @@ class WebChatHttpBridge(
                         if (models.isEmpty()) {
                             0
                         } else {
-                            getValidModelIndex(config.modelName, currentConfigMapping.modelIndex)
+                            currentConfigMapping.resolveModelIndex(config.modelName)
                         }
                     } else {
                         null

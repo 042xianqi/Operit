@@ -1045,8 +1045,8 @@ class StandardSoftwareSettingsModifyTools(private val context: Context) {
                             functionType = functionType.name,
                             configId = mapping.configId,
                             configName = config?.name,
-                            modelIndex = mapping.modelIndex,
-                            selectedModel = config?.let { getModelByIndex(it.modelName, mapping.modelIndex) }
+                            modelIndex = config?.let { mapping.preferredModelIndex(getModelList(it.modelName)) } ?: mapping.modelIndex,
+                            selectedModel = config?.let { mapping.resolveModelId(it.modelName) }
                         )
                     )
                 }
@@ -1256,6 +1256,7 @@ class StandardSoftwareSettingsModifyTools(private val context: Context) {
 
             val mappingWithIndex = functionalConfigManager.functionConfigMappingWithIndexFlow.first()
 
+            val configsById = ModelConfigManager(context).configSummariesFlow.first().associateBy { it.id }
             val mappings = mutableListOf<FunctionModelMappingResultItem>()
             FunctionType.values().forEach { functionType ->
                 val mapping =
@@ -1265,7 +1266,8 @@ class StandardSoftwareSettingsModifyTools(private val context: Context) {
                     FunctionModelMappingResultItem(
                         functionType = functionType.name,
                         configId = mapping.configId,
-                        modelIndex = mapping.modelIndex
+                        modelIndex = configsById[mapping.configId]
+                            ?.let { mapping.preferredModelIndex(getModelList(it.modelName)) } ?: mapping.modelIndex
                     )
                 )
             }
@@ -1327,7 +1329,7 @@ class StandardSoftwareSettingsModifyTools(private val context: Context) {
                         error = "Model config not found: ${mapping.configId}"
                     )
 
-            val actualModelIndex = getValidModelIndex(config.modelName, mapping.modelIndex)
+            val actualModelIndex = mapping.resolveModelIndex(config.modelName)
             val selectedModel = getModelByIndex(config.modelName, actualModelIndex)
 
             ToolResult(
@@ -1339,7 +1341,7 @@ class StandardSoftwareSettingsModifyTools(private val context: Context) {
                         functionType = functionType.name,
                         configId = mapping.configId,
                         configName = config.name,
-                        modelIndex = mapping.modelIndex,
+                        modelIndex = mapping.preferredModelIndex(getModelList(config.modelName)),
                         actualModelIndex = actualModelIndex,
                         selectedModel = selectedModel,
                         config = modelConfigToResultItem(config)
@@ -1401,7 +1403,9 @@ class StandardSoftwareSettingsModifyTools(private val context: Context) {
             val actualModelIndex = getValidModelIndex(config.modelName, requestedModelIndex)
             val selectedModel = getModelByIndex(config.modelName, actualModelIndex)
 
-            functionalConfigManager.setConfigForFunction(functionType, configId, actualModelIndex)
+            functionalConfigManager.setConfigForFunction(
+                functionType, configId, actualModelIndex, selectedModel.takeIf { it.isNotEmpty() },
+            )
             runCatching { EnhancedAIService.refreshServiceForFunction(context, functionType) }
 
             ToolResult(
@@ -1526,7 +1530,7 @@ class StandardSoftwareSettingsModifyTools(private val context: Context) {
                     CharacterCardsResultData(
                         totalCount = cards.size,
                         activeCharacterCardId = activeCharacterCardId(characterCardManager),
-                        cards = cards.map(::characterCardToResultItem)
+                        cards = cards.map { card -> characterCardToResultItem(card) }
                     )
             )
         } catch (e: Exception) {
@@ -2057,7 +2061,7 @@ class StandardSoftwareSettingsModifyTools(private val context: Context) {
             changedFields.add("chat_model_binding_mode")
         }
         getParameterValue(tool, "chat_model_config_id")?.let { raw ->
-            updated = updated.copy(chatModelConfigId = raw.trim().takeIf { it.isNotEmpty() })
+            updated = updated.copy(chatModelConfigId = raw.trim().takeIf { it.isNotEmpty() }, chatModelId = null)
             changedFields.add("chat_model_config_id")
         }
         getParameterValue(tool, "chat_model_index")?.let { raw ->
@@ -2066,7 +2070,7 @@ class StandardSoftwareSettingsModifyTools(private val context: Context) {
             if (index < 0) {
                 throw IllegalArgumentException("chat_model_index must be greater than or equal to 0")
             }
-            updated = updated.copy(chatModelIndex = index)
+            updated = updated.copy(chatModelIndex = index, chatModelId = null)
             changedFields.add("chat_model_index")
         }
         getParameterValue(tool, "memory_profile_binding_mode")?.let { raw ->
@@ -2154,7 +2158,9 @@ class StandardSoftwareSettingsModifyTools(private val context: Context) {
         }.filter { value -> value.isNotEmpty() }.distinct()
     }
 
-    private fun characterCardToResultItem(card: CharacterCard): CharacterCardResultItem {
+    private suspend fun characterCardToResultItem(card: CharacterCard): CharacterCardResultItem {
+        val modelNames = card.chatModelConfigId?.takeIf { card.chatModelId != null }
+            ?.let { ModelConfigManager(context).getModelConfig(it)?.modelName }
         val toolAccessConfig = card.toolAccessConfig.normalized()
         return CharacterCardResultItem(
             id = card.id,
@@ -2169,7 +2175,9 @@ class StandardSoftwareSettingsModifyTools(private val context: Context) {
             marks = card.marks,
             chatModelBindingMode = card.chatModelBindingMode,
             chatModelConfigId = card.chatModelConfigId,
-            chatModelIndex = card.chatModelIndex,
+            chatModelIndex = modelNames?.let {
+                getValidModelIndex(it, card.chatModelIndex, card.chatModelId)
+            } ?: card.chatModelIndex,
             memoryProfileBindingMode = card.memoryProfileBindingMode,
             memoryProfileId = card.memoryProfileId,
             toolAccessConfig =

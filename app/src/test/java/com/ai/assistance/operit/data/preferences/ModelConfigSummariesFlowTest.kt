@@ -10,6 +10,7 @@ import com.ai.assistance.operit.data.config.model.ModelConfigData
 import com.ai.assistance.operit.data.config.model.ModelConfigGroup
 import com.ai.assistance.operit.data.config.model.ModelConfigSelection
 import com.ai.assistance.operit.data.config.model.ModelConfigSummary
+import com.ai.assistance.operit.data.model.FunctionType
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -99,7 +100,7 @@ class ModelConfigSummariesFlowTest {
         }
 
         val context = testContext()
-        val manager = ModelConfigManager(context, dataStore)
+        val manager = ModelConfigManager(context, dataStore, prepareModelBindings = {})
         val updatesBeforeImport = dataStore.updateCount
         val legacyPayload =
             """
@@ -140,7 +141,7 @@ class ModelConfigSummariesFlowTest {
         val exported = source.exportAllConfigs()
 
         val targetStore = TestPreferencesDataStore(MutableStateFlow<Preferences>(mutablePreferencesOf()))
-        val target = ModelConfigManager(context, targetStore)
+        val target = ModelConfigManager(context, targetStore, prepareModelBindings = {})
         assertEquals(Triple(1, 0, 0), target.importConfigs(exported))
         assertEquals(listOf(groupId), target.configGroupsFlow.first().map { it.id })
         assertEquals(groupId, target.getModelConfig(configId)?.groupId)
@@ -225,6 +226,32 @@ class ModelConfigSummariesFlowTest {
             assertEquals(listOf("default", "claude"), removed.availableConfigs.map { it.id })
             collector.join()
         }
+    }
+
+    @Test
+    fun `editing the model list migrates old selections before writing the new list`() = runBlocking {
+        val config = ModelConfigData(id = "test", name = "Test", modelName = "a, b, original, expensive-fast")
+        val key = stringPreferencesKey("config_test")
+        val dataStore = TestPreferencesDataStore(MutableStateFlow<Preferences>(mutablePreferencesOf(
+            key to Json.encodeToString(config),
+            ModelConfigManager.CONFIG_LIST_KEY to Json.encodeToString(listOf(config.id)),
+        )))
+        val mappingKey = FunctionalConfigManager.FUNCTION_CONFIG_MAPPING
+        val functionPrefs = mutablePreferencesOf(mappingKey to """{"CHAT":{"configId":"test","modelIndex":2}}""")
+        val manager = ModelConfigManager(testContext(), dataStore) {
+            val oldJson = requireNotNull(dataStore.data.first()[key])
+            val oldConfig = Json.decodeFromString<ModelConfigData>(oldJson)
+            FunctionalConfigManager.migratePreferencesFromVersionOne(functionPrefs, mapOf(config.id to oldConfig.modelName))
+        }
+
+        manager.updateModelConfig(config.id, config.apiKey, config.apiEndpoint, "original, b, expensive-fast")
+
+        val binding = Json.decodeFromString<Map<String, FunctionConfigMapping>>(requireNotNull(functionPrefs[mappingKey]))
+            .getValue(FunctionType.CHAT.name)
+        val updated = requireNotNull(manager.getModelConfig(config.id))
+        assertEquals("original", binding.modelId)
+        assertEquals("original, b, expensive-fast", updated.modelName)
+        assertEquals("original", binding.resolveModelId(updated.modelName))
     }
 
     private fun testContext(): Context =

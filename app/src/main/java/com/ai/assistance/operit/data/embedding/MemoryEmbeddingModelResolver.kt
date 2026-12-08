@@ -19,7 +19,7 @@ class MemoryEmbeddingModelResolver(context: Context) {
         val model = requireNotNull(models.getModelConfig(mapping.configId)) {
             "记忆向量绑定的模型配置不存在：${mapping.configId}"
         }
-        return selectMemoryEmbeddingModel(model, mapping.modelIndex)
+        return selectMemoryEmbeddingModel(model, mapping.preferredModelIndex(getModelList(model.modelName)))
     }
 }
 

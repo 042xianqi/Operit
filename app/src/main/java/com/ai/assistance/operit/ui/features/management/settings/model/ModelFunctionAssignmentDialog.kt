@@ -7,6 +7,7 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.api.chat.EnhancedAIService
 import com.ai.assistance.operit.data.model.FunctionType
 import com.ai.assistance.operit.data.config.model.ModelConfigSelection
+import com.ai.assistance.operit.data.config.model.getModelList
 import com.ai.assistance.operit.data.preferences.FunctionalConfigManager
 import com.ai.assistance.operit.data.preferences.ModelConfigManager
 import com.ai.assistance.operit.ui.common.oktoast.OKToast
@@ -94,14 +95,16 @@ fun ModelFunctionAssignmentDialog(
         ModelFunctionEditor(
             functionType = functionType,
             currentConfig = config,
-            currentModelIndex = mapping.modelIndex,
+            currentModelIndex = config?.let { mapping.resolveModelIndex(it.modelName) } ?: mapping.modelIndex,
             currentMapping = mapping,
             availableConfigs = selection.availableConfigs,
             selectedGroupName = groupName,
             boundConfigGroupName = boundGroup,
             onConfigSelected = { configId, modelIndex ->
+                val modelId = selection.allConfigs.find { it.id == configId }
+                    ?.let { getModelList(it.modelName).getOrNull(modelIndex) }
                 updateAssignment {
-                    functionalManager.setConfigForFunction(functionType, configId, modelIndex)
+                    functionalManager.setConfigForFunction(functionType, configId, modelIndex, modelId)
                     if (functionType != FunctionType.MEMORY_EMBEDDING) EnhancedAIService.refreshServiceForFunction(context, functionType)
                 }
             },

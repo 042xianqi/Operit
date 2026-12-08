@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.ai.assistance.operit.data.character.CharacterCardChatModelBindingMode
+import com.ai.assistance.operit.data.config.model.getValidModelIndex
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -12,6 +14,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CharacterCardPreferenceMigrationTest {
+    @Test
+    fun fixedModelMigrationUsesTheOldProfileAndRetainsTheIdentityAcrossReordering() {
+        val index = intPreferencesKey("character_card_fixed_chat_model_index")
+        val modelId = stringPreferencesKey("character_card_fixed_chat_model_id")
+        val preferences = mutablePreferencesOf(
+            stringSetPreferencesKey("character_card_list") to setOf("fixed", "global"),
+            stringPreferencesKey("character_card_fixed_chat_model_binding_mode") to CharacterCardChatModelBindingMode.FIXED_CONFIG,
+            stringPreferencesKey("character_card_fixed_chat_model_config_id") to "codex",
+            stringPreferencesKey("character_card_global_chat_model_config_id") to "codex",
+            index to 2,
+        )
+        CharacterCardManager.migratePreferencesFromVersionTwo(preferences, mapOf("codex" to "demo, other, gpt, gpt-fast"))
+
+        assertEquals("gpt", preferences[modelId])
+        assertEquals(2, preferences[index])
+        assertNull(preferences[stringPreferencesKey("character_card_global_chat_model_id")])
+        val newList = "gpt, other, gpt-fast"
+        assertEquals(0, getValidModelIndex(newList, requireNotNull(preferences[index]), preferences[modelId]))
+
+        CharacterCardManager.migratePreferencesFromVersionTwo(preferences, mapOf("codex" to newList))
+        assertEquals("gpt", preferences[modelId])
+    }
+
     @Test
     fun longModelIndexBecomesReadableThroughTheExistingIntKey() {
         val name = "character_card_default_character_chat_model_index"

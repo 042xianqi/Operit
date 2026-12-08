@@ -105,6 +105,7 @@ fun CharacterCardDialog(
     var fixedChatModelIndex by remember(characterCard.id) {
         mutableStateOf(characterCard.chatModelIndex.coerceAtLeast(0))
     }
+    var fixedChatModelId by remember(characterCard.id) { mutableStateOf(characterCard.chatModelId) }
     var memoryProfileBindingMode by remember(characterCard.id) {
         mutableStateOf(CharacterCardMemoryProfileBindingMode.normalize(characterCard.memoryProfileBindingMode))
     }
@@ -187,10 +188,11 @@ fun CharacterCardDialog(
         ) {
             if (fixedChatModelConfigId.isBlank() || configSummaries.none { it.id == fixedChatModelConfigId }) {
                 fixedChatModelConfigId = configSummaries.first().id
+                fixedChatModelId = null
             }
             val selectedConfig = configSummaries.find { it.id == fixedChatModelConfigId }
             if (selectedConfig != null) {
-                fixedChatModelIndex = getValidModelIndex(selectedConfig.modelName, fixedChatModelIndex)
+                fixedChatModelIndex = getValidModelIndex(selectedConfig.modelName, fixedChatModelIndex, fixedChatModelId)
             }
         }
     }
@@ -269,7 +271,7 @@ fun CharacterCardDialog(
     fun draftCard(): CharacterCard? {
         val selectedFixedConfig = configSummaries.find { it.id == fixedChatModelConfigId }
         val normalizedFixedModelIndex = if (selectedFixedConfig != null) {
-            getValidModelIndex(selectedFixedConfig.modelName, fixedChatModelIndex)
+            getValidModelIndex(selectedFixedConfig.modelName, fixedChatModelIndex, fixedChatModelId)
         } else {
             0
         }
@@ -306,6 +308,7 @@ fun CharacterCardDialog(
             } else {
                 0
             },
+            chatModelId = fixedChatModelId.takeIf { chatModelBindingMode == CharacterCardChatModelBindingMode.FIXED_CONFIG },
             memoryProfileBindingMode = CharacterCardMemoryProfileBindingMode.normalize(memoryProfileBindingMode),
             memoryProfileId = if (
                 memoryProfileBindingMode == CharacterCardMemoryProfileBindingMode.FIXED_PROFILE &&
@@ -586,7 +589,7 @@ fun CharacterCardDialog(
         if (page == 3) {
             val selectedFixedConfig = configSummaries.find { it.id == fixedChatModelConfigId }
             val effectiveFixedModelIndex = if (selectedFixedConfig != null) {
-                getValidModelIndex(selectedFixedConfig.modelName, fixedChatModelIndex)
+                getValidModelIndex(selectedFixedConfig.modelName, fixedChatModelIndex, fixedChatModelId)
             } else {
                 0
             }
@@ -731,10 +734,12 @@ fun CharacterCardDialog(
                     visible = showFixedConfigPickerDialog,
                     configSummaries = configSummaries,
                     selectedConfigId = fixedChatModelConfigId,
-                    selectedModelIndex = fixedChatModelIndex,
+                    selectedModelIndex = effectiveFixedModelIndex,
                     onSelect = { configId, modelIndex ->
                         fixedChatModelConfigId = configId
                         fixedChatModelIndex = modelIndex
+                        fixedChatModelId = configSummaries.find { it.id == configId }
+                            ?.let { getModelList(it.modelName).getOrNull(modelIndex) }
                         showFixedConfigPickerDialog = false
                         popupExpandedFixedConfigId = null
                     },

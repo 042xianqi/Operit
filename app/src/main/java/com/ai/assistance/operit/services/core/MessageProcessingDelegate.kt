@@ -859,6 +859,7 @@ class MessageProcessingDelegate(
             groupParticipantNamesText: String? = null,
             turnOptions: ChatTurnOptions = ChatTurnOptions(),
             onUserMessagePersisted: (() -> Unit)? = null,
+            chatModelIdOverride: String? = null,
     ): Job? {
         val rawMessageText = if (sendMode.isContinuation) "" else messageTextOverride ?: _userMessage.value.text
         // 群组成员回复与续写允许在没有新增用户输入时请求模型。
@@ -1398,6 +1399,7 @@ class MessageProcessingDelegate(
                                 functionType = com.ai.assistance.operit.data.model.FunctionType.CHAT,
                                 chatModelConfigIdOverride = chatModelConfigIdOverride,
                                 chatModelIndexOverride = chatModelIndexOverride,
+                                chatModelIdOverride = chatModelIdOverride,
                             )
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
@@ -1529,6 +1531,7 @@ class MessageProcessingDelegate(
                             notifyReplyOverride = turnOptions.notifyReply,
                             chatModelConfigIdOverride = chatModelConfigIdOverride,
                             chatModelIndexOverride = chatModelIndexOverride,
+                            chatModelIdOverride = chatModelIdOverride,
                             memorySpaceIdOverride = memorySpaceIdOverride,
                             disableWarning = turnOptions.disableWarning,
                             historyOnly = sendMode == MessageSendMode.CONTINUE,
@@ -2071,6 +2074,7 @@ class MessageProcessingDelegate(
         groupParticipantNamesText: String?,
         onVariantPreviewStarted: suspend (ChatMessage) -> Unit,
         onVariantReady: suspend (ChatMessage) -> Unit,
+        chatModelIdOverride: String? = null,
     ) {
         val chatRuntime = runtimeFor(chatId)
         if (chatRuntime.isLoading.value) {
@@ -2118,6 +2122,7 @@ class MessageProcessingDelegate(
                     functionType = FunctionType.CHAT,
                     chatModelConfigIdOverride = chatModelConfigIdOverride,
                     chatModelIndexOverride = chatModelIndexOverride,
+                    chatModelIdOverride = chatModelIdOverride,
                 )
 
             var firstResponseElapsed: Long? = null
@@ -2159,6 +2164,7 @@ class MessageProcessingDelegate(
                     onToolTiming = { toolTimingState.update(it) },
                     chatModelConfigIdOverride = chatModelConfigIdOverride,
                     chatModelIndexOverride = chatModelIndexOverride,
+                    chatModelIdOverride = chatModelIdOverride,
                     memorySpaceIdOverride = memorySpaceIdOverride,
                     onVoiceMessageResolved = { source, text ->
                         resolveVoiceMessage(chatId, source, text)
