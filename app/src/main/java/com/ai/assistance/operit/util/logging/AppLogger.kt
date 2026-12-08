@@ -17,8 +17,6 @@ import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.Executors
-import java.util.concurrent.RejectedExecutionException
 import java.util.regex.Pattern
 import com.ai.assistance.operit.core.diagnostics.ThrowableTextFormatter
 import com.ai.assistance.operit.util.files.OperitPaths
@@ -45,8 +43,7 @@ object AppLogger {
     private const val PACKAGE_LOG_DIR_NAME = "packageLogs"
     private const val MAX_PACKAGE_LOG_FILES = 20
     private const val TOOLPKG_LOG_TAG = "ToolPkg"
-    private const val MAX_LOG_MESSAGE_CHARS = 12_000
-    private const val MAX_LOG_THROWABLE_CHARS = 24_000
+    private const val MAX_LOG_THROWABLE_CHARS = FileLogWriter.MAX_THROWABLE_CHARS
 
     // Simple date formatter for log lines
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
@@ -99,11 +96,7 @@ object AppLogger {
     private var logWritePreferences: SharedPreferences? = null
     @Volatile
     private var logWriteGeneration = 0L
-    private val fileLogExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "OperitAppLogger").apply {
-            isDaemon = true
-        }
-    }
+    private val fileLogWriter = FileLogWriter(append = ::writeToFileSync)
 
     @JvmStatic
     fun bindContext(context: Context) {
@@ -135,8 +128,17 @@ object AppLogger {
     }
 
     @JvmStatic
-    fun refreshLogWritingEnabled(): Boolean = synchronized(logPolicyLock) {
-        dailyWritePolicy.isEnabled().also { _logWritingEnabled.value = it }
+    fun refreshLogWritingEnabled(): Boolean {
+        return try {
+            synchronized(logPolicyLock) {
+                (!fileLogWriter.stoppedAfterOom && dailyWritePolicy.isEnabled()).also {
+                    _logWritingEnabled.value = it
+                }
+            }
+        } catch (_: OutOfMemoryError) {
+            fileLogWriter.stopAfterOom()
+            false
+        }
     }
 
     @JvmStatic
@@ -147,6 +149,7 @@ object AppLogger {
                 dailyWritePolicy.setEnabled(enabled)
                 // 让关闭之前排队的任务失效，重新开启也不补写这些旧日志。
                 logWriteGeneration += 1
+                fileLogWriter.discardPending()
                 preferences.edit().putString("disabled_date", dailyWritePolicy.disabledDate).apply()
                 refreshLogWritingEnabled()
             }
@@ -160,6 +163,8 @@ object AppLogger {
         return try {
             val appContext: Context = try {
                 OperitApplication.instance.applicationContext
+            } catch (error: OutOfMemoryError) {
+                throw error
             } catch (_: Throwable) {
                 boundContext ?: return null
             }
@@ -170,6 +175,9 @@ object AppLogger {
             File(dir, LOG_FILE_NAME).also { file ->
                 logFile = file
             }
+        } catch (_: OutOfMemoryError) {
+            fileLogWriter.stopAfterOom()
+            null
         } catch (e: Throwable) {
             null
         }
@@ -182,6 +190,8 @@ object AppLogger {
         return try {
             val appContext: Context = try {
                 OperitApplication.instance.applicationContext
+            } catch (error: OutOfMemoryError) {
+                throw error
             } catch (_: Throwable) {
                 boundContext ?: return null
             }
@@ -198,6 +208,9 @@ object AppLogger {
                 }
                 packageLogFile = file
             }
+        } catch (_: OutOfMemoryError) {
+            fileLogWriter.stopAfterOom()
+            null
         } catch (_: Throwable) {
             null
         }
@@ -346,27 +359,25 @@ object AppLogger {
     // --- Internal helpers ---
 
     private fun writeToFile(priority: Int, tag: String, msg: String, tr: Throwable?) {
-        val generation = synchronized(logPolicyLock) {
-            if (!enableFileLogging || !refreshLogWritingEnabled()) return
-            logWriteGeneration
-        }
         try {
-            fileLogExecutor.execute {
-                writeToFileSync(priority, tag, msg, tr, generation)
+            val generation = synchronized(logPolicyLock) {
+                if (!enableFileLogging || !refreshLogWritingEnabled()) return
+                logWriteGeneration
             }
-        } catch (_: RejectedExecutionException) {
+            fileLogWriter.write(priority, tag, msg, tr, generation)
+        } catch (_: OutOfMemoryError) {
+            fileLogWriter.stopAfterOom()
         }
     }
 
-    private fun writeToFileSync(priority: Int, tag: String, msg: String, tr: Throwable?, generation: Long) {
+    private fun writeToFileSync(record: FileLogRecord) {
+        val (priority, tag, normalizedMessage, throwableText, generation) = record
         // 切换开关与实际文件追加互斥，关闭返回后主日志和工具包日志都不会继续写入。
         synchronized(fileWriteLock) {
             if (!enableFileLogging || generation != logWriteGeneration || !refreshLogWritingEnabled()) return
             val file = resolveLogFile() ?: return
 
             val time = dateFormat.format(Date())
-            val normalizedMessage = normalizeLogMessage(msg)
-            val throwableText = tr?.let { ThrowableTextFormatter.format(it, MAX_LOG_THROWABLE_CHARS) }
             val levelChar = when (priority) {
                 VERBOSE -> 'V'
                 DEBUG -> 'D'
@@ -416,7 +427,7 @@ object AppLogger {
         time: String,
         levelChar: Char
     ) {
-        if (!shouldMirrorToPackageLog(tag, msg)) {
+        if (fileLogWriter.stoppedAfterOom || !shouldMirrorToPackageLog(tag, msg)) {
             return
         }
         val file = resolvePackageLogFile() ?: return
@@ -471,10 +482,6 @@ object AppLogger {
             return false
         }
         return true
-    }
-
-    private fun normalizeLogMessage(msg: String): String {
-        return ThrowableTextFormatter.truncateText(msg, MAX_LOG_MESSAGE_CHARS)
     }
 
     private fun extractFirstMatch(text: String, patterns: List<Pattern>): String? {
