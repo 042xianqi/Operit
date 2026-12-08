@@ -1,5 +1,7 @@
 package com.ai.assistance.operit.api.speech.audio
 
+import ai.onnxruntime.NodeInfo
+import ai.onnxruntime.OnnxJavaType
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
@@ -34,11 +36,14 @@ class OnnxSileroVad(
     }
 
     private val env = OrtEnvironment.getEnvironment()
-    private val ownedResources = ArrayList<AutoCloseable>(6)
+    private val ownedResources = ArrayList<AutoCloseable>(9)
     private val session: OrtSession
     private val inputs = LinkedHashMap<String, OnnxTensor>()
+    private val outputs = LinkedHashMap<String, OnnxTensor>()
     private val audioInput: FloatBuffer
     private val recurrentInputs: List<FloatBuffer>
+    private val probabilityOutput: FloatBuffer
+    private val recurrentOutputs: List<FloatBuffer>
     private val contextSize: Int
     private var closed = false
 
@@ -103,15 +108,29 @@ class OnnxSileroVad(
                 rate.put(0, sampleRate.toLong())
                 inputs[name] = own(OnnxTensor.createTensor(env, rate, shape))
             }
-            recurrentInputs = when {
-                "state" in inputNames -> listOf(
-                    addFloatInput("state", 256, normalizeShape(shapeOf("state"), longArrayOf(2, 1, 128)))
-                )
-                "h" in inputNames && "c" in inputNames -> listOf(
-                    addFloatInput("h", 128, normalizeShape(shapeOf("h"), longArrayOf(2, 1, 64))),
-                    addFloatInput("c", 128, normalizeShape(shapeOf("c"), longArrayOf(2, 1, 64))),
-                )
+            val recurrentNames = when {
+                "state" in inputNames -> listOf("state")
+                "h" in inputNames && "c" in inputNames -> listOf("h", "c")
                 else -> emptyList()
+            }
+            recurrentInputs = recurrentNames.map { name ->
+                val stateWidth = if (name == "state") 128 else 64
+                addFloatInput(
+                    name,
+                    2 * stateWidth,
+                    normalizeShape(shapeOf(name), longArrayOf(2, 1, stateWidth.toLong())),
+                )
+            }
+
+            val outputNodes = session.outputInfo.values.toList()
+            // 固定输出张量，避免每帧在 Java 层枚举输出名并复制概率和循环状态。
+            probabilityOutput = addFloatOutput(outputNodes.first())
+            recurrentOutputs = if (outputNodes.size > recurrentNames.size) {
+                recurrentNames.mapIndexed { index, name ->
+                    addFloatOutput(outputNodes[index + 1], inputs.getValue(name).info.shape)
+                }
+            } else {
+                emptyList()
             }
 
             AppLogger.d(
@@ -184,25 +203,34 @@ class OnnxSileroVad(
         return false
     }
 
-    private fun predictProbability(): Float = session.run(inputs).use { outputs ->
-        val confidence = extractScalarFloat(outputs[0].value)
-        if (outputs.size() > recurrentInputs.size) {
-            for (index in recurrentInputs.indices) {
-                val input = recurrentInputs[index]
-                val output = (outputs[index + 1] as? OnnxTensor)?.floatBuffer ?: continue
-                if (output.remaining() == input.capacity()) {
-                    input.put(output)
-                    input.position(0)
-                }
+    private fun predictProbability(): Float = session.run(inputs, outputs).use {
+        for (index in recurrentOutputs.indices) {
+            val input = recurrentInputs[index]
+            val output = recurrentOutputs[index]
+            if (output.capacity() == input.capacity()) {
+                input.put(output)
+                input.rewind()
+                output.rewind()
             }
         }
-        confidence
+        probabilityOutput.get(0)
     }
 
-    private fun extractScalarFloat(value: Any?): Float = when (value) {
-        is FloatArray -> value.firstOrNull() ?: 0f
-        is Array<*> -> extractScalarFloat(value.firstOrNull())
-        else -> 0f
+    private fun addFloatOutput(node: NodeInfo, stateInputShape: LongArray? = null): FloatBuffer {
+        val info = node.info
+        require(info is TensorInfo && info.type == OnnxJavaType.FLOAT) {
+            "Silero VAD output ${node.name} must be a float tensor"
+        }
+        // 循环状态的动态轴与相应输入一致，概率输出的动态批次固定为 1。
+        val shape = info.shape
+        for (axis in shape.indices) {
+            if (shape[axis] < 0) shape[axis] = stateInputShape?.get(axis) ?: 1L
+        }
+        val size = Math.toIntExact(shape.fold(1L) { count, dim -> Math.multiplyExact(count, dim) })
+        val buffer = ByteBuffer.allocateDirect(Math.multiplyExact(size, Float.SIZE_BYTES))
+            .order(ByteOrder.nativeOrder()).asFloatBuffer()
+        outputs[node.name] = own(OnnxTensor.createTensor(env, buffer, shape))
+        return buffer
     }
 
     private fun addFloatInput(name: String, size: Int, shape: LongArray): FloatBuffer {
@@ -224,7 +252,7 @@ class OnnxSileroVad(
 
     private fun closeOwnedResources(initialFailure: Throwable? = null) {
         var failure = initialFailure
-        // 关闭顺序是输入张量、会话、会话选项。构造失败时也释放之前取得的资源。
+        // 关闭顺序是输出张量、输入张量、会话、会话选项。构造失败时也释放之前取得的资源。
         for (i in ownedResources.lastIndex downTo 0) {
             try {
                 ownedResources[i].close()
@@ -238,6 +266,7 @@ class OnnxSileroVad(
         }
         ownedResources.clear()
         inputs.clear()
+        outputs.clear()
         if (initialFailure == null && failure != null) throw failure
     }
 

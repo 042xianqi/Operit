@@ -14,6 +14,7 @@
 
 - [文件日志 OOM 与队列积压](log-writer-backpressure/index.md)
 
+- [个人化唤醒与 ToolPkg 高频调用的堆分配](reported-heap-pressure/index.md)
 - [个人化唤醒 VAD 资源释放与帧分配](personal-wake-vad-memory/index.md)
 - [外部存储文本打开路径](workspace-external-text-open/index.md)
 - [编辑器滚动指示条显示和长度](workspace-editor-scrollbar/index.md)

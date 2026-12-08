@@ -1,6 +1,12 @@
 package com.ai.assistance.operit.core.tools.javascript
 
+import java.util.regex.Pattern
+
 internal class JsToolPkgExecutionContext {
+    private companion object {
+        const val SNIPPET_CHARS = 2200
+        const val CONTEXT_LINES = 6
+    }
 
     data class LogSnapshot(
         val pluginTag: String,
@@ -101,39 +107,60 @@ internal class JsToolPkgExecutionContext {
     }
 
     private fun buildSnippet(script: String, functionName: String): String {
-        val normalized = script.replace("\r\n", "\n")
-        if (normalized.isBlank()) {
-            return ""
+        if (script.isBlank()) return ""
+
+        val name = Pattern.quote(functionName.trim())
+        val declaration = Pattern.compile(
+            """\b(?:function\s+$name\s*\(|$name\s*:\s*function\b|$name\s*=\s*(?:async\s*)?\(|$name\s*=\s*(?:async\s+)?function\b|(?:module\.)?exports\.$name\b)"""
+        ).matcher(script)
+        // 在原字符串上匹配每行，只保留锚点前几行的起始位置。
+        val recentStarts = IntArray(CONTEXT_LINES + 1)
+        var start = 0
+        var line = 1
+        var anchor = 0
+        var excerptStart = 0
+        var excerptFirstLine = 1
+        while (true) {
+            recentStarts[(line - 1) % recentStarts.size] = start
+            val end = lineEnd(script, start)
+            if (declaration.region(start, end).find()) {
+                anchor = line
+                excerptFirstLine = (line - CONTEXT_LINES).coerceAtLeast(1)
+                excerptStart = recentStarts[(excerptFirstLine - 1) % recentStarts.size]
+                break
+            }
+            if (end == script.length) break
+            start = nextLineStart(script, end)
+            line++
         }
-        val lines = normalized.lines()
-        val escapedFunction = Regex.escape(functionName.trim())
-        val patterns =
-            if (escapedFunction.isBlank()) {
-                emptyList()
-            } else {
-                listOf(
-                    Regex("""\bfunction\s+$escapedFunction\s*\("""),
-                    Regex("""\b$escapedFunction\s*:\s*function\b"""),
-                    Regex("""\b$escapedFunction\s*=\s*(?:async\s*)?\("""),
-                    Regex("""\b$escapedFunction\s*=\s*(?:async\s+)?function\b"""),
-                    Regex("""\bexports\.$escapedFunction\b"""),
-                    Regex("""\bmodule\.exports\.$escapedFunction\b""")
-                )
-            }
-        val anchor = lines.indexOfFirst { line -> patterns.any { it.containsMatchIn(line) } }
-        val start = (if (anchor >= 0) anchor else 0) - 6
-        val end = (if (anchor >= 0) anchor else 0) + 6
+
         return buildString {
-            if (anchor >= 0) {
-                append("anchorLine=").append(anchor + 1).append('\n')
+            if (anchor > 0) append("anchorLine=").append(anchor).append('\n')
+            var offset = excerptStart
+            val lastLine = (anchor.coerceAtLeast(1) + CONTEXT_LINES)
+            for (number in excerptFirstLine..lastLine) {
+                val end = lineEnd(script, offset)
+                append(number.toString().padStart(4, ' ')).append(" | ")
+                // 压缩后的入口可能只有一行，按剩余空间复制，避免先构造整行。
+                val copiedChars = (SNIPPET_CHARS - length).coerceIn(0, end - offset)
+                append(script, offset, offset + copiedChars)
+                if (length >= SNIPPET_CHARS || end == script.length) break
+                append('\n')
+                offset = nextLineStart(script, end)
             }
-            for (index in start.coerceAtLeast(0)..end.coerceAtMost(lines.lastIndex)) {
-                append((index + 1).toString().padStart(4, ' '))
-                    .append(" | ")
-                    .append(lines[index])
-                    .append('\n')
-            }
-        }.trimEnd().take(2200)
+            if (length > SNIPPET_CHARS) setLength(SNIPPET_CHARS)
+        }.trimEnd()
+    }
+
+    private fun lineEnd(script: String, start: Int): Int {
+        var end = start
+        while (end < script.length && script[end] != '\r' && script[end] != '\n') end++
+        return end
+    }
+
+    private fun nextLineStart(script: String, end: Int): Int {
+        val start = end + 1
+        return if (script[end] == '\r' && start < script.length && script[start] == '\n') start + 1 else start
     }
 
     private fun compactTag(raw: String?): String {
