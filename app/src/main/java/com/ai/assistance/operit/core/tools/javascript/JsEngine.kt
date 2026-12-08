@@ -46,6 +46,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -314,6 +315,15 @@ class JsEngine(private val context: Context) {
         callSite: String,
         session: ExecutionSession? = null,
         onError: (Exception) -> Unit,
+    ): Job? = launchQuickJsCall(session = session, onError = onError) { engine ->
+        engine.callFunction<Any?>(functionName, argsJson(), callSite)
+    }
+
+    // 字符串和分块参数共用同一调度器；过期调用不得重新初始化引擎或写入参数。
+    private fun launchQuickJsCall(
+        session: ExecutionSession? = null,
+        onError: (Exception) -> Unit,
+        call: (OperitQuickJsEngine) -> Unit,
     ): Job? {
         if (!canScheduleQuickJsWork()) return null
         val engine = quickJs ?: return null
@@ -324,7 +334,7 @@ class JsEngine(private val context: Context) {
             if (!canScheduleQuickJsWork() || quickJs !== engine) return@launchCall
             // 已超时或取消的调用不能进入运行时再创建一次脚本状态。
             if (session != null && activeExecutionSessions[session.callId] !== session) return@launchCall
-            engine.callFunction<Any?>(functionName, argsJson(), callSite)
+            call(engine)
         }
     }
 
@@ -2657,6 +2667,17 @@ class JsEngine(private val context: Context) {
                 sendIntermediateResult = ::sendToolResult
             )
         }
+
+        /** 结构化结果到达存活的引擎时，才分块写入回调参数。 */
+        private fun sendToolResult(callbackId: String, result: JsonObject, isError: Boolean): Job? =
+            launchQuickJsCall(
+                onError = { e -> AppLogger.e(TAG, "Error sending tool result to JavaScript: ${e.message}", e) },
+            ) { engine ->
+                engine.callFunctionWithJsonWriter<Any?>(
+                    TOOL_RESULT_CALLBACK_FUNCTION,
+                    "quickjs/runtime/tool-result.call",
+                ) { writer -> writeToolResultCallbackArgs(writer, callbackId, result, isError) }
+            }
 
         /** 向JavaScript发送工具调用结果 */
         private fun sendToolResult(callbackId: String, result: String, isError: Boolean): Job? =

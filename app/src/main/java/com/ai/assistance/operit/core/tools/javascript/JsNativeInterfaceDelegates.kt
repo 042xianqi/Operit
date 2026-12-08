@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
@@ -72,15 +73,13 @@ internal object JsNativeInterfaceDelegates {
         val bits: LongArray
     )
 
-    private fun buildToolErrorJson(message: String): String {
-        return Json.encodeToString(
-            JsonElement.serializer(),
-            buildJsonObject {
-                put("success", JsonPrimitive(false))
-                put("message", JsonPrimitive(message))
-            }
-        )
+    private fun buildToolError(message: String): JsonObject = buildJsonObject {
+        put("success", JsonPrimitive(false))
+        put("message", JsonPrimitive(message))
     }
+
+    private fun buildToolErrorJson(message: String): String =
+        Json.encodeToString(JsonElement.serializer(), buildToolError(message))
 
     private fun parseToolCall(
         toolType: String,
@@ -114,12 +113,12 @@ internal object JsNativeInterfaceDelegates {
         )
     }
 
-    private fun serializeToolExecutionResult(
+    private fun buildToolExecutionResult(
         result: ToolResult,
         binaryDataRegistry: ConcurrentHashMap<String, ByteArray>,
         binaryHandlePrefix: String,
         binaryDataThreshold: Int
-    ): String {
+    ): JsonObject {
         val serializedData =
             serializeToolResultData(
                 resultData = result.result,
@@ -128,17 +127,14 @@ internal object JsNativeInterfaceDelegates {
                 binaryDataThreshold = binaryDataThreshold
             )
 
-        return Json.encodeToString(
-            JsonElement.serializer(),
-            buildJsonObject {
-                put("success", JsonPrimitive(result.success))
-                if (!result.success) {
-                    put("message", JsonPrimitive(result.error.orEmpty()))
-                }
-                put("data", serializedData.data)
-                serializedData.dataType?.let { put("dataType", JsonPrimitive(it)) }
+        return buildJsonObject {
+            put("success", JsonPrimitive(result.success))
+            if (!result.success) {
+                put("message", JsonPrimitive(result.error.orEmpty()))
             }
-        )
+            put("data", serializedData.data)
+            serializedData.dataType?.let { put("dataType", JsonPrimitive(it)) }
+        }
     }
 
     private fun serializeToolResultData(
@@ -678,11 +674,9 @@ internal object JsNativeInterfaceDelegates {
                 AppLogger.e(TAG, "[Sync] Tool execution failed: ${result.error}")
             }
 
-            serializeToolExecutionResult(
-                result = result,
-                binaryDataRegistry = binaryDataRegistry,
-                binaryHandlePrefix = binaryHandlePrefix,
-                binaryDataThreshold = binaryDataThreshold
+            Json.encodeToString(
+                JsonElement.serializer(),
+                buildToolExecutionResult(result, binaryDataRegistry, binaryHandlePrefix, binaryDataThreshold)
             )
         } catch (e: Exception) {
             AppLogger.e(TAG, "[Sync] Error in tool call: ${e.message}", e)
@@ -699,7 +693,7 @@ internal object JsNativeInterfaceDelegates {
         binaryDataRegistry: ConcurrentHashMap<String, ByteArray>,
         binaryHandlePrefix: String,
         binaryDataThreshold: Int,
-        sendToolResult: (callbackId: String, result: String, isError: Boolean) -> Unit,
+        sendToolResult: (callbackId: String, result: JsonObject, isError: Boolean) -> Unit,
         runtimeContext: ToolExecutionManager.ToolRuntimeContext? = null,
         executionCallId: String? = null,
     ) {
@@ -710,7 +704,7 @@ internal object JsNativeInterfaceDelegates {
                 AppLogger.e(TAG, "[Async] Error preparing tool call: ${e.message}", e)
                 sendToolResult(
                     callbackId,
-                    buildToolErrorJson(e.message.orEmpty()),
+                    buildToolError(e.message.orEmpty()),
                     true
                 )
                 return
@@ -732,22 +726,22 @@ internal object JsNativeInterfaceDelegates {
                     AppLogger.e(TAG, "[Async] Tool execution failed: ${result.error}")
                 }
 
-                val resultJson =
-                    serializeToolExecutionResult(
+                val resultEnvelope =
+                    buildToolExecutionResult(
                         result = result,
                         binaryDataRegistry = binaryDataRegistry,
                         binaryHandlePrefix = binaryHandlePrefix,
                         binaryDataThreshold = binaryDataThreshold
                     )
                 traceTerminal("bridge.result.begin")
-                sendToolResult(callbackId, resultJson, !result.success)
+                sendToolResult(callbackId, resultEnvelope, !result.success)
                 traceTerminal("bridge.result.sent")
             } catch (e: Exception) {
                 traceTerminal("native.failed type=${e.javaClass.simpleName}")
                 AppLogger.e(TAG, "[Async] Error in async tool execution: ${e.message}", e)
                 sendToolResult(
                     callbackId,
-                    buildToolErrorJson(e.message.orEmpty()),
+                    buildToolError(e.message.orEmpty()),
                     true
                 )
             }
@@ -764,8 +758,8 @@ internal object JsNativeInterfaceDelegates {
         binaryDataRegistry: ConcurrentHashMap<String, ByteArray>,
         binaryHandlePrefix: String,
         binaryDataThreshold: Int,
-        sendToolResult: (callbackId: String, result: String, isError: Boolean) -> Unit,
-        sendIntermediateResult: (callbackId: String, result: String, isError: Boolean) -> Job?,
+        sendToolResult: (callbackId: String, result: JsonObject, isError: Boolean) -> Unit,
+        sendIntermediateResult: (callbackId: String, result: JsonObject, isError: Boolean) -> Job?,
         runtimeContext: ToolExecutionManager.ToolRuntimeContext? = null
     ) {
         val parsed =
@@ -775,7 +769,7 @@ internal object JsNativeInterfaceDelegates {
                 AppLogger.e(TAG, "[AsyncStream] Error preparing tool call: ${e.message}", e)
                 sendToolResult(
                     callbackId,
-                    buildToolErrorJson(e.message.orEmpty()),
+                    buildToolError(e.message.orEmpty()),
                     true
                 )
                 return
@@ -789,15 +783,15 @@ internal object JsNativeInterfaceDelegates {
                         val previous = pendingFinalResult
                         pendingFinalResult = result
                         if (previous != null) {
-                            val intermediateJson =
-                                serializeToolExecutionResult(
+                            val intermediateEnvelope =
+                                buildToolExecutionResult(
                                     result = previous,
                                     binaryDataRegistry = binaryDataRegistry,
                                     binaryHandlePrefix = binaryHandlePrefix,
                                     binaryDataThreshold = binaryDataThreshold
                                 )
-                            // 上一条结果送达 QuickJS 后再继续读取流，限制桥上等待的数据。
-                            sendIntermediateResult(intermediateCallbackId, intermediateJson, !previous.success)?.join()
+                            // 等待本条结果交付，再让生产者继续积累下一条结构化结果。
+                            sendIntermediateResult(intermediateCallbackId, intermediateEnvelope, !previous.success)?.join()
                         }
                     }
                 } }
@@ -811,19 +805,19 @@ internal object JsNativeInterfaceDelegates {
                             error = "Tool did not produce a result"
                         )
 
-                val finalJson =
-                    serializeToolExecutionResult(
+                val finalEnvelope =
+                    buildToolExecutionResult(
                         result = finalResult,
                         binaryDataRegistry = binaryDataRegistry,
                         binaryHandlePrefix = binaryHandlePrefix,
                         binaryDataThreshold = binaryDataThreshold
                     )
-                sendToolResult(callbackId, finalJson, !finalResult.success)
+                sendToolResult(callbackId, finalEnvelope, !finalResult.success)
             } catch (e: Exception) {
                 AppLogger.e(TAG, "[AsyncStream] Error in async streaming tool execution: ${e.message}", e)
                 sendToolResult(
                     callbackId,
-                    buildToolErrorJson(e.message.orEmpty()),
+                    buildToolError(e.message.orEmpty()),
                     true
                 )
             }

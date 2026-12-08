@@ -11,6 +11,7 @@
 [返回 TODO 总览](../README.md)
 
 ## 计划索引
+- [降低异步 JavaScript 工具结果的回传峰值](js-tool-result-serialization-memory/index.md)
 
 - [文件日志 OOM 与队列积压](log-writer-backpressure/index.md)
 

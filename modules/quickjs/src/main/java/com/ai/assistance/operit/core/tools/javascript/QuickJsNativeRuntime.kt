@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.core.tools.javascript
 
 import java.io.Closeable
+import java.io.Writer
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
@@ -28,9 +29,17 @@ internal object QuickJsNativeBridge {
     external fun nativeCallFunction(
         handle: Long,
         functionName: String,
-        argsJson: String,
+        argsJson: String?,
+        streamedArgs: QuickJsUtf8JsonArguments?,
         callSite: String
     ): String
+
+    @JvmStatic
+    external fun nativeAppendJsonArguments(
+        writer: QuickJsUtf8JsonArguments,
+        chunk: ByteArray,
+        size: Int
+    )
 
     @JvmStatic
     external fun nativeExecutePendingJobs(handle: Long, maxJobs: Int): Int
@@ -104,10 +113,21 @@ class QuickJsNativeRuntime private constructor(
                 requireHandle(),
                 functionName,
                 argsJson,
+                null,
                 callSite
             )
         return parseEvalResult(resultJson)
     }
+
+    internal fun callFunctionWithJsonWriter(
+        functionName: String,
+        callSite: String,
+        writeArgs: (Writer) -> Unit
+    ): EvalResult = parseEvalResult(
+        QuickJsNativeBridge.nativeCallFunction(
+            requireHandle(), functionName, null, QuickJsUtf8JsonArguments(writeArgs), callSite
+        )
+    )
 
     fun installCompatLayerOrThrow() {
         val result = eval(
