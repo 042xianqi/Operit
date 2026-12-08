@@ -301,7 +301,6 @@ class ThinkToolsXmlNodeGrouper(
             mutableStateOf(forceExpandGroups || (expansionOverrides[group.stableKey] ?: shouldAutoExpand))
         }
         val userOverride = expansionOverrides[group.stableKey]
-        val appearedKeys = remember(rendererId, group.stableKey) { mutableStateMapOf<String, Boolean>() }
 
         LaunchedEffect(forceExpandGroups, shouldAutoExpand, userOverride) {
             when {
@@ -352,13 +351,13 @@ class ThinkToolsXmlNodeGrouper(
                             .padding(top = 2.dp, bottom = 4.dp, start = 24.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        // 展开时统一使用组的淡入，不为同时挂载的工具卡片各启动首现协程。
                         slice.forEachIndexed { idx, node ->
                             val absoluteIndex = group.startIndex + idx
                             val innerKey = "think-tools-$rendererId-${group.stableKey}-$absoluteIndex"
                             androidx.compose.runtime.key(innerKey) {
                                 CompositionLocalProvider(LocalMarkdownCardNodeIndex provides absoluteIndex) {
-                                if (node.type == MarkdownProcessorType.XML_BLOCK) {
-                                    if (forceExpandGroups) {
+                                    if (node.type == MarkdownProcessorType.XML_BLOCK) {
                                         xmlRenderer.RenderXmlContent(
                                             xmlContent = node.content,
                                             modifier = Modifier.fillMaxWidth(),
@@ -366,37 +365,9 @@ class ThinkToolsXmlNodeGrouper(
                                             xmlStream = xmlStreamResolver(absoluteIndex),
                                             renderInstanceKey = innerKey
                                         )
-                                    } else {
-                                        val alreadyAppeared = appearedKeys[innerKey] == true
-                                        var itemVisible by remember(innerKey, alreadyAppeared) {
-                                            mutableStateOf(alreadyAppeared)
-                                        }
-
-                                        LaunchedEffect(innerKey) {
-                                            if (!alreadyAppeared) {
-                                                itemVisible = true
-                                                appearedKeys[innerKey] = true
-                                            }
-                                        }
-
-                                        val itemAlpha by animateFloatAsState(
-                                            targetValue = if (itemVisible) 1f else 0f,
-                                            animationSpec = tween(durationMillis = 800),
-                                            label = "fadeIn-$innerKey"
-                                        )
-
-                                        xmlRenderer.RenderXmlContent(
-                                            xmlContent = node.content,
-                                            modifier = Modifier.fillMaxWidth().graphicsLayer { this.alpha = itemAlpha },
-                                            textColor = textColor,
-                                            xmlStream = xmlStreamResolver(absoluteIndex),
-                                            renderInstanceKey = innerKey
-                                        )
                                     }
                                 }
-
-                                }
-}
+                            }
                         }
                     }
                 }
