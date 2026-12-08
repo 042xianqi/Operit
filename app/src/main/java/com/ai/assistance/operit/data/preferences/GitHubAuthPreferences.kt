@@ -105,17 +105,22 @@ class GitHubAuthPreferences(private val context: Context) {
 
     // 用户信息Flow
     val userInfoFlow: Flow<GitHubUser?> = context.githubAuthDataStore.data.map { preferences ->
-        if (!isAuthSessionCurrent(preferences)) {
-            return@map null
-        }
-        val userInfoJson = preferences[USER_INFO]
-        if (userInfoJson != null) {
-            try {
-                json.decodeFromString<GitHubUser>(userInfoJson)
-            } catch (e: Exception) {
-                null
-            }
+        if (isAuthSessionCurrent(preferences)) readStoredUser(preferences) else null
+    }
+
+    val signedInUserIdFlow: Flow<Long?> = context.githubAuthDataStore.data.map { preferences ->
+        if (preferences[IS_LOGGED_IN] == true && isAuthSessionCurrent(preferences)) {
+            readStoredUser(preferences)?.id
         } else {
+            null
+        }
+    }
+
+    private fun readStoredUser(preferences: Preferences): GitHubUser? {
+        val userInfo = preferences[USER_INFO] ?: return null
+        return try {
+            json.decodeFromString<GitHubUser>(userInfo)
+        } catch (_: Exception) {
             null
         }
     }
@@ -185,11 +190,12 @@ class GitHubAuthPreferences(private val context: Context) {
     /**
      * 获取当前访问令牌
      */
-    suspend fun getCurrentAccessToken(): String? {
+    suspend fun getCurrentAccessToken(expectedUserId: Long? = null): String? {
         val preferences = context.githubAuthDataStore.data.first()
-        if (!isAuthSessionCurrent(preferences)) {
-            return null
-        }
+        if (!isAuthSessionCurrent(preferences)) return null
+        if (expectedUserId != null &&
+            (preferences[IS_LOGGED_IN] != true || readStoredUser(preferences)?.id != expectedUserId)
+        ) return null
         return preferences[ACCESS_TOKEN]
     }
 

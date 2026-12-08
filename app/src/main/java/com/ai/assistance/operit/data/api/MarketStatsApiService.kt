@@ -885,14 +885,19 @@ class MarketStatsApiService {
             }
         }
 
-    suspend fun getNotifications(limit: Int = 50, offset: Int = 0): Result<List<MarketV2Notification>> =
+    suspend fun getNotifications(
+        accountId: Long,
+        limit: Int,
+        offset: Int,
+    ): Result<List<MarketV2Notification>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 requestDynamic(
                     method = "GET",
                     pathSegments = listOf("market", "v2", "notifications"),
                     queryParameters = mapOf("limit" to limit.toString(), "offset" to offset.toString()),
-                    label = "getNotifications limit=$limit offset=$offset"
+                    label = "getNotifications limit=$limit offset=$offset",
+                    expectedAccountId = accountId,
                 ) { body, _ ->
                     json.decodeFromString(MarketV2NotificationsResponse.serializer(), body).items
                 }
@@ -1062,6 +1067,7 @@ class MarketStatsApiService {
         queryParameters: Map<String, String> = emptyMap(),
         includeMarketSession: Boolean = true,
         followRedirects: Boolean = true,
+        expectedAccountId: Long? = null,
         decode: (String, Response) -> T
     ): T {
         val urlBuilder = BASE_URL.newBuilder()
@@ -1075,7 +1081,7 @@ class MarketStatsApiService {
                 .addHeader("User-Agent", USER_AGENT)
 
         if (includeMarketSession) {
-            requestBuilder.addHeader("Authorization", "Bearer ${ensureMarketSession()}")
+            requestBuilder.addHeader("Authorization", "Bearer ${ensureMarketSession(expectedAccountId)}")
         }
 
         val resolvedRequestBody = body?.toRequestBody(JSON_MEDIA_TYPE)
@@ -1103,22 +1109,22 @@ class MarketStatsApiService {
         }
     }
 
-    private fun ensureMarketSession(): String {
-        val cached = marketSession
-        if (!cached.isNullOrBlank()) return cached
+    private data class MarketSession(val credentialHash: ByteArray, val token: String)
+
+    private fun ensureMarketSession(expectedAccountId: Long?): String {
+        // 市场会话随 GitHub 凭据变化，退出或切换账号后不能使用先前账号的会话。
+        val githubToken = kotlinx.coroutines.runBlocking {
+            authPreferences.getCurrentAccessToken(expectedAccountId)
+        } ?: error("GitHub login required")
+        val credentialHash = MessageDigest.getInstance("SHA-256").digest(githubToken.toByteArray())
+        marketSession?.takeIf { it.credentialHash.contentEquals(credentialHash) }?.let { return it.token }
 
         return synchronized(MARKET_SESSION_LOCK) {
-            val lockedCached = marketSession
-            if (!lockedCached.isNullOrBlank()) {
-                lockedCached
+            val cached = marketSession?.takeIf { it.credentialHash.contentEquals(credentialHash) }
+            if (cached != null) {
+                cached.token
             } else {
-                val githubToken =
-                    kotlinx.coroutines.runBlocking {
-                        authPreferences.getCurrentAccessToken()
-                    } ?: error("GitHub login required")
-                val session = requestMarketSession(githubToken)
-                marketSession = session
-                session
+                requestMarketSession(githubToken).also { marketSession = MarketSession(credentialHash, it) }
             }
         }
     }
@@ -1362,7 +1368,7 @@ class MarketStatsApiService {
         private val STATIC_BASE_URL = "https://static.operit.app".toHttpUrl()
 
         @Volatile
-        private var marketSession: String? = null
+        private var marketSession: MarketSession? = null
         private val MARKET_SESSION_LOCK = Any()
 
         private val STATIC_CLIENT by lazy {

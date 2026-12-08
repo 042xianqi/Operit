@@ -7,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import com.ai.assistance.operit.data.api.MarketStatsApiService
 import com.ai.assistance.operit.data.api.MarketV2Entry
 import com.ai.assistance.operit.data.api.MarketV2ManifestCategory
-import com.ai.assistance.operit.data.api.MarketV2Notification
 import com.ai.assistance.operit.core.tools.runtime.AIToolHandler
 import com.ai.assistance.operit.core.tools.packTool.runtime.PackageManager
 import com.ai.assistance.operit.ui.features.extensions.packages.market.MarketEntryInstallController
@@ -106,10 +105,6 @@ class UnifiedMarketBrowseViewModel(
     private val _entries = MutableStateFlow<List<MarketV2Entry>>(emptyList())
     private val _categories = MutableStateFlow<List<MarketV2ManifestCategory>>(emptyList())
     val categories: StateFlow<List<MarketV2ManifestCategory>> = _categories.asStateFlow()
-
-    private val _notifications = MutableStateFlow<List<MarketV2Notification>>(emptyList())
-    val notifications: StateFlow<List<MarketV2Notification>> = _notifications.asStateFlow()
-    private var notificationsJob: Job? = null
 
     private val _listScrollIndex = MutableStateFlow(0)
     val listScrollIndex: StateFlow<Int> = _listScrollIndex.asStateFlow()
@@ -246,35 +241,6 @@ class UnifiedMarketBrowseViewModel(
                 _isLoadingMore.value = false
             }
         }
-    }
-
-    fun loadNotifications() {
-        notificationsJob?.cancel()
-        notificationsJob = viewModelScope.launch {
-            _isLoading.value = true
-            _errorMessage.value = null
-            try {
-                marketApiService.getNotifications(limit = 50, offset = 0).fold(
-                    onSuccess = { if (isActive) _notifications.value = it },
-                    onFailure = { error ->
-                        if (error is CancellationException) throw error
-                        if (!isActive) return@fold
-                        _errorMessage.value = error.message ?: "Failed to load market notifications"
-                        AppLogger.e(TAG, "Failed to load market notifications", error)
-                    }
-                )
-            } finally {
-                if (isActive) _isLoading.value = false
-            }
-        }
-    }
-
-    fun clearNotifications() {
-        notificationsJob?.cancel()
-        notificationsJob = null
-        _notifications.value = emptyList()
-        _errorMessage.value = null
-        _isLoading.value = false
     }
 
     fun installEntry(entry: MarketV2Entry) {
