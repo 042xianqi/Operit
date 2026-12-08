@@ -252,7 +252,8 @@ internal class ThemeStudioState(
         }
         val diagnostic = sourceDiagnostic ?: return
         val file = when (diagnostic.file) {
-            "${bundle.manifest.entry} → render(context)" -> bundle.manifest.entry
+            "${bundle.manifest.entry} → render(context)",
+            "${bundle.manifest.entry} → message.textDecorators(context)" -> bundle.manifest.entry
             "theme.json", "manifest.json", bundle.manifest.entry -> diagnostic.file
             else -> return
         }
@@ -710,7 +711,7 @@ internal class ThemeStudioState(
             val values = session.currentValues.withBoolean("use_system_theme", false).withString("theme_mode", previewMode)
             val colors = resolveThemeColorScheme(context, snapshot.copy(values = values))
             val result = ThemeScriptResolver.resolve(current, themeScriptContext(values, colors, previewMode == "dark", viewport, current.manifest.appearance))
-            try { ThemeScriptAssets.validateAppearance(result, prepared) } catch (failure: ThemeContractException) {
+            try { ThemeScriptAssets.validateAppearance(result.appearance, prepared) } catch (failure: ThemeContractException) {
                 throw ThemeScriptFailure(ThemeSourceDiagnostic("${current.manifest.entry} → render(context)", failure.reason, failure.path))
             }
         }

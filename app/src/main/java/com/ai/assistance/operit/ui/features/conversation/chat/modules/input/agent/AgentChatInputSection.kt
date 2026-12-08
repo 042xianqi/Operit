@@ -1,16 +1,22 @@
 package com.ai.assistance.operit.ui.features.conversation.chat.modules.input.agent
 
+import kotlinx.coroutines.flow.StateFlow
 import com.ai.assistance.operit.core.chat.attachment.ImageAttachmentEditTarget
 
 import com.ai.assistance.operit.ui.theme.script.text.themeTextStroke
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptActionButton
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ChatInputRuntime
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ChatProcessingStatusText
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ComposerMenu
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ComposerMenuButton
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.rememberChatInputRuntime
 import com.ai.assistance.operit.ui.theme.script.themeScriptDecoration
 import com.ai.assistance.operit.ui.theme.script.themeScriptTextStyle
 import com.ai.assistance.operit.ui.theme.script.themeScriptInputPlaceholder
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptIcon
+import com.ai.assistance.operit.ui.theme.script.ComposerMenuMotion
+import com.ai.assistance.operit.ui.theme.script.composerMenuInputGate
+import com.ai.assistance.operit.ui.theme.script.rememberComposerMenuMotion
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptPopupPanel
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptPopupHost
 import com.ai.assistance.operit.ui.theme.script.themeScriptShape
@@ -57,7 +63,6 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.TipsAndUpdates
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Save
@@ -155,7 +160,8 @@ import com.ai.assistance.operit.data.repository.MemoryAutoSaveCandidateRepositor
 import com.ai.assistance.operit.ui.common.icons.MaterialIconNameResolver
 import com.ai.assistance.operit.ui.common.animations.SimpleAnimatedVisibility
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentChip
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentSelectorPopupPanel
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentMenuPlacement
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentSelector
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.FullscreenInputDialog
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.CharacterCardMemoryBindingSwitchConfirmDialog
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.CharacterCardModelBindingSwitchConfirmDialog
@@ -211,8 +217,8 @@ fun AgentChatInputSection(
     chatInputLiquidGlass: Boolean = false,
     chatInputWaterGlass: Boolean = false,
     modifier: Modifier = Modifier,
-    externalAttachmentPanelState: Boolean? = null,
-    onAttachmentPanelStateChange: ((Boolean) -> Unit)? = null,
+    externalAttachmentPanelState: StateFlow<Boolean>,
+    onAttachmentPanelStateChange: (Boolean) -> Unit,
     showInputProcessingStatus: Boolean = true,
     enableTools: Boolean = true,
     replyToMessage: ChatMessage? = null,
@@ -366,8 +372,8 @@ internal fun AgentChatInputContent(
     chatInputLiquidGlass: Boolean = false,
     chatInputWaterGlass: Boolean = false,
     modifier: Modifier = Modifier,
-    externalAttachmentPanelState: Boolean? = null,
-    onAttachmentPanelStateChange: ((Boolean) -> Unit)? = null,
+    externalAttachmentPanelState: StateFlow<Boolean>,
+    onAttachmentPanelStateChange: (Boolean) -> Unit,
     showInputProcessingStatus: Boolean = true,
     enableTools: Boolean = true,
     replyToMessage: ChatMessage? = null,
@@ -413,6 +419,7 @@ internal fun AgentChatInputContent(
     val showFullscreenInput = remember { mutableStateOf(false) }
     val showModelSelectorPopup = remember { mutableStateOf(false) }
     val showExtraSettingsPopup = remember { mutableStateOf(false) }
+    val settingsMenu = rememberComposerMenuMotion(showExtraSettingsPopup.value) { showExtraSettingsPopup.value }
     var showContextUsageDialog by remember { mutableStateOf(false) }
     if (showContextUsageDialog) {
         runtime.contextUsageDialog { showContextUsageDialog = false }
@@ -638,22 +645,14 @@ internal fun AgentChatInputContent(
     }
 
 
-    val (showAttachmentPanel, setShowAttachmentPanel) =
-        remember { mutableStateOf(externalAttachmentPanelState ?: false) }
-
-    LaunchedEffect(externalAttachmentPanelState) {
-        externalAttachmentPanelState?.let { setShowAttachmentPanel(it) }
-    }
-
-    LaunchedEffect(showAttachmentPanel) {
-        onAttachmentPanelStateChange?.invoke(showAttachmentPanel)
-    }
+    val attachmentExpanded by externalAttachmentPanelState.collectAsState()
+    val attachmentMenu = rememberComposerMenuMotion(attachmentExpanded) { externalAttachmentPanelState.value }
 
     fun handleEnterSendAction() {
         if (!canSendMessage) return
         if (showQueueAction) {
             onQueueMessage()
-            setShowAttachmentPanel(false)
+            onAttachmentPanelStateChange(false)
             return
         }
         if (isOverTokenLimit) {
@@ -661,7 +660,7 @@ internal fun AgentChatInputContent(
             return
         }
         onSendMessage()
-        setShowAttachmentPanel(false)
+        onAttachmentPanelStateChange(false)
     }
     val onEnterToSendKeyEvent: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { keyEvent ->
         if (!enableEnterToSend) {
@@ -754,9 +753,22 @@ internal fun AgentChatInputContent(
         }
     }
 
-    val onModelSelectorClick = {
+    val onModelSelectorClick: () -> Unit = {
+        if (settingsMenu.isSettled && attachmentMenu.isSettled) {
+            showExtraSettingsPopup.value = false
+            showModelSelectorPopup.value = !showModelSelectorPopup.value
+        }
+    }
+
+    val onToggleSettingsMenu = {
+        showModelSelectorPopup.value = false
+        onAttachmentPanelStateChange(false)
+        showExtraSettingsPopup.value = !showExtraSettingsPopup.value
+    }
+    val onToggleAttachmentMenu = {
+        showModelSelectorPopup.value = false
         showExtraSettingsPopup.value = false
-        showModelSelectorPopup.value = !showModelSelectorPopup.value
+        onAttachmentPanelStateChange(!attachmentMenu.expanded)
     }
 
     val onSelectMemory: (String) -> Unit = { selectedId ->
@@ -1129,62 +1141,21 @@ internal fun AgentChatInputContent(
                             }
                         }
 
-                        ThemeScriptActionButton(
-                            actionId = "composer.settings",
-                            modifier = Modifier
-                                .padding(start = 6.dp)
-                                .size(34.dp),
-                            onClick = {
-                                showModelSelectorPopup.value = false
-                                showExtraSettingsPopup.value = !showExtraSettingsPopup.value
-                            },
-                            enabled = true,
-                            color = Color.Transparent,
-                            shape = CircleShape,
-                            selected = showExtraSettingsPopup.value,
-                        ) {
-                            ThemeScriptIcon(
-                id = "composer.settings",
-                                imageVector = Icons.Outlined.Tune,
-                                contentDescription = context.getString(R.string.settings_options),
-                                tint =
-                                    if (showExtraSettingsPopup.value) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
+                        ComposerMenuButton(
+                            menu = ComposerMenu.Settings,
+                            motion = settingsMenu,
+                            otherMenu = attachmentMenu,
+                            onClick = onToggleSettingsMenu,
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
 
-                        ThemeScriptActionButton(
-                            actionId = "composer.attachment",
-                            modifier = Modifier
-                                .padding(start = 8.dp)
-                                .size(36.dp),
-                            onClick = {
-                                showModelSelectorPopup.value = false
-                                showExtraSettingsPopup.value = false
-                                setShowAttachmentPanel(!showAttachmentPanel)
-                            },
-                            enabled = true,
-                            color = Color.Transparent,
-                            shape = CircleShape,
-                            selected = showAttachmentPanel,
-                        ) {
-                            ThemeScriptIcon(
-                id = "composer.attachment",
-                                imageVector = Icons.Default.Add,
-                                contentDescription = context.getString(R.string.add_attachment),
-                                tint =
-                                    if (showAttachmentPanel) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f)
-                                    },
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
+                        ComposerMenuButton(
+                            menu = ComposerMenu.Attachment,
+                            motion = attachmentMenu,
+                            otherMenu = settingsMenu,
+                            onClick = onToggleAttachmentMenu,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
 
                         Spacer(modifier = Modifier.width(6.dp))
 
@@ -1246,7 +1217,7 @@ internal fun AgentChatInputContent(
                                         showCancelAction -> onCancelMessage()
                                         showQueueAction -> {
                                             onQueueMessage()
-                                            setShowAttachmentPanel(false)
+                                            onAttachmentPanelStateChange(false)
                                         }
                                         showVoiceRecordAction -> Unit
                                         canSendMessage -> {
@@ -1254,7 +1225,7 @@ internal fun AgentChatInputContent(
                                                 showTokenLimitDialog.value = true
                                             } else {
                                                 onSendMessage()
-                                                setShowAttachmentPanel(false)
+                                                onAttachmentPanelStateChange(false)
                                             }
                                         }
                                     }
@@ -1448,62 +1419,21 @@ internal fun AgentChatInputContent(
                                 }
                             }
 
-                                ThemeScriptActionButton(
-                                    actionId = "composer.settings",
-                                    modifier = Modifier
-                                        .padding(start = 6.dp)
-                                        .size(34.dp),
-                                    onClick = {
-                                        showModelSelectorPopup.value = false
-                                        showExtraSettingsPopup.value = !showExtraSettingsPopup.value
-                                    },
-                                    enabled = true,
-                                    color = Color.Transparent,
-                                    shape = CircleShape,
-                                    selected = showExtraSettingsPopup.value,
-                                ) {
-                                ThemeScriptIcon(
-                id = "composer.settings",
-                                    imageVector = Icons.Outlined.Tune,
-                                    contentDescription = context.getString(R.string.settings_options),
-                                    tint =
-                                        if (showExtraSettingsPopup.value) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+                            ComposerMenuButton(
+                                menu = ComposerMenu.Settings,
+                                motion = settingsMenu,
+                                otherMenu = attachmentMenu,
+                                onClick = onToggleSettingsMenu,
+                                modifier = Modifier.padding(start = 6.dp),
+                            )
 
-                                ThemeScriptActionButton(
-                                    actionId = "composer.attachment",
-                                    modifier = Modifier
-                                        .padding(start = 8.dp)
-                                        .size(36.dp),
-                                    onClick = {
-                                        showModelSelectorPopup.value = false
-                                        showExtraSettingsPopup.value = false
-                                        setShowAttachmentPanel(!showAttachmentPanel)
-                                    },
-                                    enabled = true,
-                                    color = Color.Transparent,
-                                    shape = CircleShape,
-                                    selected = showAttachmentPanel,
-                                ) {
-                                ThemeScriptIcon(
-                id = "composer.attachment",
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = context.getString(R.string.add_attachment),
-                                    tint =
-                                        if (showAttachmentPanel) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f)
-                                        },
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
+                            ComposerMenuButton(
+                                menu = ComposerMenu.Attachment,
+                                motion = attachmentMenu,
+                                otherMenu = settingsMenu,
+                                onClick = onToggleAttachmentMenu,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
 
                             Spacer(modifier = Modifier.width(6.dp))
 
@@ -1565,7 +1495,7 @@ internal fun AgentChatInputContent(
                                             showCancelAction -> onCancelMessage()
                                             showQueueAction -> {
                                                 onQueueMessage()
-                                                setShowAttachmentPanel(false)
+                                                onAttachmentPanelStateChange(false)
                                             }
                                             showVoiceRecordAction -> Unit
                                             canSendMessage -> {
@@ -1573,7 +1503,7 @@ internal fun AgentChatInputContent(
                                                     showTokenLimitDialog.value = true
                                                 } else {
                                                     onSendMessage()
-                                                    setShowAttachmentPanel(false)
+                                                    onAttachmentPanelStateChange(false)
                                                 }
                                             }
                                         }
@@ -1643,7 +1573,7 @@ internal fun AgentChatInputContent(
             )
 
             AgentExtraSettingsPopup(
-                visible = showExtraSettingsPopup.value,
+                menuMotion = settingsMenu,
                 runtime = runtime,
                 onContextUsageClick = {
                     showExtraSettingsPopup.value = false
@@ -1680,9 +1610,9 @@ internal fun AgentChatInputContent(
                 onDismiss = { showExtraSettingsPopup.value = false },
             )
 
-            AttachmentSelectorPopupPanel(
-                visible = showAttachmentPanel,
-                containerColor = popupContainerColor,
+            AttachmentSelector(
+                menuMotion = attachmentMenu,
+                placement = AttachmentMenuPlacement.Popup(popupContainerColor),
                 onContinueGeneration = onContinueGeneration,
                 continueGenerationEnabled = continueGenerationEnabled && !isProcessing,
                 onAttachImage = { filePath -> onAttachmentRequest(filePath) },
@@ -1696,7 +1626,7 @@ internal fun AgentChatInputContent(
                 onAttachMemory = onAttachMemory,
                 onAttachPackage = onAttachPackage,
                 onTakePhoto = onTakePhoto,
-                onDismiss = { setShowAttachmentPanel(false) },
+                onDismiss = { onAttachmentPanelStateChange(false) },
             )
 
             if (showFullscreenInput.value) {
@@ -2212,7 +2142,7 @@ private fun AgentModelSelectorItem(
 
 @Composable
 internal fun AgentExtraSettingsPopup(
-    visible: Boolean,
+    menuMotion: ComposerMenuMotion,
     runtime: ChatInputRuntime,
     onContextUsageClick: () -> Unit,
     popupContainerColor: Color,
@@ -2243,7 +2173,8 @@ internal fun AgentExtraSettingsPopup(
     embedded: Boolean = false,
     onDismiss: () -> Unit,
 ) {
-    if (!visible) return
+    if (!menuMotion.mounted) return
+    val dismissFromBackdrop: () -> Unit = { if (menuMotion.isInteractive) onDismiss() }
 
     var showMemoryDropdown by remember { mutableStateOf(false) }
     var showToolPermissionDropdown by remember { mutableStateOf(false) }
@@ -2281,20 +2212,22 @@ internal fun AgentExtraSettingsPopup(
         )
     }
 
-    ThemeScriptPopupHost(embedded = embedded, onDismiss = onDismiss) {
+    ThemeScriptPopupHost(embedded = embedded, onDismiss = dismissFromBackdrop) {
         Box(
             modifier =
                 Modifier
                     .fillMaxSize()
+                    .composerMenuInputGate(menuMotion)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = onDismiss,
+                        onClick = dismissFromBackdrop,
                     ),
             contentAlignment = Alignment.BottomEnd,
         ) {
             ThemeScriptPopupPanel(
                 surfaceId = "chatSettingsMenu",
+                menuMotion = menuMotion,
                 containerColor = popupContainerColor,
                 modifier =
                     Modifier

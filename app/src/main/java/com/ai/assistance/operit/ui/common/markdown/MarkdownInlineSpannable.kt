@@ -24,6 +24,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
+import com.ai.assistance.operit.data.theme.script.DecorationTextRange
+import com.ai.assistance.operit.data.theme.script.MarkdownTextKind
+import com.ai.assistance.operit.data.theme.script.MessageTextBlock
 import com.ai.assistance.operit.ui.common.displays.LatexCache
 import com.ai.assistance.operit.util.logging.AppLogger
 import com.ai.assistance.operit.util.markdown.MarkdownNodeStable
@@ -36,6 +39,45 @@ import kotlin.math.floor
 private const val TAG = "MarkdownInlineSpannable"
 internal const val INLINE_LATEX_PLACEHOLDER = '\uFFFC'
 private const val MAX_INLINE_RENDER_DEPTH = 24
+
+/** 链接也会画下划线。显式下划线用独立类型标记其 Markdown 语义。 */
+private class MarkdownUnderlineSpan : UnderlineSpan()
+
+/** 从参与排版的文字和 span 读取范围，所有偏移都对应可见正文。 */
+internal fun messageDecoratorBlock(
+    text: CharSequence,
+    blockKinds: Set<MarkdownTextKind> = emptySet(),
+    headingLevel: Int? = null,
+): MessageTextBlock {
+    val markdown = mutableMapOf<MarkdownTextKind, MutableList<DecorationTextRange>>()
+    val protected = mutableListOf<DecorationTextRange>()
+    fun add(kind: MarkdownTextKind, range: DecorationTextRange) {
+        markdown.getOrPut(kind) { mutableListOf() }.add(range)
+    }
+    val whole = DecorationTextRange(0, text.length)
+    blockKinds.forEach { add(it, whole) }
+    if (headingLevel != null) add(MarkdownTextKind.Heading, whole)
+    if (text is Spanned) {
+        for (span in text.getSpans(0, text.length, Any::class.java)) {
+            val range = DecorationTextRange(text.getSpanStart(span), text.getSpanEnd(span))
+            if (range.start >= range.end) continue
+            when (span) {
+                is StyleSpan -> {
+                    if (span.style and Typeface.ITALIC != 0) add(MarkdownTextKind.Emphasis, range)
+                    if (span.style and Typeface.BOLD != 0) add(MarkdownTextKind.Strong, range)
+                }
+                is MarkdownUnderlineSpan -> add(MarkdownTextKind.Underline, range)
+                is StrikethroughSpan -> add(MarkdownTextKind.Strikethrough, range)
+                is BackgroundColorSpan -> add(MarkdownTextKind.Highlight, range)
+                is SubscriptSpan -> add(MarkdownTextKind.Subscript, range)
+                is SuperscriptSpan -> add(MarkdownTextKind.Superscript, range)
+                is URLSpan -> add(MarkdownTextKind.Link, range)
+                is InlineCodeMarkerSpan, is ReplacementSpan -> protected.add(range)
+            }
+        }
+    }
+    return MessageTextBlock(text.toString(), markdown, protected, headingLevel)
+}
 
 /**
  * Places a formula around the surrounding text's visual center instead of aligning the
@@ -477,7 +519,7 @@ private fun appendInlineNode(
 
                     MarkdownProcessorType.UNDERLINE ->
                         builder.setSpan(
-                            UnderlineSpan(),
+                            MarkdownUnderlineSpan(),
                             start,
                             end,
                             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE

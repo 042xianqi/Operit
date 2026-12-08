@@ -125,12 +125,12 @@
     <string name="studio_popup_position_hint">Memindahkan seluruh menu; sesuaikan jarak dalam konten secara terpisah. Arah atas dan bawah saling eksklusif. Atur arah aktif ke nol untuk membuka arah lainnya. Pergerakan berhenti di tepi jendela.</string>
     <string name="studio_popup_up">Pindahkan ke atas</string>
     <string name="studio_preview">Pratinjau langsung</string>
-    <string name="studio_preview_assistant_message">Tentu. Mulailah dari hal terpenting dan sisakan waktu untuk beristirahat.</string>
+    <string name="studio_preview_assistant_message">*Tentu.* “Mulailah dari hal terpenting dan sisakan waktu untuk beristirahat.”</string>
     <string name="studio_preview_complete">Selesai</string>
     <string name="studio_preview_input">Tulis pesan…</string>
     <string name="studio_preview_scene">Adegan pratinjau</string>
     <string name="studio_preview_state">Status pratinjau</string>
-    <string name="studio_preview_user_message">Bantu saya merencanakan hari ini.</string>
+    <string name="studio_preview_user_message">“Bantu saya merencanakan hari ini.”</string>
     <string name="studio_previous_match">Kecocokan sebelumnya</string>
     <string name="studio_project_actions">Tindakan proyek</string>
     <string name="studio_project_id">ID proyek</string>

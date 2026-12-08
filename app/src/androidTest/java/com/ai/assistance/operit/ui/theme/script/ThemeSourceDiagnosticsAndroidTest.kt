@@ -64,6 +64,21 @@ class ThemeSourceDiagnosticsAndroidTest {
         assertTrue(diagnostic.file.endsWith("render(context)"))
     }
 
+    @Test fun generatedDecoratorReportsItsRuleAndField() = runBlocking {
+        val source = """
+            module.exports = {
+                apiVersion: 1, render(context) { return context.appearance; },
+                message: { textDecorators() {
+                    return [{ name: "dialogue", type: "aiMessage", match: /a(?=b)/, style: { color: "#123456" } }];
+                } }
+            };
+        """.trimIndent()
+        val diagnostic = failure { runBlocking { ThemeScriptResolver.resolve(bundle(source), input) } }.diagnostic
+        assertEquals(listOf("dialogue", "match"), diagnostic.path)
+        assertNull(diagnostic.line)
+        assertTrue(diagnostic.file.endsWith("message.textDecorators(context)"))
+    }
+
     @Test fun compileProductsAreReleasedAndDoNotAccumulateRuntimeState() {
         QuickJsNativeRuntime.create(object : QuickJsNativeRuntime.HostBridge {
             override fun onCall(method: String, argsJson: String?): String? = error("不允许原生调用")

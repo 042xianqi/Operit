@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -17,36 +18,41 @@ import com.ai.assistance.operit.data.theme.script.ThemeScriptPopupOffset
 
 /** 聊天弹起菜单与制作预览共用定位；内容尺寸改变后重新计算，不能只平移绘制图层。 */
 @Composable
-fun ThemeScriptPopupPanel(
+internal fun ThemeScriptPopupPanel(
     surfaceId: String,
     containerColor: Color,
     modifier: Modifier = Modifier,
+    menuMotion: ComposerMenuMotion? = null,
+    defaultShape: Shape = RoundedCornerShape(8.dp),
     content: @Composable () -> Unit,
 ) {
     val style = themeSurface(surfaceId)
     val offset = style?.popupOffset ?: ThemeScriptPopupOffset()
-    val originalShape = RoundedCornerShape(8.dp)
-    val shape = themeScriptShape(surfaceId, originalShape)
+    val shape = themeScriptShape(surfaceId, defaultShape)
+    val panelContent: @Composable () -> Unit = {
+        // 原生容器统一合成不透明度，填色和内部装饰不再重复相乘。
+        CompositionLocalProvider(LocalThemeHandledOpacity provides (LocalThemeHandledOpacity.current + surfaceId)) {
+            Surface(
+                modifier = modifier.themePreviewFocus(surfaceId).alpha(style?.opacity ?: 1f),
+                shape = shape,
+                color = themeScriptFill(surfaceId, containerColor),
+                shadowElevation = style?.elevation?.dp ?: 4.dp,
+            ) {
+                ThemeScriptSurface(
+                    surfaceId,
+                    drawFill = false,
+                    drawElevation = false,
+                    originalShape = defaultShape,
+                    content = content,
+                )
+            }
+        }
+    }
     Layout(
         modifier = Modifier.fillMaxSize(),
         content = {
-            // 原生容器统一合成不透明度，填色和内部装饰不再重复相乘。
-            CompositionLocalProvider(LocalThemeHandledOpacity provides (LocalThemeHandledOpacity.current + surfaceId)) {
-                Surface(
-                    modifier = modifier.themePreviewFocus(surfaceId).alpha(style?.opacity ?: 1f),
-                    shape = shape,
-                    color = themeScriptFill(surfaceId, containerColor),
-                    shadowElevation = style?.elevation?.dp ?: 4.dp,
-                ) {
-                    ThemeScriptSurface(
-                        surfaceId,
-                        drawFill = false,
-                        drawElevation = false,
-                        originalShape = originalShape,
-                        content = content,
-                    )
-                }
-            }
+            if (menuMotion == null) panelContent()
+            else ComposerMenuEntrance(menuMotion, content = panelContent)
         },
     ) { measurables, constraints ->
         val window = IntSize(constraints.maxWidth, constraints.maxHeight)

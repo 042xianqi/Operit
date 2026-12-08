@@ -159,6 +159,25 @@ class ThemeStudioJavaScriptCompletionTest {
         assertTrue(items("othercontext.viewport.wi|").isEmpty())
     }
 
+    @Test fun offersDecoratorEntrySnippetsOnlyAtCommonJsExportPropertyPositions() {
+        val entry = items("module.exports = { apiVersion: 1, mess| };").single { it.label == "message" }
+        assertEquals("message: { textDecorators(context) { return []; } }", entry.insertText)
+        val method = items("module.exports = { message: { textDec| } };").single { it.label == "textDecorators" }
+        assertEquals("textDecorators(context) { return []; }", method.insertText)
+        assertTrue(items("module.exports = { render() { const local = { mess| }; } };").none { it.label == "message" })
+        assertTrue(items("module.exports = { message: {}, mess| };").none { it.label == "message" })
+        assertTrue(items("module.exports = { message: { textDecorators() {}, textDec| } };").none { it.label == "textDecorators" })
+        assertTrue(items("module.exports = { message: { textDec|: helper } };").none { it.label == "textDecorators" })
+    }
+
+    @Test fun decoratorFunctionAndArrowParametersExposeTheThemeContext() {
+        for (source in listOf(
+            "function textDecorators(ctx) { return ctx.mo|; }",
+            "const textDecorators = ctx => ctx.mo|;",
+            "module.exports = { message: { textDecorators(ctx) { return ctx.mo|; } } };",
+        )) assertEquals(listOf("mode"), items(source).map { it.label })
+    }
+
     @Test fun aliasesAndIncompleteSourceAreBoundedAndDoNotInventCallResultTypes() {
         assertTrue(items("const a = b; const b = a; a.|").isEmpty())
         assertTrue(items("const result = JSON.parse('{}'); result.|").isEmpty())

@@ -31,7 +31,7 @@ class ThemeScriptViewportAndroidTest {
             }};
         """.trimIndent()
         val result = ThemeScriptResolver.resolve(bundle(source), input(ThemeScriptViewport.fromPixels(1600, 1200, 2f, 1.25f)))
-        assertTrue(result.surfaces.isEmpty())
+        assertTrue(result.appearance.surfaces.isEmpty())
     }
 
     @Test fun assignmentReplacementDeletionAndRedefinitionAreRejectedAtRuntime() = runBlocking {
@@ -65,7 +65,7 @@ class ThemeScriptViewportAndroidTest {
               return context.appearance;
             }};
         """.trimIndent()
-        repeat(2) { assertEquals(ThemeScriptAppearance(1), ThemeScriptResolver.resolve(bundle(source), input(viewport))) }
+        repeat(2) { assertEquals(ThemeScriptAppearance(1), ThemeScriptResolver.resolve(bundle(source), input(viewport)).appearance) }
         assertEquals(800f, viewport.widthDp, 0f)
     }
 
@@ -83,7 +83,7 @@ class ThemeScriptViewportAndroidTest {
         for ((width, expected) in listOf(360 to "compact", 600 to "medium", 840 to "expanded")) {
             val context = input(ThemeScriptViewport.fromPixels(width * 2, 1200, 2f, 1.5f)).copy(appearance = base)
             val project = bundle(source).copy(manifest = manifest.copy(appearance = base))
-            val result = ThemeScriptResolver.resolve(project, context)
+            val result = ThemeScriptResolver.resolve(project, context).appearance
             assertEquals(expected, result.surfaces.getValue("input").placeholder)
             assertEquals(64f, result.surfaces.getValue("composer").minHeight, 0f)
             assertEquals(base.surfaces.getValue("button"), result.surfaces.getValue("button"))
