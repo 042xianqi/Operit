@@ -11,6 +11,8 @@ import com.ai.assistance.operit.data.model.MessageEntity
 
 data class MessageWindowBounds(val hasOlder: Boolean, val hasNewer: Boolean)
 
+data class MessageUpdateRow(val messageId: Long, val orderIndex: Int, val hasNoStoredSections: Boolean)
+
 /** 消息DAO接口，定义对消息表的数据访问方法 */
 @Dao
 interface MessageDao {
@@ -243,6 +245,13 @@ interface MessageDao {
         targetChatId: String,
         upToTimestampInclusive: Long?,
     )
+
+    // 更新正文前仅读取主键、顺序和空正文状态，避免同时持有新旧结果。
+    @Query(
+        "SELECT messageId, orderIndex, CASE WHEN sections IN ('', '[]') THEN 1 ELSE 0 END AS hasNoStoredSections" +
+            " FROM messages WHERE chatId = :chatId AND timestamp = :timestamp LIMIT 1"
+    )
+    suspend fun getMessageUpdateRow(chatId: String, timestamp: Long): MessageUpdateRow?
 
     /** 更新消息内容 */
     @Query("UPDATE messages SET sections = :sections, searchText = :searchText WHERE messageId = :messageId")

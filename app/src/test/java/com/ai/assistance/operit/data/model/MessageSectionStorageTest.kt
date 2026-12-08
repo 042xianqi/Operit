@@ -1,14 +1,16 @@
 package com.ai.assistance.operit.data.model
 
+import com.ai.assistance.operit.core.chat.protocol.MessageSectionCodec
+import com.ai.assistance.operit.data.chat.archive.OperitArchivedMessageVariant
+import com.ai.assistance.operit.data.chat.serialization.MessageSectionStorage
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import com.ai.assistance.operit.core.chat.protocol.MessageSectionCodec
-import com.ai.assistance.operit.core.tools.protocol.ToolResult
-import com.ai.assistance.operit.data.chat.serialization.MessageSectionStorage
 
 class MessageSectionStorageTest {
     @Test fun encode_writesReadableSectionsArray() {
@@ -94,6 +96,62 @@ class MessageSectionStorageTest {
     @Test fun decode_directArrayIgnoresUnknownFields() {
         val stored = """[{"type":"text","content":"回答","future":{"items":[1,2,3]}}]"""
         assertEquals(listOf(MessageSection.Text("回答")), MessageSectionStorage.decode(stored))
+    }
+
+    @Test fun databaseWriteStoresMatchingToolBodyOnceAndRestoresItInMessagesAndVariants() {
+        val body = ("中😀\u0000\n引号\"反斜杠\\前</content>后").repeat(4_096)
+        val raw = "<tool_result_RnD9 name=\"read_file\" status=\"ok\"><content> \n$body\r\n</content></TOOL_RESULT_rnd9>"
+        val message = ChatMessage(sender = "ai", content = "$raw\n回答", timestamp = 42L)
+        val entity = MessageEntity.fromChatMessage("chat", message, 3)
+        val toolRecord = Json.parseToJsonElement(entity.sections).jsonArray.first().jsonObject
+
+        assertEquals(raw, toolRecord.getValue("raw").jsonPrimitive.content)
+        assertEquals("", toolRecord.getValue("content").jsonPrimitive.content)
+        assertEquals("read_file $body\n回答", entity.searchText)
+        val restored = entity.toChatMessage()
+        assertEquals(message.content, restored.content)
+        assertEquals(message.sections, restored.sections)
+
+        val variant = MessageVariantEntity.fromChatMessage("chat", 42L, 1, message)
+        val archivedVariant = OperitArchivedMessageVariant(variantIndex = 1, sections = message.sections)
+        assertEquals(entity.sections, variant.sections)
+        assertEquals(entity.searchText, variant.searchText)
+        assertEquals(entity.sections, archivedVariant.toEntity("chat", 42L).sections)
+        assertEquals(message.sections, variant.applyTo(message, 2).sections)
+        val archive = Json.encodeToString(ChatMessage.serializer(), restored)
+        assertEquals(message.sections, Json.decodeFromString(ChatMessage.serializer(), archive).sections)
+    }
+
+    @Test fun databaseWritePreservesNonredundantFieldsAndLegacyReadSemantics() {
+        val sections = listOf(
+            MessageSection.ToolResult("a", "ok", "另存正文"),
+            MessageSection.ToolResult("b", "ok", "未收完", "<tool_result_x><content>开头<br/>"),
+            MessageSection.ToolResult("c", "ok", "当前字段", "<tool_result><content>存档字段</content></tool_result>"),
+            MessageSection.ToolResult("d", "ok", "", "<tool_result_x name=\"d\" />"),
+            MessageSection.ToolResult("e", "ok", "直接正文", " \n<tool_result_x>直接正文</tool_result_x>\t"),
+        )
+        val stored = MessageSectionStorage.encodeForDatabase(sections)
+        val storedBodies = Json.parseToJsonElement(stored).jsonArray.map { it.jsonObject.getValue("content").jsonPrimitive.content }
+        assertEquals(listOf("另存正文", "未收完", "当前字段", "", ""), storedBodies)
+        assertEquals(MessageSectionStorage.decode(MessageSectionStorage.encode(sections)), MessageSectionStorage.decode(stored))
+    }
+
+    @Test fun databaseWriteResolvesEditedContentBeforeEncoding() {
+        val message = ChatMessage("ai", "<tool_result><content>旧</content></tool_result>回答")
+        message.content = "<tool_result><content>新</content></tool_result>回答"
+        val entity = MessageEntity.fromChatMessage("chat", message, 0)
+        assertEquals(message.content, entity.toChatMessage().content)
+        assertEquals(" 新回答", entity.searchText)
+    }
+
+    @Test fun databaseWriteUsesTheSameJsonEscapingAsTheArchiveEncoder() {
+        val sections = listOf(
+            MessageSection.Text("\uD800 单独的 UTF-16 码元 \uDC00"),
+            MessageSection.Text("引号\" 反斜杠\\ NUL\u0000 补充字符😀"),
+        )
+        val stored = MessageSectionStorage.encodeForDatabase(sections)
+        assertEquals(MessageSectionStorage.encode(sections), stored)
+        assertEquals(sections, MessageSectionStorage.decode(stored))
     }
     private fun sample(): String =
         "<think>draft</think>answer<meta provider=\"openai:responses_reasoning\">cGF5bG9hZA==</meta>"
