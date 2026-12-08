@@ -28,6 +28,7 @@ import com.ai.assistance.operit.ui.theme.LocalThemePreferenceSnapshot
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -62,6 +63,8 @@ class ThemeInputLifetimeAndroidTest {
         val viewport = mutableStateOf(ThemeScriptViewport.fromPixels(360, 640, 1f, 1f))
         val draft = mutableStateOf(project(placeholder))
         val message = mutableStateOf(TextFieldValue(""))
+        val attachmentPanelState = MutableStateFlow(false)
+        val updateAttachmentPanelState: (Boolean) -> Unit = { attachmentPanelState.value = it }
         val observed = AtomicReference<ThemeScriptState?>()
         val recording = AtomicBoolean(false)
         val hints = CopyOnWriteArrayList<String>()
@@ -83,6 +86,8 @@ class ThemeInputLifetimeAndroidTest {
                                     onSendMessage = {}, onContinueGeneration = {}, continueGenerationEnabled = false,
                                     onQueueMessage = {}, onCancelMessage = {}, isLoading = false, onTakePhoto = {},
                                     chatInputTransparent = transparent,
+                                    externalAttachmentPanelState = attachmentPanelState,
+                                    onAttachmentPanelStateChange = updateAttachmentPanelState,
                                 )
                             } else {
                                 AgentChatInputContent(
@@ -90,6 +95,8 @@ class ThemeInputLifetimeAndroidTest {
                                     onSendMessage = {}, onContinueGeneration = {}, continueGenerationEnabled = false,
                                     onQueueMessage = {}, onCancelMessage = {}, isLoading = false, onTakePhoto = {},
                                     currentChatId = null, inputMenuRuntime = "theme-preview", chatInputTransparent = transparent,
+                                    externalAttachmentPanelState = attachmentPanelState,
+                                    onAttachmentPanelStateChange = updateAttachmentPanelState,
                                 )
                             }
                         }
