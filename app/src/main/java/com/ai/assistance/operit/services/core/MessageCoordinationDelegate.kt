@@ -107,8 +107,7 @@ class MessageCoordinationDelegate(
 
     private data class ChatRequestConfiguration(
         val promptFunctionType: PromptFunctionType = PromptFunctionType.CHAT,
-        val modelConfigId: String? = null,
-        val modelIndex: Int? = null,
+        val modelBinding: FunctionConfigMapping? = null,
         val memorySpaceId: String? = null,
     )
 
@@ -331,9 +330,9 @@ class MessageCoordinationDelegate(
             val requestConfiguration = requestConfigurationFor(targetChatId)
             val effectivePromptFunctionType = promptFunctionType ?: requestConfiguration.promptFunctionType
             val effectiveChatModelConfigIdOverride =
-                chatModelConfigIdOverride ?: requestConfiguration.modelConfigId
+                chatModelConfigIdOverride ?: requestConfiguration.modelBinding?.configId
             val effectiveChatModelIndexOverride =
-                chatModelIndexOverride ?: requestConfiguration.modelIndex
+                chatModelIndexOverride ?: requestConfiguration.modelBinding?.resolveCurrentModelIndex()
             val effectiveMemorySpaceIdOverride =
                 memorySpaceIdOverride
                     ?: requestConfiguration.memorySpaceId
@@ -726,8 +725,9 @@ class MessageCoordinationDelegate(
                 .getOrDefault(targetMessage.roleName)
                 .ifBlank { targetMessage.roleName }
 
-        val (resolvedChatModelConfigIdOverride, resolvedChatModelIndexOverride) =
-            resolveRoleCardChatModelOverrides(roleCardId)
+        val modelBinding = resolveRoleCardChatModelBinding(roleCardId)
+        val resolvedChatModelConfigIdOverride = modelBinding?.configId
+        val resolvedChatModelIndexOverride = modelBinding?.resolveCurrentModelIndex()
         val resolvedMemorySpaceIdOverride =
             resolveRoleCardMemoryProfileOverride(roleCardId)
         val chatContextSettings =
@@ -752,7 +752,8 @@ class MessageCoordinationDelegate(
                         .toInt(),
                 tokenUsageThreshold = chatContextSettings.summaryTokenThreshold.toDouble(),
                 chatModelConfigIdOverride = resolvedChatModelConfigIdOverride,
-                chatModelIndexOverride = resolvedChatModelIndexOverride,
+                chatModelIndexOverride = modelBinding?.modelIndex,
+                chatModelIdOverride = modelBinding?.modelId,
                 memorySpaceIdOverride = resolvedMemorySpaceIdOverride,
                 groupOrchestrationMode = groupOrchestrationMode,
                 groupParticipantNamesText = groupParticipantNamesText,
@@ -931,18 +932,14 @@ class MessageCoordinationDelegate(
         val resolvedOverrides = try {
             withContext(Dispatchers.IO) {
                 if (promptFunctionType == PromptFunctionType.CHAT) {
-                    val (resolvedChatModelConfigIdOverride, resolvedChatModelIndexOverride) =
-                        when {
-                            !chatModelConfigIdOverride.isNullOrBlank() -> {
-                                Pair(chatModelConfigIdOverride, (chatModelIndexOverride ?: 0).coerceAtLeast(0))
-                            }
-                            isAutoContinuation -> {
-                                Pair(previousConfiguration.modelConfigId, previousConfiguration.modelIndex)
-                            }
-                            else -> {
-                                resolveRoleCardChatModelOverrides(roleCardId)
-                            }
-                        }
+                    val modelBinding = when {
+                        !chatModelConfigIdOverride.isNullOrBlank() -> FunctionConfigMapping(
+                            configId = chatModelConfigIdOverride,
+                            modelIndex = (chatModelIndexOverride ?: 0).coerceAtLeast(0),
+                        )
+                        isAutoContinuation -> previousConfiguration.modelBinding
+                        else -> resolveRoleCardChatModelBinding(roleCardId)
+                    }
                     val resolvedMemorySpaceIdOverride =
                         when {
                             !memorySpaceIdOverride.isNullOrBlank() -> memorySpaceIdOverride
@@ -950,8 +947,8 @@ class MessageCoordinationDelegate(
                             else -> roleCardId?.let { resolveRoleCardMemoryProfileOverride(it) }
                         }
                     Triple(
-                        resolvedChatModelConfigIdOverride,
-                        resolvedChatModelIndexOverride,
+                        modelBinding,
+                        modelBinding?.resolveCurrentModelIndex(),
                         resolvedMemorySpaceIdOverride
                     )
                 } else {
@@ -967,7 +964,8 @@ class MessageCoordinationDelegate(
             )
             return null
         }
-        val resolvedChatModelConfigIdOverride = resolvedOverrides.first
+        val resolvedModelBinding = resolvedOverrides.first
+        val resolvedChatModelConfigIdOverride = resolvedModelBinding?.configId
         val resolvedChatModelIndexOverride = resolvedOverrides.second
         val resolvedMemorySpaceIdOverride = resolvedOverrides.third
         val configurationError = withContext(Dispatchers.IO) {
@@ -991,8 +989,7 @@ class MessageCoordinationDelegate(
         if (!isAutoContinuation) {
             requestConfigurationByChatId[chatId] = ChatRequestConfiguration(
                 promptFunctionType = promptFunctionType,
-                modelConfigId = resolvedChatModelConfigIdOverride,
-                modelIndex = resolvedChatModelIndexOverride,
+                modelBinding = resolvedModelBinding,
                 memorySpaceId = resolvedMemorySpaceIdOverride,
             )
         }
@@ -1042,7 +1039,8 @@ class MessageCoordinationDelegate(
                 sendMode = sendMode,
                 enableSummary = !forceDisableSummary && !isBackgroundSend && chatContextSettings.enableSummary,
                 chatModelConfigIdOverride = resolvedChatModelConfigIdOverride,
-                chatModelIndexOverride = resolvedChatModelIndexOverride,
+                chatModelIndexOverride = resolvedModelBinding?.modelIndex,
+                chatModelIdOverride = resolvedModelBinding?.modelId,
                 memorySpaceIdOverride = resolvedMemorySpaceIdOverride,
                 suppressUserMessageInHistory = suppressUserMessageInHistory,
                 isGroupOrchestrationTurn = isGroupOrchestrationTurn,
@@ -1731,7 +1729,7 @@ class MessageCoordinationDelegate(
     ) {
         val requestConfiguration = requestConfigurationFor(chatId)
         val chatContextSettings =
-            resolveChatContextSettingsForRequest(requestConfiguration.modelConfigId)
+            resolveChatContextSettingsForRequest(requestConfiguration.modelBinding?.configId)
         if (!chatContextSettings.enableSummary) return
 
         val currentMessages = chatHistoryDelegate.getRuntimeChatHistory(chatId)
@@ -1756,24 +1754,34 @@ class MessageCoordinationDelegate(
                 autoContinue = false,
                 promptFunctionType = promptFunctionType,
                 chatIdOverride = chatId,
-                chatModelConfigIdOverride = requestConfiguration.modelConfigId,
-                chatModelIndexOverride = requestConfiguration.modelIndex,
+                chatModelConfigIdOverride = requestConfiguration.modelBinding?.configId,
+                chatModelIndexOverride = requestConfiguration.modelBinding?.resolveCurrentModelIndex(),
                 isGroupChat = true
             )
         }
     }
 
     private suspend fun resolveRoleCardChatModelOverrides(roleCardId: String): Pair<String?, Int?> {
-        val roleCard = characterCardManager.getCharacterCardFlow(roleCardId).first()
-        val bindingMode = CharacterCardChatModelBindingMode.normalize(roleCard.chatModelBindingMode)
-        return if (
-            bindingMode == CharacterCardChatModelBindingMode.FIXED_CONFIG &&
-            !roleCard.chatModelConfigId.isNullOrBlank()
-        ) {
-            Pair(roleCard.chatModelConfigId, roleCard.chatModelIndex.coerceAtLeast(0))
-        } else {
-            Pair(null, null)
-        }
+        val binding = resolveRoleCardChatModelBinding(roleCardId)
+        return binding?.configId to binding?.resolveCurrentModelIndex()
+    }
+
+    private suspend fun resolveRoleCardChatModelBinding(roleCardId: String): FunctionConfigMapping? {
+        val card = characterCardManager.getCharacterCardFlow(roleCardId).first()
+        val mode = CharacterCardChatModelBindingMode.normalize(card.chatModelBindingMode)
+        val configId = card.chatModelConfigId
+        if (mode != CharacterCardChatModelBindingMode.FIXED_CONFIG || configId.isNullOrBlank()) return null
+        return FunctionConfigMapping(
+            configId = configId,
+            modelIndex = card.chatModelIndex.coerceAtLeast(0),
+            modelId = card.chatModelId,
+        )
+    }
+
+    private suspend fun FunctionConfigMapping.resolveCurrentModelIndex(): Int {
+        if (modelId == null) return modelIndex
+        val modelNames = ModelConfigManager(context).getModelConfigFlow(configId).first().modelName
+        return resolveModelIndex(modelNames)
     }
 
     private suspend fun resolveRoleCardMemoryProfileOverride(roleCardId: String): String? {
@@ -2258,9 +2266,9 @@ class MessageCoordinationDelegate(
             )
         }
         val effectiveChatModelConfigIdOverride =
-            chatModelConfigIdOverride ?: requestConfiguration.modelConfigId
+            chatModelConfigIdOverride ?: requestConfiguration.modelBinding?.configId
         val effectiveChatModelIndexOverride =
-            chatModelIndexOverride ?: requestConfiguration.modelIndex
+            chatModelIndexOverride ?: requestConfiguration.modelBinding?.resolveCurrentModelIndex()
         val effectiveMemorySpaceIdOverride =
             memorySpaceIdOverride
                 ?: requestConfiguration.memorySpaceId

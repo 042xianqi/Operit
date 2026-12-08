@@ -52,7 +52,7 @@ internal object MessageSectionBackfill {
                 currentCoroutineContext().ensureActive()
                 val encoded = try {
                     val sections = MessageSectionStorage.decodeLegacy(legacy)
-                    MessageSectionStorage.encode(sections) to MessageSectionCodec.searchText(sections)
+                    MessageSectionStorage.encodeForDatabase(sections) to MessageSectionCodec.searchText(sections)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

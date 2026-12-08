@@ -8,6 +8,7 @@ import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editin
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorPreviousWordOffset
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorNextWordOffset
 import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorSelectionPair
+import com.ai.assistance.operit.ui.features.conversation.workspace.editor.editing.editorUnclosedBraceBeforePair
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -500,17 +501,28 @@ internal class EditorDocument(initialText: String = "") {
         return true
     }
 
-    private fun deleteEmptyPairBackward(): Boolean {
+    private fun deleteEmptyPairBackward(commentSyntax: CommentSyntax?): Boolean {
         if (hasSelection() || selectionEnd <= 0 || selectionEnd >= buffer.length) return false
         val cursor = selectionEnd
         val opening = buffer[cursor - 1]
         val closing = buffer[cursor]
-        val bracket = opening in "([{"
-        val generatedQuote = opening in "\"'" && autoPairs.any {
+        if (editorClosingCharacter(opening) != closing) return false
+        val generated = (opening == '{' || opening in "\"'") && autoPairs.any {
             it.opening == cursor - 1 && it.closing == cursor && it.open == opening && it.close == closing
         }
-        if (editorClosingCharacter(opening) != closing || (!bracket && !generatedQuote)) return false
-        replaceRangeInternal(cursor - 1, cursor + 1, "", cursor - 1, cursor - 1, true)
+        if (opening !in "([{" && !generated) return false
+
+        val outerOpening = if (opening == '{' && generated) {
+            editorUnclosedBraceBeforePair(buffer, cursor, commentSyntax)
+        } else null
+        val start = cursor - 1
+        if (outerOpening != null) {
+            // 保留下来的自动闭合符归到前方括号，仍可通过键入右花括号越过。
+            replaceRangeInternal(start, cursor, "", start, start, true,
+                generatedPairs = listOf(EditorAutoPair(outerOpening, start, opening, closing)))
+        } else {
+            replaceRangeInternal(start, cursor + 1, "", start, start, true)
+        }
         return true
     }
 
@@ -614,10 +626,10 @@ internal class EditorDocument(initialText: String = "") {
         clearComposingRegion()
     }
 
-    fun deleteSurroundingText(beforeLength: Int, afterLength: Int) {
+    fun deleteSurroundingText(beforeLength: Int, afterLength: Int, commentSyntax: CommentSyntax? = null) {
         val wasComposing = hasComposingRegion()
         finishComposingText()
-        if (!wasComposing && beforeLength == 1 && afterLength == 0 && deleteEmptyPairBackward()) return
+        if (!wasComposing && beforeLength == 1 && afterLength == 0 && deleteEmptyPairBackward(commentSyntax)) return
         if (hasSelection()) {
             replaceSelection("")
             return
@@ -644,10 +656,10 @@ internal class EditorDocument(initialText: String = "") {
         )
     }
 
-    fun deleteBackward() {
+    fun deleteBackward(commentSyntax: CommentSyntax? = null) {
         val wasComposing = hasComposingRegion()
         finishComposingText()
-        if (!wasComposing && deleteEmptyPairBackward()) return
+        if (!wasComposing && deleteEmptyPairBackward(commentSyntax)) return
         if (hasSelection()) {
             replaceSelection("")
             return
@@ -695,10 +707,10 @@ internal class EditorDocument(initialText: String = "") {
         return true
     }
 
-    fun deleteSurroundingCodePoints(beforeLength: Int, afterLength: Int) {
+    fun deleteSurroundingCodePoints(beforeLength: Int, afterLength: Int, commentSyntax: CommentSyntax? = null) {
         val wasComposing = hasComposingRegion()
         finishComposingText()
-        if (!wasComposing && beforeLength == 1 && afterLength == 0 && deleteEmptyPairBackward()) return
+        if (!wasComposing && beforeLength == 1 && afterLength == 0 && deleteEmptyPairBackward(commentSyntax)) return
         if (hasSelection()) {
             replaceSelection("")
             return

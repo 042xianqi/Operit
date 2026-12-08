@@ -23,7 +23,15 @@ internal fun editorClosingCharacter(opening: Char): Char? = when (opening) {
 internal data class EditorInputContext(val literal: Boolean, val comment: Boolean, val multilineLiteral: Boolean)
 
 /** 输入决策同步读取当前文本，避免使用尚未完成的异步高亮快照。 */
-internal fun editorInputContext(text: CharSequence, end: Int, syntax: CommentSyntax?): EditorInputContext {
+internal fun editorInputContext(text: CharSequence, end: Int, syntax: CommentSyntax?): EditorInputContext =
+    scanEditorInput(text, end, syntax)
+
+private fun scanEditorInput(
+    text: CharSequence,
+    end: Int,
+    syntax: CommentSyntax?,
+    visitBracket: ((Int, Char) -> Boolean)? = null,
+): EditorInputContext {
     var quote: Char? = null
     var delimiter = ""
     var triple = false
@@ -65,10 +73,51 @@ internal fun editorInputContext(text: CharSequence, end: Int, syntax: CommentSyn
                 delimiter = if (triple) char.toString().repeat(3) else char.toString()
                 index += delimiter.length
             }
-            else -> index++
+            else -> {
+                if (visitBracket != null && char in "()[]{}" && !visitBracket(index, char)) break
+                index++
+            }
         }
     }
     return EditorInputContext(quote != null, lineComment || blockComment, multilineLiteral)
+}
+
+/** 给可保留的自动右花括号找前方尚缺闭合符的开括号。 */
+internal fun editorUnclosedBraceBeforePair(
+    text: CharSequence,
+    closingOffset: Int,
+    syntax: CommentSyntax?,
+): Int? {
+    val openingOffset = closingOffset - 1
+    if (openingOffset <= 0) return null
+    val pending = ArrayDeque<Int>()
+    var outerOpening: Int? = null
+    var depth = 1
+    scanEditorInput(text, text.length, syntax) { offset, char ->
+        if (offset < openingOffset) {
+            if (char in "([{") {
+                pending.addLast(offset)
+            } else {
+                val previous = pending.lastOrNull()
+                if (previous != null && editorClosingCharacter(text[previous]) == char) {
+                    pending.removeLast()
+                } else {
+                    pending.clear()
+                }
+            }
+            return@scanEditorInput true
+        }
+        // 跳过新括号对。前方最近的未闭合符号必须是花括号。
+        if (offset == openingOffset) outerOpening = pending.lastOrNull()?.takeIf { text[it] == '{' }
+        if (outerOpening == null) return@scanEditorInput false
+        // 统计后文的花括号层级，原有闭合符足够时维持成对退格。
+        if (offset > closingOffset) {
+            if (char == '{') depth++
+            if (char == '}') depth--
+        }
+        depth > 0
+    }
+    return outerOpening?.takeIf { depth > 0 }
 }
 
 internal fun editorShouldAutoPair(

@@ -1,8 +1,9 @@
 package com.ai.assistance.operit.ui.features.conversation.workspace
 
 import android.content.Context
-import android.util.Base64
-import com.ai.assistance.operit.core.tools.BinaryFileContentData
+import com.ai.assistance.operit.core.files.transfer.BinaryFileIo
+import com.ai.assistance.operit.core.files.transfer.BinaryReadLimitExceeded
+import com.ai.assistance.operit.core.tools.builtin.ToolGetter
 import com.ai.assistance.operit.core.tools.DirectoryListingData
 import com.ai.assistance.operit.core.tools.FileContentData
 import com.ai.assistance.operit.core.tools.FileExistsData
@@ -16,13 +17,24 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.security.DigestOutputStream
 import java.security.MessageDigest
+import java.util.UUID
 import com.ai.assistance.operit.ui.features.conversation.workspace.process.GitIgnoreFilter
 import com.ai.assistance.operit.util.files.FileUtils
 import com.ai.assistance.operit.core.tools.protocol.AITool
 import com.ai.assistance.operit.core.tools.protocol.ToolParameter
 import com.github.difflib.DiffUtils
+import com.github.difflib.algorithm.myers.MeyersDiffWithLinearSpace
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -53,6 +65,8 @@ class WorkspaceBackupManager(private val context: Context) {
         private const val OBJECTS_DIR_NAME = "objects"
         private const val CHAT_BACKUPS_DIR_NAME = "chats"
         private const val CURRENT_STATE_FILE_NAME = "current_state.json"
+        private const val MAX_DIFF_TEXT_BYTES = 512 * 1024L
+        private const val MAX_DIFF_LINES = 2_000
 
         private val WORKSPACE_MUTATING_TOOLS =
             setOf(
@@ -79,6 +93,8 @@ class WorkspaceBackupManager(private val context: Context) {
     private val json = Json { prettyPrint = false; ignoreUnknownKeys = true }
 
     private val toolHandler by lazy { AIToolHandler.getInstance(context) }
+    private val fileTools by lazy { ToolGetter.getFileSystemTools(context) }
+    private val objectWriteLock = Mutex()
 
     data class WorkspaceFileChange(
         val path: String,
@@ -470,7 +486,7 @@ class WorkspaceBackupManager(private val context: Context) {
         manifest: BackupManifest
     ) {
         val statePath = joinPath(backupDir, CURRENT_STATE_FILE_NAME)
-        toolHandler.executeTool(
+        val result = toolHandler.executeTool(
             AITool(
                 name = "write_file",
                 parameters =
@@ -484,6 +500,7 @@ class WorkspaceBackupManager(private val context: Context) {
                     )
             )
         )
+        if (!result.success) throw IOException("Could not save workspace backup state: ${result.error}")
     }
 
     private suspend fun writeBackupManifestProvider(
@@ -629,30 +646,57 @@ class WorkspaceBackupManager(private val context: Context) {
         workspaceEnv: String?,
         objectsDir: String
     ): Pair<String, FileStat>? {
-        val base64 = readBinaryBase64(filePath, workspaceEnv) ?: return null
-        val bytes = Base64.decode(base64, Base64.DEFAULT)
-        val md = MessageDigest.getInstance("SHA-256")
-        val hash = md.digest(bytes).joinToString("") { "%02x".format(it) }
-
-        val info = fileInfoProvider(filePath, workspaceEnv)
-        val infoSize = info?.size
-        val infoLastModifiedMs = info?.lastModified?.let { parseLastModifiedToMillis(it) }
-        val stat =
-            if (infoSize != null && infoLastModifiedMs != null) {
-                FileStat(size = infoSize, lastModified = infoLastModifiedMs)
-            } else {
-                FileStat(size = bytes.size.toLong(), lastModified = 0L)
+        val before = fileInfoProvider(filePath, workspaceEnv)
+        val staged = File.createTempFile("workspace-backup-", ".tmp", context.cacheDir)
+        try {
+            val source = try {
+                fileTools.openBinaryInput(filePath, workspaceEnv)
+            } catch (_: FileNotFoundException) {
+                return null
             }
-
-        val objectPath = buildShardedObjectPath(objectsDir, hash)
-        val objectExists = fileExistsProvider(objectPath, workspaceEnv)?.exists == true
-        if (!objectExists) {
-            val bucketDir = joinPath(objectsDir, objectBucketPrefix(hash))
-            ensureDirectory(bucketDir, workspaceEnv)
-            writeBinaryBase64(objectPath, base64, workspaceEnv)
+            val execution = currentCoroutineContext()
+            val digest = MessageDigest.getInstance("SHA-256")
+            // 哈希与对象来自同一次读取，避免编辑期间二次读取产生不同内容。
+            val size = source.use { input ->
+                DigestOutputStream(staged.outputStream(), digest).use { output ->
+                    BinaryFileIo.copy(input.stream, output) { execution.ensureActive() }
+                }
+            }
+            val hash = digest.finishHex()
+            val info = fileInfoProvider(filePath, workspaceEnv)
+            val lastModified = info?.takeIf { it.size == size && it.lastModified == before?.lastModified }
+                ?.lastModified?.let(::parseLastModifiedToMillis)
+            storeBackupObject(staged, objectsDir, hash, workspaceEnv)
+            return hash to FileStat(size, lastModified ?: 0L)
+        } finally {
+            staged.delete()
         }
+    }
 
-        return hash to stat
+    private fun MessageDigest.finishHex(): String = digest().joinToString("") { "%02x".format(it) }
+
+    private suspend fun storeBackupObject(staged: File, objectsDir: String, hash: String, environment: String?) {
+        objectWriteLock.withLock {
+            val objectPath = buildShardedObjectPath(objectsDir, hash)
+            if (fileExistsProvider(objectPath, environment)?.exists == true) return@withLock
+            val bucket = joinPath(objectsDir, objectBucketPrefix(hash))
+            ensureDirectory(bucket, environment)
+            val pending = joinPath(bucket, ".pending-${UUID.randomUUID()}")
+            var published = false
+            try {
+                staged.inputStream().use { fileTools.writeBinaryFrom(pending, environment, it) }
+                currentCoroutineContext().ensureActive()
+                fileTools.publishBinaryFile(pending, objectPath, environment)
+                published = true
+            } finally {
+                if (!published) withContext(NonCancellable) {
+                    // 最终哈希路径只在写入成功后出现，不留下被误判为已备份的半个对象。
+                    fileTools.deleteFile(AITool("delete_file", withWorkspaceEnvParams(
+                        listOf(ToolParameter("path", pending)), environment,
+                    )))
+                }
+            }
+        }
     }
 
     private fun withWorkspaceEnvParams(base: List<ToolParameter>, workspaceEnv: String?): List<ToolParameter> {
@@ -763,32 +807,6 @@ class WorkspaceBackupManager(private val context: Context) {
             return null
         }
         return runCatching { json.decodeFromString<BackupManifest>(content) }.getOrNull()
-    }
-
-    private suspend fun readBinaryBase64(path: String, workspaceEnv: String?): String? {
-        val res =
-            toolHandler.executeTool(
-                AITool(
-                    name = "read_file_binary",
-                    parameters = withWorkspaceEnvParams(listOf(ToolParameter("path", path)), workspaceEnv)
-                )
-            )
-        return (res.result as? BinaryFileContentData)?.contentBase64
-    }
-
-    private suspend fun writeBinaryBase64(path: String, contentBase64: String, workspaceEnv: String?) {
-        toolHandler.executeTool(
-            AITool(
-                name = "write_file_binary",
-                parameters = withWorkspaceEnvParams(
-                    listOf(
-                        ToolParameter("path", path),
-                        ToolParameter("base64Content", contentBase64)
-                    ),
-                    workspaceEnv
-                )
-            )
-        )
     }
 
     private suspend fun deleteFileProvider(path: String, workspaceEnv: String?) {
@@ -912,6 +930,7 @@ class WorkspaceBackupManager(private val context: Context) {
                 AppLogger.d(TAG, "[Rewind] Calculated restoreTimestamp: $restoreTimestamp")
 
                 val targetManifest = loadBackupManifestProvider(backupDir, restoreTimestamp, workspaceEnv)
+                    ?: throw IOException("Could not read workspace backup manifest $restoreTimestamp")
                 restoreFromManifestsProvider(
                     workspacePath = workspacePath,
                     workspaceEnv = workspaceEnv,
@@ -920,14 +939,7 @@ class WorkspaceBackupManager(private val context: Context) {
                     targetManifest = targetManifest
                 )
 
-                val restoredState =
-                    targetManifest
-                        ?: BackupManifest(
-                            timestamp = restoreTimestamp,
-                            files = emptyMap(),
-                            fileStats = emptyMap()
-                        )
-                saveCurrentStateManifestProvider(backupDir, workspaceEnv, restoredState)
+                saveCurrentStateManifestProvider(backupDir, workspaceEnv, targetManifest)
 
                 val backupsToDelete = newerBackups.filter { it >= restoreTimestamp }
                 AppLogger.d(TAG, "[Rewind] Backups to be deleted: $backupsToDelete")
@@ -967,39 +979,49 @@ class WorkspaceBackupManager(private val context: Context) {
         workspaceEnv: String?,
         objectsDir: String,
         currentState: BackupManifest,
-        targetManifest: BackupManifest?
+        targetManifest: BackupManifest
     ) {
         val currentFiles = currentState.files
-        val targetFiles = targetManifest?.files ?: emptyMap()
+        val targetFiles = targetManifest.files
 
-        AppLogger.d(TAG, "Step 1: Deleting tracked files not present in the target manifest...")
-        for ((relativePath, _) in currentFiles) {
+        // 在修改工作区前确认所有需要的对象存在，保留失败的恢复点供重试。
+        val objectsToRestore = mutableMapOf<String, String>()
+        for ((relativePath, hash) in targetFiles) {
+            if (currentFiles[relativePath] == hash) continue
+            objectsToRestore[relativePath] = resolveObjectPathForRead(objectsDir, hash, workspaceEnv)
+                ?: throw FileNotFoundException("Backup object $hash for $relativePath is missing")
+        }
+
+        for ((relativePath, objectPath) in objectsToRestore) {
+            val staged = File.createTempFile("workspace-restore-", ".tmp", context.cacheDir)
+            try {
+                val execution = currentCoroutineContext()
+                val digest = MessageDigest.getInstance("SHA-256")
+                fileTools.openBinaryInput(objectPath, workspaceEnv).use { source ->
+                    DigestOutputStream(staged.outputStream(), digest).use { output ->
+                        BinaryFileIo.copy(source.stream, output) { execution.ensureActive() }
+                    }
+                }
+                // 旧平铺对象与分片对象都使用原始字节的 SHA-256，校验通过后再写入工作区。
+                if (digest.finishHex() != targetFiles.getValue(relativePath)) {
+                    throw IOException("Backup object checksum mismatch for $relativePath")
+                }
+                val targetPath = joinPath(workspacePath, relativePath)
+                val parent = targetPath.substringBeforeLast('/', "")
+                if (parent.isNotBlank()) ensureDirectory(parent, workspaceEnv)
+                AppLogger.i(TAG, "Restoring file: $relativePath")
+                staged.inputStream().use { fileTools.writeBinaryFrom(targetPath, workspaceEnv, it) }
+            } finally {
+                staged.delete()
+            }
+        }
+
+        // 对象读取失败时，将只存在于当前状态的文件留在工作区。
+        for (relativePath in currentFiles.keys) {
             if (targetFiles.containsKey(relativePath)) continue
             val currentFilePath = joinPath(workspacePath, relativePath)
             AppLogger.i(TAG, "Deleting tracked text file not in manifest: $relativePath")
             deleteFileProvider(currentFilePath, workspaceEnv)
-        }
-
-        AppLogger.d(TAG, "Step 2: Restoring and updating files from the target manifest...")
-        for ((relativePath, hash) in targetFiles) {
-            val currentHash = currentFiles[relativePath]
-            if (currentHash == hash) continue
-
-            val objectPath = resolveObjectPathForRead(objectsDir, hash, workspaceEnv)
-            if (objectPath == null) {
-                AppLogger.e(TAG, "Object file not found for hash $hash, cannot restore $relativePath")
-                continue
-            }
-
-            val targetPath = joinPath(workspacePath, relativePath)
-            val parent = targetPath.substringBeforeLast('/', "")
-            if (parent.isNotBlank()) {
-                ensureDirectory(parent, workspaceEnv)
-            }
-
-            AppLogger.i(TAG, "Restoring file: $relativePath")
-            val objectBase64 = readBinaryBase64(objectPath, workspaceEnv) ?: continue
-            writeBinaryBase64(targetPath, objectBase64, workspaceEnv)
         }
     }
 
@@ -1014,7 +1036,7 @@ class WorkspaceBackupManager(private val context: Context) {
         return try {
             val beforeLines = normalizeTextLinesForDiff(beforeText)
             val afterLines = normalizeTextLinesForDiff(afterText)
-            val patch = DiffUtils.diff(beforeLines, afterLines)
+            val patch = DiffUtils.diff(beforeLines, afterLines, MeyersDiffWithLinearSpace<String>())
             var changed = 0
             for (delta in patch.deltas) {
                 when (delta.type) {
@@ -1089,10 +1111,19 @@ class WorkspaceBackupManager(private val context: Context) {
         workspaceEnv: String?
     ): String? {
         val objectPath = resolveObjectPathForRead(objectsDir, hash, workspaceEnv) ?: return null
-        val objectBase64 = readBinaryBase64(objectPath, workspaceEnv) ?: return null
-        return runCatching {
-            String(Base64.decode(objectBase64, Base64.DEFAULT), Charsets.UTF_8)
-        }.getOrNull()
+        val execution = currentCoroutineContext()
+        return try {
+            fileTools.openBinaryInput(objectPath, workspaceEnv).use { source ->
+                val limit = minOf(MAX_DIFF_TEXT_BYTES, BinaryFileIo.inlineByteLimit().toLong())
+                val text = BinaryFileIo.bytes(source, limit) { execution.ensureActive() }.toString(Charsets.UTF_8)
+                // 行差异需要保留两组行和编辑路径，限制短行密集文件的计算规模。
+                if (text.lineSequence().take(MAX_DIFF_LINES + 1).count() > MAX_DIFF_LINES) null else text
+            }
+        } catch (_: BinaryReadLimitExceeded) {
+            null
+        } catch (_: FileNotFoundException) {
+            null
+        }
     }
 
     private suspend fun estimateLineCountFromHashProvider(
@@ -1162,9 +1193,7 @@ class WorkspaceBackupManager(private val context: Context) {
                             targetHash = targetHash,
                             workspaceEnv = workspaceEnv
                         )
-                    if (changedLines > 0) {
-                        changes.add(WorkspaceFileChange(relativePath, ChangeType.MODIFIED, changedLines))
-                    }
+                    changes.add(WorkspaceFileChange(relativePath, ChangeType.MODIFIED, changedLines))
                 }
             }
 

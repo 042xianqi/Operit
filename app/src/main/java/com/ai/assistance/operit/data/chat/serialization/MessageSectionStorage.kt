@@ -1,5 +1,7 @@
 package com.ai.assistance.operit.data.chat.serialization
 
+import com.ai.assistance.operit.core.chat.protocol.MessageSectionCodec
+import com.ai.assistance.operit.data.model.MessageSection
 import com.ai.assistance.operit.util.toolmarkup.ToolResultMarkup
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -7,12 +9,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.decodeFromJsonElement
-import com.ai.assistance.operit.core.chat.protocol.MessageSectionCodec
-import com.ai.assistance.operit.data.model.MessageSection
 
 /** 数据库 sections 列和 CSV 单元格共用的纯 JSON 数组格式。 */
 object MessageSectionStorage {
@@ -20,6 +21,17 @@ object MessageSectionStorage {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun encode(sections: List<MessageSection>): String = json.encodeToString(sections)
+
+    internal fun encodeForDatabase(sections: List<MessageSection>): String =
+        encodeExactSectionJson(json.encodeToJsonElement(sections.map(::compactToolResult)))
+
+    private fun compactToolResult(section: MessageSection): MessageSection {
+        if (section !is MessageSection.ToolResult || section.content.isEmpty()) return section
+        val range = ToolResultMarkup.trimmedContentRangeFromBlock(section.raw) ?: return section
+        // 原始标签已经完整保存正文，读取时从同一范围恢复，避免序列化第二份。
+        return if (section.matchesContent(range)) section.copy(content = "") else section
+    }
+
     fun decode(stored: String, legacyContent: String = ""): List<MessageSection> {
         if (stored.isNotEmpty()) {
             val decoded = try {
@@ -45,15 +57,15 @@ object MessageSectionStorage {
         return sections.filterNot {
             it is MessageSection.Protocol && it.provider == "operit:tool_timing"
         }.map { section ->
-            if (section is MessageSection.ToolResult && section.raw.isNotEmpty() &&
-                ToolResultMarkup.isCompleteBlock(section.raw)) {
-                val content = ToolResultMarkup.contentFromBlock(section.raw).trim()
-                if (content == section.content) section else section.copy(content = content)
-            } else {
-                section
-            }
+            if (section !is MessageSection.ToolResult) return@map section
+            val range = ToolResultMarkup.trimmedContentRangeFromBlock(section.raw) ?: return@map section
+            if (section.matchesContent(range)) section else section.copy(content = section.raw.substring(range))
         }
     }
+
+    private fun MessageSection.ToolResult.matchesContent(range: IntRange): Boolean =
+        content.length == range.last + 1 - range.first &&
+            raw.regionMatches(range.first, content, 0, content.length)
 
     private fun decodeStored(stored: String): List<MessageSection> {
         if (stored.startsWith(LEGACY_PREFIX)) return decodeLegacy(stored)

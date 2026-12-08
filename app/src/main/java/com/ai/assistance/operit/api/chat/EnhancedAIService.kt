@@ -402,6 +402,7 @@ class EnhancedAIService private constructor(context: Context) {
         var disableWarning: Boolean = false,
         var historyOnly: Boolean = false,
         var onVoiceMessageResolved: suspend (VoiceMessageData, VoiceAnalysis) -> Unit = { _, _ -> },
+        var chatModelIdOverride: String? = null,
     )
 
     // MultiServiceManager 管理不同功能的 AIService 实例
@@ -494,6 +495,7 @@ class EnhancedAIService private constructor(context: Context) {
         val turnInputInbox: TurnInputInbox? = null,
         val onTurnInput: (suspend (List<TurnInputInbox.Input>, ToolExecutionBoundarySnapshot) -> String)? = null,
         val pinnedModelName: String? = null,
+        val chatModelIdOverride: String? = null,
         val thinkingOptionIdOverride: String? = null,
         val delegatedTask: Boolean = false,
         val subagentReportOnly: Boolean = false,
@@ -575,7 +577,8 @@ class EnhancedAIService private constructor(context: Context) {
             } else if (functionType == FunctionType.CHAT && overrideConfigId != null) {
                 multiServiceManager.acquireServiceForConfig(
                     configId = overrideConfigId,
-                    modelIndex = (chatModelIndexOverride ?: 0).coerceAtLeast(0)
+                    modelIndex = (chatModelIndexOverride ?: 0).coerceAtLeast(0),
+                    modelId = context.chatModelIdOverride,
                 )
             } else {
                 multiServiceManager.acquireServiceForFunction(functionType)
@@ -661,14 +664,16 @@ class EnhancedAIService private constructor(context: Context) {
     suspend fun getAIServiceForFunction(
         functionType: FunctionType,
         chatModelConfigIdOverride: String?,
-        chatModelIndexOverride: Int?
+        chatModelIndexOverride: Int?,
+        chatModelIdOverride: String? = null,
     ): AIService {
         ensureInitialized()
         val overrideConfigId = chatModelConfigIdOverride?.takeIf { it.isNotBlank() }
         return if (functionType == FunctionType.CHAT && overrideConfigId != null) {
             multiServiceManager.getServiceForConfig(
                 configId = overrideConfigId,
-                modelIndex = (chatModelIndexOverride ?: 0).coerceAtLeast(0)
+                modelIndex = (chatModelIndexOverride ?: 0).coerceAtLeast(0),
+                modelId = chatModelIdOverride,
             )
         } else {
             multiServiceManager.getServiceForFunction(functionType)
@@ -691,12 +696,14 @@ class EnhancedAIService private constructor(context: Context) {
     suspend fun getProviderAndModelForFunction(
         functionType: FunctionType,
         chatModelConfigIdOverride: String?,
-        chatModelIndexOverride: Int?
+        chatModelIndexOverride: Int?,
+        chatModelIdOverride: String? = null,
     ): Pair<String, String> {
         val service = getAIServiceForFunction(
             functionType = functionType,
             chatModelConfigIdOverride = chatModelConfigIdOverride,
-            chatModelIndexOverride = chatModelIndexOverride
+            chatModelIndexOverride = chatModelIndexOverride,
+            chatModelIdOverride = chatModelIdOverride,
         )
         val providerModel = service.providerModel
         // providerModel格式为"PROVIDER:modelName"，使用第一个冒号分割
@@ -714,12 +721,14 @@ class EnhancedAIService private constructor(context: Context) {
     suspend fun getDisplayProviderAndModelForFunction(
         functionType: FunctionType,
         chatModelConfigIdOverride: String?,
-        chatModelIndexOverride: Int?
+        chatModelIndexOverride: Int?,
+        chatModelIdOverride: String? = null,
     ): Pair<String, String> {
         val (provider, modelName) = getProviderAndModelForFunction(
             functionType = functionType,
             chatModelConfigIdOverride = chatModelConfigIdOverride,
-            chatModelIndexOverride = chatModelIndexOverride
+            chatModelIndexOverride = chatModelIndexOverride,
+            chatModelIdOverride = chatModelIdOverride,
         )
         val config = getModelConfigForFunction(
             functionType = functionType,
@@ -1136,6 +1145,7 @@ class EnhancedAIService private constructor(context: Context) {
                     turnInputInbox = options.turnInputInbox,
                     onTurnInput = options.onTurnInput,
                     pinnedModelName = options.chatModelNameOverride,
+                    chatModelIdOverride = options.chatModelIdOverride,
                     thinkingOptionIdOverride = options.thinkingOptionIdOverride,
                     delegatedTask = options.isDelegatedTask,
                     subagentReportOnly = options.subagentReportOnly,

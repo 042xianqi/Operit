@@ -21,7 +21,7 @@ import kotlin.math.roundToInt
 internal sealed interface ThemeScriptImage {
     data class Bitmap(val image: ImageBitmap) : ThemeScriptImage
     data class Vector(val picture: Picture) : ThemeScriptImage
-    data class Font(val family: FontFamily) : ThemeScriptImage
+    data class Font(val family: FontFamily, val typeface: Typeface) : ThemeScriptImage
 }
 
 /** 素材随不可变资源束准备，绘制阶段不读取文件或重新解析 SVG、字体。 */
@@ -46,7 +46,8 @@ internal object ThemeScriptAssets {
                     val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
                     val file = File(directory, "$digest.${path.substringAfterLast('.')}")
                     synchronized(this) { if (!file.isFile) file.writeBytes(bytes) }
-                    ThemeScriptImage.Font(FontFamily(Typeface.createFromFile(file)))
+                    val typeface = Typeface.createFromFile(file)
+                    ThemeScriptImage.Font(FontFamily(typeface), typeface)
                 }
                 "svg" -> ThemeScriptImage.Vector(SVG.getFromString(bytes.toString(Charsets.UTF_8)).renderToPicture(512, 512))
                 else -> {

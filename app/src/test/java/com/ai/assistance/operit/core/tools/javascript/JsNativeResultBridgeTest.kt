@@ -3,11 +3,15 @@ package com.ai.assistance.operit.core.tools.javascript
 import com.ai.assistance.operit.core.tools.ADBResultData
 import com.ai.assistance.operit.core.tools.SandboxScriptExecutionResultData
 import java.io.File
+import java.io.StringWriter
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -60,6 +64,45 @@ class JsNativeResultBridgeTest {
         assertFalse(encoded.jsonObject.containsKey("__type"))
     }
 
+    @Test
+    fun `streamed tool envelope preserves parsed arguments and field order`() {
+        val callback = "回调\"\\\t\u2028"
+        val envelopes = listOf(
+            false to buildJsonObject {
+                put("success", JsonPrimitive(true))
+                put("data", buildJsonObject {
+                    put("__type", JsonPrimitive("structured"))
+                    put("nested\"\u0000", buildJsonArray {
+                        add(JsonNull)
+                        add(JsonPrimitive(true))
+                        add(JsonPrimitive(Long.MAX_VALUE))
+                        add(JsonPrimitive(-0.0))
+                        add(JsonPrimitive("true"))
+                        add(JsonPrimitive("中文🌲\"\\\r\n\t\u0000\u2028\u2029"))
+                        add(buildJsonObject { put("nullable", JsonNull) })
+                    })
+                })
+            },
+            false to buildJsonObject {
+                put("success", JsonPrimitive(true))
+                put("data", JsonPrimitive("__operit_binary_handle__:sample"))
+                put("dataType", JsonPrimitive("base64"))
+            },
+            true to buildJsonObject {
+                put("success", JsonPrimitive(false))
+                put("message", JsonPrimitive("错误\n\"\\"))
+            }
+        )
+        for ((isError, envelope) in envelopes) {
+            val original = buildToolResultCallbackArgs(
+                callback, Json.encodeToString(JsonElement.serializer(), envelope), isError
+            )
+            val written = StringWriter().also { writeToolResultCallbackArgs(it, callback, envelope, isError) }
+            val actual = Json.parseToJsonElement(written.toString()).jsonArray
+            assertEquals(Json.parseToJsonElement(original), actual)
+            assertEquals(envelope.keys.toList(), actual[1].jsonObject.keys.toList())
+        }
+    }
     @Test
     fun `tool callback arguments preserve objects arrays and json strings`() {
         listOf(" {\"output\":\"完整\\n正文\"} ", "[1,true,null]", "\"JSON 字符串\"").forEach { result ->

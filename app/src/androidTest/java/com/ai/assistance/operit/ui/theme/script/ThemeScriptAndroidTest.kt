@@ -2,7 +2,17 @@ package com.ai.assistance.operit.ui.theme.script
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.style.CharacterStyle
+import android.text.style.URLSpan
+import android.text.style.ForegroundColorSpan
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Density
 import com.ai.assistance.operit.core.tools.javascript.QuickJsNativeRuntime
+import com.ai.assistance.operit.data.theme.script.MarkdownTextKind
+import com.ai.assistance.operit.data.theme.script.MessageTextBlock
+import com.ai.assistance.operit.data.theme.script.MessageTextType
 import com.ai.assistance.operit.data.theme.script.ThemeScriptContext
 import com.ai.assistance.operit.data.theme.script.ThemeAppearanceShape
 import com.ai.assistance.operit.data.theme.script.ThemeAppearanceText
@@ -10,8 +20,12 @@ import com.ai.assistance.operit.data.theme.script.ThemeScriptDefaults
 import com.ai.assistance.operit.data.theme.script.ThemeScriptSurface
 import com.ai.assistance.operit.data.theme.script.ThemeScriptManifest
 import com.ai.assistance.operit.data.theme.script.ThemeScriptSettings
+import com.ai.assistance.operit.data.theme.script.ThemeTextDecorators
 import com.ai.assistance.operit.data.resources.theme.ThemeScriptBundle
 import com.ai.assistance.operit.data.resources.theme.ThemeScriptBundleStore
+import com.ai.assistance.operit.ui.common.markdown.buildMarkdownInlineSpannableFromText
+import com.ai.assistance.operit.ui.common.markdown.messageDecoratorBlock
+import com.ai.assistance.operit.ui.theme.script.text.decorateNativeMessageText
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -38,8 +52,9 @@ class ThemeScriptAndroidTest {
     fun bundledExampleRendersWithNativeEngine() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val source = context.assets.open("theme-script/example.js").bufferedReader().use { it.readText() }
-        val appearance = ThemeScriptResolver.resolve(bundle(source), input)
-        assertEquals(input.appearance, appearance)
+        val result = ThemeScriptResolver.resolve(bundle(source), input)
+        assertEquals(input.appearance, result.appearance)
+        assertSame(ThemeTextDecorators.Empty, result.textDecorators)
     }
 
     @Test
@@ -48,7 +63,7 @@ class ThemeScriptAndroidTest {
         for (id in listOf("forest", "paper")) {
             val preset = ThemeScriptBundleStore.readPreset(context.assets, id)
             val images = ThemeScriptAssets.prepare(preset)
-            val appearance = ThemeScriptResolver.resolve(preset, input.copy(appearance = preset.manifest.appearance))
+            val appearance = ThemeScriptResolver.resolve(preset, input.copy(appearance = preset.manifest.appearance)).appearance
             ThemeScriptAssets.validateAppearance(appearance, images)
             assertEquals(preset.manifest.appearance, appearance)
             assertEquals(36, appearance.palette.light.size)
@@ -92,7 +107,80 @@ class ThemeScriptAndroidTest {
                 return { apiVersion: 1 };
             }};
         """.trimIndent()), input)
-        assertTrue(result.surfaces.isEmpty())
+        assertTrue(result.appearance.surfaces.isEmpty())
+    }
+
+    @Test
+    fun appliesQuickJsRulesToNativeMarkdownAndProtectsInlineCode() = runBlocking {
+        val source = """
+            const textDecorators = (context) => {
+                if (!Object.isFrozen(context) || "messages" in context) throw new Error("上下文不符合协议");
+                return [
+                    { name:"aside", type:"aiMessage", match:{ markdown:"emphasis" }, style:{ fontStyle:"italic" } },
+                    { name:"quotes", type:"aiMessage", match:/“[^”]+”/g,
+                      style:{ color: context.mode === "dark" ? "#90CAF9" : "#1B4A8D" } },
+                    { name:"user", type:"userMessage", match:/“[^”]+”/, style:{ weight:700 } }
+                ];
+            };
+            module.exports = { apiVersion:1, render(context) { return context.appearance; }, message:{ textDecorators } };
+        """.trimIndent()
+        val result = ThemeScriptResolver.resolve(bundle(source), input)
+        val markdown = buildMarkdownInlineSpannableFromText("*旁白 “对话”* 和 `“代码”`", Color.Black, Color.Blue)
+        val block = messageDecoratorBlock(markdown)
+        val decorations = result.textDecorators.match(MessageTextType.Ai, block)
+        assertEquals("旁白 “对话” 和 “代码”", block.text)
+        assertEquals(listOf("旁白 ", "“对话”"), decorations.map { block.text.substring(it.start, it.end) })
+        assertEquals("italic", decorations[1].style.fontStyle)
+        val decorated = decorateNativeMessageText(markdown, decorations, emptyMap(), Density(1f)) as Spanned
+        val color = decorated.getSpans(0, decorated.length, ForegroundColorSpan::class.java)
+            .single { it.foregroundColor == android.graphics.Color.rgb(144, 202, 249) }
+        assertEquals("“对话”", decorated.subSequence(decorated.getSpanStart(color), decorated.getSpanEnd(color)).toString())
+        assertEquals(700, result.textDecorators.match(MessageTextType.User, MessageTextBlock("“用户”")).single().style.weight)
+    }
+
+    @Test
+    fun combinesQuickJsMarkdownSelectorsAndPreservesNativeLinks() = runBlocking {
+        val source = """
+            module.exports = {
+                apiVersion: 1,
+                render(context) { return context.appearance; },
+                message: { textDecorators() { return [
+                    { name:"either", type:"aiMessage", match:{ anyOf:[{ markdown:"heading" },{ markdown:"strikethrough" }] },
+                      style:{ color:"#123456" } },
+                    { name:"deleted", type:"aiMessage", match:{ allOf:[{ markdown:"heading", level:2 },{ markdown:"strikethrough" }] },
+                      style:{ strikethrough:false, backgroundColor:"#FF33AA22" } },
+                    { name:"link", type:"aiMessage", match:{ markdown:"link" }, style:{ underline:false } },
+                    { name:"underline", type:"aiMessage", match:{ markdown:"underline" }, style:{ backgroundColor:"#FF654321" } },
+                ]; } },
+            };
+        """.trimIndent()
+        val rules = ThemeScriptResolver.resolve(bundle(source), input).textDecorators
+        val text = buildMarkdownInlineSpannableFromText(
+            "标题 ~~删除~~ [链接](https://example.com) __标注__ `代码`", Color.Black, Color.Blue,
+        )
+        val block = messageDecoratorBlock(text, headingLevel = 2)
+        assertEquals("标题 删除 链接 标注 代码", block.text)
+        fun fragment(kind: MarkdownTextKind): String = block.markdown.getValue(kind).single().let {
+            block.text.substring(it.start, it.end)
+        }
+        assertEquals("链接", fragment(MarkdownTextKind.Link))
+        assertEquals("标注", fragment(MarkdownTextKind.Underline))
+        val decorations = rules.match(MessageTextType.Ai, block)
+        val decorated = decorateNativeMessageText(text, decorations, emptyMap(), Density(1f)) as Spanned
+        fun paintAt(word: String): TextPaint {
+            val offset = block.text.indexOf(word)
+            return TextPaint().apply {
+                decorated.getSpans(offset, offset + 1, CharacterStyle::class.java).forEach { it.updateDrawState(this) }
+            }
+        }
+        assertEquals(0xFF123456.toInt(), paintAt("标题").color)
+        assertEquals(0xFF33AA22.toInt(), paintAt("删除").bgColor)
+        assertFalse(paintAt("删除").isStrikeThruText)
+        assertEquals(0xFF654321.toInt(), paintAt("标注").bgColor)
+        assertTrue(paintAt("标注").isUnderlineText)
+        assertFalse(paintAt("链接").isUnderlineText)
+        assertEquals("https://example.com", decorated.getSpans(0, decorated.length, URLSpan::class.java).single().url)
+        assertTrue(decorations.none { it.end > block.text.indexOf("代码") })
     }
 
     @Test(timeout = 10000)
@@ -142,7 +230,7 @@ class ThemeScriptAndroidTest {
             )
             val appearance = input.appearance.copy(surfaces = mapOf("assistantMessage" to surface))
             val project = bundle(ThemeScriptDefaults.SOURCE).copy(manifest = manifest.copy(appearance = appearance))
-            val resolved = ThemeScriptResolver.resolve(project, input.copy(appearance = appearance, settings = settings))
+            val resolved = ThemeScriptResolver.resolve(project, input.copy(appearance = appearance, settings = settings)).appearance
             assertEquals(surface, resolved.surfaces["assistantMessage"])
         }
     }

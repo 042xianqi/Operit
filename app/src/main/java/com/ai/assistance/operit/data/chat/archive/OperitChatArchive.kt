@@ -144,7 +144,7 @@ data class OperitArchivedMessageVariant(
             chatId = chatId,
             messageTimestamp = messageTimestamp,
             variantIndex = variantIndex,
-            sections = MessageSectionStorage.encode(sections),
+            sections = MessageSectionStorage.encodeForDatabase(sections),
             searchText = MessageSectionCodec.searchText(sections),
             roleName = roleName,
             provider = provider,

@@ -6,7 +6,8 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Base64
-import com.ai.assistance.operit.core.tools.BinaryFileContentData
+import com.ai.assistance.operit.core.files.transfer.BinaryFileInput
+import com.ai.assistance.operit.core.files.transfer.BinaryFileIo
 import com.ai.assistance.operit.core.tools.DirectoryListingData
 import com.ai.assistance.operit.core.tools.FileContentData
 import com.ai.assistance.operit.core.tools.FileExistsData
@@ -25,12 +26,17 @@ import com.ai.assistance.operit.util.logging.AppLogger
 import com.ai.assistance.operit.util.files.FileUtils
 import java.io.BufferedReader
 import java.io.BufferedInputStream
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.io.InputStream
 import java.io.InputStreamReader
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -151,7 +157,10 @@ class SafFileSystemTools(
         return null
     }
 
-    private fun requireSafCreateMimeType(fileName: String): String {
+    private fun requireSafCreateMimeType(fileName: String): String =
+        safCreateMimeType(fileName) ?: throw IllegalArgumentException("Unsupported file extension for SAF create: $fileName")
+
+    private fun safCreateMimeType(fileName: String): String? {
         val normalizedName = fileName.lowercase(Locale.ROOT)
         val extension = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
 
@@ -183,7 +192,7 @@ class SafFileSystemTools(
             extension == "zip" -> "application/zip"
             extension == "gz" -> "application/gzip"
             extension == "apk" -> "application/vnd.android.package-archive"
-            else -> throw IllegalArgumentException("Unsupported file extension for SAF create: $fileName")
+            else -> null
         }
     }
 
@@ -202,74 +211,16 @@ class SafFileSystemTools(
         }
         return withContext(Dispatchers.IO) {
             try {
-                val decoded = android.util.Base64.decode(base64Content, android.util.Base64.DEFAULT)
-
-                val synthetic = splitSyntheticChildPath(path)
-                val targetUri: Uri = if (synthetic != null) {
-                    val (parentStr, name) = synthetic
-                    val parentUri = resolveSafPathToDocumentUriOrNull(parentStr, environment)
-                        ?: return@withContext ToolResult(
-                            toolName = tool.name,
-                            success = false,
-                            result = FileOperationData(operation = "write_binary", env = envLabel, path = path, successful = false, details = "Invalid repository path"),
-                            error = "Invalid repository path: $parentStr"
-                        )
-                    val created = createChildDocumentOrNull(parentUri, name, requireSafCreateMimeType(name))
-                        ?: return@withContext ToolResult(
-                            toolName = tool.name,
-                            success = false,
-                            result = FileOperationData(operation = "write_binary", env = envLabel, path = path, successful = false, details = "Failed to create file"),
-                            error = "Failed to create file"
-                        )
-                    created
-                } else {
-                    resolveSafPathToDocumentUriOrNull(path, environment)
-                        ?: run {
-                            val parts = splitParentAndNameForAbsolutePath(path)
-                            if (parts != null && extractSafBookmarkNameOrNull(environment) != null) {
-                                val (parentPath, name) = parts
-                                val parentUri = resolveOrCreateDirectoryUri(parentPath, environment)
-                                    ?: return@withContext ToolResult(
-                                        toolName = tool.name,
-                                        success = false,
-                                        result = FileOperationData(operation = "write_binary", env = envLabel, path = path, successful = false, details = "Invalid repository path"),
-                                        error = "Invalid repository path: $parentPath"
-                                    )
-                                createChildDocumentOrNull(parentUri, name, requireSafCreateMimeType(name))
-                                    ?: return@withContext ToolResult(
-                                        toolName = tool.name,
-                                        success = false,
-                                        result = FileOperationData(operation = "write_binary", env = envLabel, path = path, successful = false, details = "Failed to create file"),
-                                        error = "Failed to create file"
-                                    )
-                            } else {
-                                null
-                            }
-                        }
-                        ?: return@withContext ToolResult(
-                            toolName = tool.name,
-                            success = false,
-                            result = FileOperationData(operation = "write_binary", env = envLabel, path = path, successful = false, details = "Invalid repository path"),
-                            error = "Invalid repository path: $path"
-                        )
-                }
-
-                val output = openOutputStreamOrNull(targetUri, "w")
-                    ?: return@withContext ToolResult(
-                        toolName = tool.name,
-                        success = false,
-                        result = FileOperationData(operation = "write_binary", env = envLabel, path = path, successful = false, details = "Failed to open uri"),
-                        error = "Failed to open uri: $path"
-                    )
-
-                output.use { it.write(decoded) }
-
+                val decoded = Base64.decode(base64Content, Base64.DEFAULT)
+                decoded.inputStream().use { writeBinaryFrom(path, environment, it, ::requireSafCreateMimeType) }
                 ToolResult(
                     toolName = tool.name,
                     success = true,
                     result = FileOperationData(operation = "write_binary", env = envLabel, path = path, successful = true, details = "Successfully wrote binary to $path"),
                     error = ""
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 ToolResult(
                     toolName = tool.name,
@@ -1844,29 +1795,55 @@ class SafFileSystemTools(
         }
     }
 
-    suspend fun readFileBinary(tool: AITool): ToolResult {
-        val path = tool.parameters.find { it.name == "path" }?.value ?: ""
-        val environment = tool.parameters.find { it.name == "environment" }?.value
-        val envLabel = resolveEnvLabel(environment)
+    internal suspend fun openBinaryInput(path: String, environment: String?, rootPath: String?): BinaryFileInput {
+        require(path.isNotBlank()) { "Path parameter is required" }
+        if (rootPath != null && (isContentUri(path) || isContentUri(rootPath) ||
+                path.split('/').any { it == ".." } || !isSameOrDescendantPath(rootPath, path))) {
+            throw SecurityException("File is outside the workspace root")
+        }
         val uri = resolveSafPathToDocumentUriOrNull(path, environment)
-            ?: return ToolResult(toolName = tool.name, success = false, result = StringResultData(""), error = "Invalid repository path: $path")
+            ?: throw FileNotFoundException("Invalid repository path: $path")
+        if (isDirectoryUri(uri)) throw FileNotFoundException("Not a regular file: $path")
+        val size = querySize(uri)?.takeIf { it >= 0 }
+        val input = contentResolver.openInputStream(uri) ?: throw FileNotFoundException("Failed to open uri: $path")
+        return BinaryFileInput(input, size)
+    }
 
-        return withContext(Dispatchers.IO) {
-            try {
-                val input = contentResolver.openInputStream(uri)
-                    ?: return@withContext ToolResult(toolName = tool.name, success = false, result = StringResultData(""), error = "Failed to open uri: $path")
-                val bytes = input.use { it.readBytes() }
-                val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                ToolResult(
-                    toolName = tool.name,
-                    success = true,
-                    result = BinaryFileContentData(path = path, contentBase64 = base64, size = querySize(uri) ?: bytes.size.toLong(), env = envLabel),
-                    error = ""
-                )
-            } catch (e: Exception) {
-                AppLogger.e("SafFileSystemTools", "Error reading repository binary file: $path", e)
-                ToolResult(toolName = tool.name, success = false, result = StringResultData(""), error = "Error reading binary file: ${e.message}")
-            }
+    internal suspend fun writeBinaryFrom(
+        path: String,
+        environment: String?,
+        input: InputStream,
+        mimeTypeForNewFile: (String) -> String = { safCreateMimeType(it) ?: "application/octet-stream" },
+    ) {
+        require(path.isNotBlank()) { "Path parameter is required" }
+        val execution = currentCoroutineContext()
+        val synthetic = splitSyntheticChildPath(path)
+        val existing = if (synthetic == null) resolveSafPathToDocumentUriOrNull(path, environment) else null
+        val uri = existing ?: run {
+            val (parent, name) = synthetic ?: splitParentAndNameForAbsolutePath(path)
+                ?: throw FileNotFoundException("Invalid repository path: $path")
+            val mimeType = mimeTypeForNewFile(name)
+            val parentUri = if (synthetic != null) resolveSafPathToDocumentUriOrNull(parent, environment)
+                else resolveOrCreateDirectoryUri(parent, environment)
+            if (parentUri == null) throw FileNotFoundException("Invalid repository path: $parent")
+            execution.ensureActive()
+            createChildDocumentOrNull(parentUri, name, mimeType)
+                ?: throw IOException("Failed to create file: $path")
+        }
+        execution.ensureActive()
+        val output = contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Failed to open uri: $path")
+        output.use { BinaryFileIo.copy(input, it) { execution.ensureActive() } }
+    }
+
+    internal suspend fun publishBinaryFile(source: String, destination: String, environment: String?) {
+        val uri = resolveSafPathToDocumentUriOrNull(source, environment)
+            ?: throw FileNotFoundException("Invalid repository path: $source")
+        currentCoroutineContext().ensureActive()
+        val renamed = DocumentsContract.renameDocument(contentResolver, uri, destination.substringAfterLast('/'))
+            ?: throw IOException("Failed to rename repository file: $source")
+        if (resolveSafPathToDocumentUriOrNull(destination, environment) != renamed) {
+            DocumentsContract.deleteDocument(contentResolver, renamed)
+            throw IOException("Repository provider did not preserve the requested file name: $destination")
         }
     }
 }

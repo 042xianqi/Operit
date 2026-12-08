@@ -1,19 +1,36 @@
 #include <jni.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <malloc.h>
+#include <memory>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "operit_quickjs.h"
 
+extern "C" {
+#include "cutils.h"
+}
+
 namespace {
+
+struct StreamedJsonSink {
+    jobject writer;
+    std::string& json;
+};
+
+// 原生缓冲只由当前线程上的 JNI 调用拥有，不把地址交给 Java。
+thread_local StreamedJsonSink* active_json_sink = nullptr;
 
 std::string EscapeJson(const std::string& input) {
     std::string output;
@@ -59,28 +76,26 @@ std::string QuoteJson(const std::string& input) {
     return "\"" + EscapeJson(input) + "\"";
 }
 
-std::string PreviewText(const std::string& input, size_t max_length = 240) {
-    std::string normalized;
-    normalized.reserve(input.size());
-    for (char ch : input) {
-        switch (ch) {
-            case '\r':
-            case '\n':
-            case '\t':
-                normalized += ' ';
-                break;
-            default:
-                normalized += ch;
-                break;
+std::string PreviewText(std::string_view input, size_t max_bytes = 240) {
+    const bool truncated = input.size() > max_bytes;
+    const bool append_ellipsis = truncated && max_bytes > 3;
+    size_t end = truncated ? max_bytes - (append_ellipsis ? 3 : 0) : input.size();
+    if (truncated) {
+        // 截断预算以字节计，略过末尾无法完整保留的字符。
+        while (end > 0 && (static_cast<uint8_t>(input[end]) & 0xc0) == 0x80) {
+            --end;
         }
     }
-    if (normalized.size() <= max_length) {
-        return normalized;
+    std::string preview(input.substr(0, end));
+    for (char& ch : preview) {
+        if (ch == '\r' || ch == '\n' || ch == '\t') {
+            ch = ' ';
+        }
     }
-    if (max_length <= 3) {
-        return normalized.substr(0, max_length);
+    if (append_ellipsis) {
+        preview += "...";
     }
-    return normalized.substr(0, max_length - 3) + "...";
+    return preview;
 }
 
 std::string BuildJsonStringArray(const std::vector<std::string>& values) {
@@ -118,11 +133,12 @@ std::string BuildEvalEnvelope(
 }
 
 std::string JsValueToString(JSContext* context, JSValueConst value) {
-    const char* chars = JS_ToCString(context, value);
+    size_t length;
+    const char* chars = JS_ToCStringLen(context, &length, value);
     if (chars == nullptr) {
         return "";
     }
-    std::string result(chars);
+    std::string result(chars, length);
     JS_FreeCString(context, chars);
     return result;
 }
@@ -152,20 +168,73 @@ std::optional<std::string> GetExceptionPropertyString(
     return result;
 }
 
-std::string JStringToString(JNIEnv* env, jstring value) {
-    if (env == nullptr || value == nullptr) {
-        return "";
+std::optional<std::string> Utf8FromJavaString(JNIEnv* env, jstring value) {
+    const jsize length = env->GetStringLength(value);
+    auto release = [env, value](const jchar* chars) { env->ReleaseStringChars(value, chars); };
+    const std::unique_ptr<const jchar, decltype(release)> chars(env->GetStringChars(value, nullptr), release);
+    if (!chars) {
+        return std::nullopt;
     }
-    const char* chars = env->GetStringUTFChars(value, nullptr);
-    if (chars == nullptr) {
-        if (env->ExceptionCheck()) {
-            env->ExceptionClear();
+
+    std::string result;
+    result.reserve(length);
+    const jchar* units = chars.get();
+    for (jsize index = 0; index < length; ++index) {
+        uint32_t code = units[index];
+        if (code < 0x80) {
+            result.push_back(static_cast<char>(code));
+            continue;
         }
-        return "";
+        // 与 QuickJS 一样合并有效代理对，保留未配对的 UTF-16 码元。
+        if (is_hi_surrogate(code) && index + 1 < length && is_lo_surrogate(units[index + 1])) {
+            code = from_surrogate(code, units[++index]);
+        }
+        uint8_t encoded[UTF8_CHAR_LEN_MAX];
+        const int width = unicode_to_utf8(encoded, code);
+        result.append(reinterpret_cast<const char*>(encoded), width);
     }
-    std::string result(chars);
-    env->ReleaseStringUTFChars(value, chars);
     return result;
+}
+
+void ThrowJavaException(JNIEnv* env, const char* type, const char* message) {
+    if (jclass error = env->FindClass(type)) {
+        env->ThrowNew(error, message);
+        env->DeleteLocalRef(error);
+    }
+}
+
+jstring JavaStringFromUtf8(JNIEnv* env, std::string_view input) {
+    // QuickJS 的字节串按长度解码，JNI 直接接收 UTF-16 码元。
+    std::vector<jchar> units;
+    units.reserve(input.size());
+    const auto* cursor = reinterpret_cast<const uint8_t*>(input.data());
+    const auto* end = cursor + input.size();
+    while (cursor < end) {
+        if (*cursor < 0x80) {
+            units.push_back(*cursor++);
+            continue;
+        }
+        const uint8_t* next;
+        const int available = static_cast<int>(std::min<ptrdiff_t>(end - cursor, UTF8_CHAR_LEN_MAX));
+        const int code = unicode_from_utf8(cursor, available, &next);
+        if (code < 0 || code > 0x10ffff) {
+            ThrowJavaException(env, "java/lang/IllegalArgumentException", "Invalid QuickJS UTF-8 string");
+            return nullptr;
+        }
+        cursor = next;
+        if (code < 0x10000) {
+            units.push_back(static_cast<jchar>(code));
+        } else {
+            units.push_back(static_cast<jchar>(get_hi_surrogate(code)));
+            units.push_back(static_cast<jchar>(get_lo_surrogate(code)));
+        }
+    }
+    if (units.size() > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
+        ThrowJavaException(env, "java/lang/OutOfMemoryError", "QuickJS string exceeds Java string length limit");
+        return nullptr;
+    }
+    const jchar empty = 0;
+    return env->NewString(units.empty() ? &empty : units.data(), static_cast<jsize>(units.size()));
 }
 
 std::string DescribeJavaThrowable(JNIEnv* env, jthrowable throwable) {
@@ -215,12 +284,15 @@ std::string DescribeJavaThrowable(JNIEnv* env, jthrowable throwable) {
             break;
         }
 
-        std::string part = JStringToString(env, text_value);
         if (text_value != nullptr) {
+            const auto part = Utf8FromJavaString(env, text_value);
             env->DeleteLocalRef(text_value);
-        }
-        if (!part.empty()) {
-            parts.push_back(part);
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
+            if (part.has_value() && !part->empty()) {
+                parts.push_back(*part);
+            }
         }
 
         jthrowable next = static_cast<jthrowable>(env->CallObjectMethod(current, get_cause_method));
@@ -360,19 +432,30 @@ public:
 
     std::string CallFunction(
         const std::string& function_name,
-        const std::string& args_json,
-        const std::string& call_site
+        std::string_view args_json,
+        const std::string& call_site,
+        bool preview_arguments
     ) {
         std::lock_guard<std::mutex> guard(lock_);
-        const std::string normalized_args_json = args_json.empty() ? "[]" : args_json;
-        BeginExecutionTrace(
-            call_site,
-            normalized_args_json.size(),
-            std::string("call ") + function_name + "(" + normalized_args_json + ")"
-        );
+        const std::string_view normalized_args_json = args_json.empty() ? "[]" : args_json;
+        // 只拼接诊断所需的前缀，不能为几 MiB 的回调参数再复制整段文本。
+        std::string call_preview = std::string("call ") + function_name + "(";
+        if (preview_arguments) {
+            call_preview.append(normalized_args_json.substr(0, 240));
+        } else {
+            call_preview += "<JSON arguments>";
+        }
+        call_preview += ')';
+        BeginExecutionTrace(call_site, normalized_args_json.size(), call_preview);
 
+        // 使用字节长度查找完整的函数名，避免把内嵌空字符当作结尾。
+        const JSAtom function_atom = JS_NewAtomLen(context_, function_name.data(), function_name.size());
+        if (function_atom == JS_ATOM_NULL) {
+            return TakeExceptionEnvelope();
+        }
         JSValue global = JS_GetGlobalObject(context_);
-        JSValue function = JS_GetPropertyStr(context_, global, function_name.c_str());
+        JSValue function = JS_GetProperty(context_, global, function_atom);
+        JS_FreeAtom(context_, function_atom);
         if (JS_IsException(function)) {
             JS_FreeValue(context_, global);
             return TakeExceptionEnvelope();
@@ -391,7 +474,7 @@ public:
 
         JSValue parsed_args = JS_ParseJSON(
             context_,
-            normalized_args_json.c_str(),
+            normalized_args_json.data(),
             normalized_args_json.size(),
             call_site.c_str()
         );
@@ -709,7 +792,7 @@ private:
             attached = true;
         }
 
-        jstring j_method = env->NewStringUTF(method.c_str());
+        jstring j_method = JavaStringFromUtf8(env, method);
         jstring j_args = nullptr;
         jobject raw_result = nullptr;
 
@@ -719,7 +802,7 @@ private:
         }
 
         if (!result.error.has_value() && args_json.has_value()) {
-            j_args = env->NewStringUTF(args_json->c_str());
+            j_args = JavaStringFromUtf8(env, *args_json);
             result.error = TakeJavaExceptionMessage(env);
             if (!result.error.has_value() && j_args == nullptr) {
                 result.error = "Failed to create JNI string for host args";
@@ -732,16 +815,9 @@ private:
         }
 
         if (!result.error.has_value() && raw_result != nullptr) {
-            auto* j_result = static_cast<jstring>(raw_result);
-            const char* chars = env->GetStringUTFChars(j_result, nullptr);
-            if (chars != nullptr) {
-                result.value = std::string(chars);
-                env->ReleaseStringUTFChars(j_result, chars);
-            } else {
-                result.error = TakeJavaExceptionMessage(env);
-                if (!result.error.has_value()) {
-                    result.value = std::string();
-                }
+            result.value = Utf8FromJavaString(env, static_cast<jstring>(raw_result));
+            if (!result.value.has_value()) {
+                result.error = TakeJavaExceptionMessage(env).value_or("Failed to read JNI host result");
             }
         }
 
@@ -864,6 +940,23 @@ QuickJsVm* FromHandle(jlong handle) {
     return reinterpret_cast<QuickJsVm*>(handle);
 }
 
+jstring EvalJavaScript(JNIEnv* env, jlong handle, jstring script, jstring file_name, bool compile_only) {
+    auto* vm = FromHandle(handle);
+    if (vm == nullptr || script == nullptr || file_name == nullptr) {
+        const char* message = compile_only ? "Invalid nativeCompile arguments" : "Invalid nativeEvaluate arguments";
+        return JavaStringFromUtf8(env, BuildEvalEnvelope(false, std::nullopt, std::string(message), std::nullopt));
+    }
+    const auto source = Utf8FromJavaString(env, script);
+    if (!source.has_value()) {
+        return nullptr;
+    }
+    const auto filename = Utf8FromJavaString(env, file_name);
+    if (!filename.has_value()) {
+        return nullptr;
+    }
+    return JavaStringFromUtf8(env, vm->Eval(*source, *filename, compile_only));
+}
+
 }  // namespace
 
 extern "C" JNIEXPORT jlong JNICALL
@@ -906,29 +999,7 @@ Java_com_ai_assistance_operit_core_tools_javascript_QuickJsNativeBridge_nativeEv
     jstring script,
     jstring file_name
 ) {
-    auto* vm = FromHandle(handle);
-    if (vm == nullptr || script == nullptr || file_name == nullptr) {
-        std::string error = BuildEvalEnvelope(false, std::nullopt, std::string("Invalid nativeEvaluate arguments"), std::nullopt);
-        return env->NewStringUTF(error.c_str());
-    }
-
-    const char* script_chars = env->GetStringUTFChars(script, nullptr);
-    const char* file_name_chars = env->GetStringUTFChars(file_name, nullptr);
-    if (script_chars == nullptr || file_name_chars == nullptr) {
-        if (script_chars != nullptr) {
-            env->ReleaseStringUTFChars(script, script_chars);
-        }
-        if (file_name_chars != nullptr) {
-            env->ReleaseStringUTFChars(file_name, file_name_chars);
-        }
-        std::string error = BuildEvalEnvelope(false, std::nullopt, std::string("GetStringUTFChars failed"), std::nullopt);
-        return env->NewStringUTF(error.c_str());
-    }
-
-    std::string result = vm->Eval(script_chars, file_name_chars);
-    env->ReleaseStringUTFChars(script, script_chars);
-    env->ReleaseStringUTFChars(file_name, file_name_chars);
-    return env->NewStringUTF(result.c_str());
+    return EvalJavaScript(env, handle, script, file_name, false);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -939,29 +1010,41 @@ Java_com_ai_assistance_operit_core_tools_javascript_QuickJsNativeBridge_nativeCo
     jstring script,
     jstring file_name
 ) {
-    auto* vm = FromHandle(handle);
-    if (vm == nullptr || script == nullptr || file_name == nullptr) {
-        std::string error = BuildEvalEnvelope(false, std::nullopt, std::string("Invalid nativeCompile arguments"), std::nullopt);
-        return env->NewStringUTF(error.c_str());
-    }
+    return EvalJavaScript(env, handle, script, file_name, true);
+}
 
-    const char* script_chars = env->GetStringUTFChars(script, nullptr);
-    const char* file_name_chars = env->GetStringUTFChars(file_name, nullptr);
-    if (script_chars == nullptr || file_name_chars == nullptr) {
-        if (script_chars != nullptr) {
-            env->ReleaseStringUTFChars(script, script_chars);
-        }
-        if (file_name_chars != nullptr) {
-            env->ReleaseStringUTFChars(file_name, file_name_chars);
-        }
-        std::string error = BuildEvalEnvelope(false, std::nullopt, std::string("GetStringUTFChars failed"), std::nullopt);
-        return env->NewStringUTF(error.c_str());
+extern "C" JNIEXPORT void JNICALL
+Java_com_ai_assistance_operit_core_tools_javascript_QuickJsNativeBridge_nativeAppendJsonArguments(
+    JNIEnv* env,
+    jclass,
+    jobject writer,
+    jbyteArray chunk,
+    jint count
+) {
+    auto* sink = active_json_sink;
+    if (sink == nullptr || !env->IsSameObject(sink->writer, writer)) {
+        jclass inactive = env->FindClass("java/lang/IllegalStateException");
+        if (inactive != nullptr) env->ThrowNew(inactive, "QuickJS JSON sink is not active");
+        return;
     }
-
-    std::string result = vm->Eval(script_chars, file_name_chars, true);
-    env->ReleaseStringUTFChars(script, script_chars);
-    env->ReleaseStringUTFChars(file_name, file_name_chars);
-    return env->NewStringUTF(result.c_str());
+    if (chunk == nullptr || count < 0 || count > env->GetArrayLength(chunk)) {
+        jclass invalid = env->FindClass("java/lang/IllegalArgumentException");
+        if (invalid != nullptr) env->ThrowNew(invalid, "Invalid QuickJS JSON chunk");
+        return;
+    }
+    if (count == 0) return;
+    auto& json = sink->json;
+    const size_t start = json.size();
+    const size_t length = static_cast<size_t>(count);
+    try {
+        if (length > json.max_size() - start) throw std::bad_alloc();
+        json.resize(start + length);
+    } catch (const std::bad_alloc&) {
+        jclass oom = env->FindClass("java/lang/OutOfMemoryError");
+        if (oom != nullptr) env->ThrowNew(oom, "Cannot grow native QuickJS JSON arguments");
+        return;
+    }
+    env->GetByteArrayRegion(chunk, 0, count, reinterpret_cast<jbyte*>(json.data() + start));
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -971,36 +1054,41 @@ Java_com_ai_assistance_operit_core_tools_javascript_QuickJsNativeBridge_nativeCa
     jlong handle,
     jstring function_name,
     jstring args_json,
+    jobject streamed_args,
     jstring call_site
 ) {
     auto* vm = FromHandle(handle);
-    if (vm == nullptr || function_name == nullptr || args_json == nullptr || call_site == nullptr) {
-        std::string error = BuildEvalEnvelope(false, std::nullopt, std::string("Invalid nativeCallFunction arguments"), std::nullopt);
-        return env->NewStringUTF(error.c_str());
+    if (vm == nullptr || function_name == nullptr || call_site == nullptr ||
+        (args_json == nullptr) == (streamed_args == nullptr)) {
+        const auto error = BuildEvalEnvelope(false, std::nullopt, std::string("Invalid nativeCallFunction arguments"), std::nullopt);
+        return JavaStringFromUtf8(env, error);
     }
+    const auto name = Utf8FromJavaString(env, function_name);
+    if (!name.has_value()) return nullptr;
+    const auto site = Utf8FromJavaString(env, call_site);
+    if (!site.has_value()) return nullptr;
 
-    const char* function_name_chars = env->GetStringUTFChars(function_name, nullptr);
-    const char* args_json_chars = env->GetStringUTFChars(args_json, nullptr);
-    const char* call_site_chars = env->GetStringUTFChars(call_site, nullptr);
-    if (function_name_chars == nullptr || args_json_chars == nullptr || call_site_chars == nullptr) {
-        if (function_name_chars != nullptr) {
-            env->ReleaseStringUTFChars(function_name, function_name_chars);
-        }
-        if (args_json_chars != nullptr) {
-            env->ReleaseStringUTFChars(args_json, args_json_chars);
-        }
-        if (call_site_chars != nullptr) {
-            env->ReleaseStringUTFChars(call_site, call_site_chars);
-        }
-        std::string error = BuildEvalEnvelope(false, std::nullopt, std::string("GetStringUTFChars failed"), std::nullopt);
-        return env->NewStringUTF(error.c_str());
+    std::string json;
+    if (streamed_args != nullptr) {
+        jclass writer_class = env->GetObjectClass(streamed_args);
+        if (writer_class == nullptr) return nullptr;
+        jmethodID write_to = env->GetMethodID(writer_class, "writeToNative", "()V");
+        env->DeleteLocalRef(writer_class);
+        if (write_to == nullptr) return nullptr;
+        // 写入器同步填充本次调用拥有的缓冲；Java 抛错时直接结束，不解析部分结果。
+        StreamedJsonSink sink{streamed_args, json};
+        auto* previous = active_json_sink;
+        active_json_sink = &sink;
+        env->CallVoidMethod(streamed_args, write_to);
+        active_json_sink = previous;
+        if (env->ExceptionCheck()) return nullptr;
+    } else {
+        auto args = Utf8FromJavaString(env, args_json);
+        if (!args.has_value()) return nullptr;
+        json = std::move(*args);
     }
-
-    std::string result = vm->CallFunction(function_name_chars, args_json_chars, call_site_chars);
-    env->ReleaseStringUTFChars(function_name, function_name_chars);
-    env->ReleaseStringUTFChars(args_json, args_json_chars);
-    env->ReleaseStringUTFChars(call_site, call_site_chars);
-    return env->NewStringUTF(result.c_str());
+    // 保留普通调用的 Unicode 诊断，不为分块回传再复制整份参数。
+    return JavaStringFromUtf8(env, vm->CallFunction(*name, json, *site, streamed_args == nullptr));
 }
 
 extern "C" JNIEXPORT jint JNICALL
@@ -1025,7 +1113,7 @@ Java_com_ai_assistance_operit_core_tools_javascript_QuickJsNativeBridge_nativeGe
 ) {
     auto* vm = FromHandle(handle);
     const std::string result = vm == nullptr ? "{}" : vm->GetMemoryUsageJson();
-    return env->NewStringUTF(result.c_str());
+    return JavaStringFromUtf8(env, result);
 }
 
 extern "C" JNIEXPORT void JNICALL

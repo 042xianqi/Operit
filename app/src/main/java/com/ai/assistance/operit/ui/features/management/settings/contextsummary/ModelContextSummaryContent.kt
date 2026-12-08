@@ -18,8 +18,6 @@ import com.ai.assistance.operit.core.config.FunctionalPrompts
 import com.ai.assistance.operit.data.model.FunctionType
 import com.ai.assistance.operit.data.config.model.ModelConfigData
 import com.ai.assistance.operit.data.config.model.ModelConfigSelection
-import com.ai.assistance.operit.data.config.model.getModelByIndex
-import com.ai.assistance.operit.data.config.model.getValidModelIndex
 import com.ai.assistance.operit.data.preferences.FunctionalConfigManager
 import com.ai.assistance.operit.data.preferences.ModelConfigManager
 import com.ai.assistance.operit.ui.common.oktoast.OKToast
@@ -172,7 +170,7 @@ private fun SummaryModelLink(configManager: ModelConfigManager, onClick: () -> U
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.model_workspace_summary_model), style = MaterialTheme.typography.titleSmall)
                 if (bound != null && mapping != null) {
-                    Text(bound.name + " · " + getModelByIndex(bound.modelName, getValidModelIndex(bound.modelName, mapping.modelIndex)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(bound.name + " · " + mapping.resolveModelId(bound.modelName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(stringResource(R.string.model_workspace_summary_model_scope), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

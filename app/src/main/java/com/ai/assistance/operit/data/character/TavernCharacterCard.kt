@@ -76,7 +76,8 @@ data class OperitCharacterCardPayload(
     val chatModelIndex: Int = 0,
     val memoryProfileBindingMode: String = CharacterCardMemoryProfileBindingMode.FOLLOW_GLOBAL,
     val memoryProfileId: String? = null,
-    val toolAccessConfig: CharacterCardToolAccessConfig? = null
+    val toolAccessConfig: CharacterCardToolAccessConfig? = null,
+    val chatModelId: String? = null,
 )
 
 data class OperitAttachedTagPayload(

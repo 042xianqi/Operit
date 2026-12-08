@@ -54,31 +54,51 @@ object MessageSectionCodec {
     }
 
     fun render(sections: List<MessageSection>): String {
-        return sections.joinToString(separator = "") { section ->
-            when (section) {
-                is MessageSection.Text -> section.content
-                is MessageSection.Thinking -> section.markup
-                is MessageSection.ToolCall -> section.raw.ifEmpty { renderToolCall(section) }
-                is MessageSection.ToolResult -> section.raw.ifEmpty { renderToolResult(section) }
-                is MessageSection.Protocol -> section.raw.ifEmpty {
-                    "<meta provider=\"${section.provider}\">${section.payload}</meta>"
-                }
-                is MessageSection.Search -> section.raw
-                is MessageSection.Status -> section.raw
-            }
+        if (sections.size < 2) return sections.firstOrNull()?.let(::renderSection).orEmpty()
+        val rendered = sections.map(::renderSection)
+        return buildString(rendered.sumOf { it.length }) {
+            for (part in rendered) append(part)
         }
     }
 
+    /** 比较片段快照时逐段匹配，避免为检查生成一份完整消息。 */
+    internal fun rendersAs(sections: List<MessageSection>, content: String): Boolean {
+        var offset = 0
+        for (section in sections) {
+            val part = renderSection(section)
+            if (!content.regionMatches(offset, part, 0, part.length)) return false
+            offset += part.length
+        }
+        return offset == content.length
+    }
+
+    private fun renderSection(section: MessageSection): String = when (section) {
+        is MessageSection.Text -> section.content
+        is MessageSection.Thinking -> section.markup
+        is MessageSection.ToolCall -> section.raw.ifEmpty { renderToolCall(section) }
+        is MessageSection.ToolResult -> section.raw.ifEmpty { renderToolResult(section) }
+        is MessageSection.Protocol -> section.raw.ifEmpty {
+            "<meta provider=\"${section.provider}\">${section.payload}</meta>"
+        }
+        is MessageSection.Search -> section.raw
+        is MessageSection.Status -> section.raw
+    }
+
     /** 搜索索引不是消息来源，不包含协议负载和 XML 外壳。 */
-    fun searchText(sections: List<MessageSection>): String = sections.joinToString("") { section ->
-        when (section) {
-            is MessageSection.Text -> section.content
-            is MessageSection.Thinking -> section.content
-            is MessageSection.ToolCall -> section.name + " " + section.params.values.joinToString(" ")
-            is MessageSection.ToolResult -> section.name + " " + section.content
-            is MessageSection.Protocol -> ""
-            is MessageSection.Search -> section.raw
-            is MessageSection.Status -> section.raw
+    fun searchText(sections: List<MessageSection>): String = buildString {
+        for (section in sections) {
+            when (section) {
+                is MessageSection.Text -> append(section.content)
+                is MessageSection.Thinking -> append(section.content)
+                is MessageSection.ToolCall -> {
+                    append(section.name).append(' ')
+                    section.params.values.joinTo(this, separator = " ")
+                }
+                is MessageSection.ToolResult -> append(section.name).append(' ').append(section.content)
+                is MessageSection.Protocol -> Unit
+                is MessageSection.Search -> append(section.raw)
+                is MessageSection.Status -> append(section.raw)
+            }
         }
     }
 

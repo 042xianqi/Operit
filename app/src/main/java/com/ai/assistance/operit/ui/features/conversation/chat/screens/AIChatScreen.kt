@@ -423,6 +423,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
             ?.chatModelConfigId
     val characterCardBoundChatModelIndex =
         activeCharacterCard?.chatModelIndex?.coerceAtLeast(0) ?: 0
+    val characterCardBoundChatModelId = activeCharacterCard?.chatModelId
     val characterCardBoundMemoryProfileId =
         activeCharacterCard
             ?.takeIf {
@@ -695,6 +696,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                                 },
                                 characterCardBoundChatModelConfigId = characterCardBoundChatModelConfigId,
                                 characterCardBoundChatModelIndex = characterCardBoundChatModelIndex,
+                                characterCardBoundChatModelId = characterCardBoundChatModelId,
                                 characterCardBoundMemoryProfileId = characterCardBoundMemoryProfileId
                         )
                     }
@@ -747,6 +749,7 @@ val actualViewModel: ChatViewModel = viewModel ?: viewModel { ChatViewModel(cont
                                     characterCardBoundChatModelConfigId,
                             characterCardBoundChatModelIndex =
                                     characterCardBoundChatModelIndex,
+                            characterCardBoundChatModelId = characterCardBoundChatModelId,
                             characterCardBoundMemoryProfileId =
                                     characterCardBoundMemoryProfileId,
                             onShowMemoryFolderDialog = {
@@ -902,6 +905,7 @@ private fun ChatInputBottomBar(
     onNavigateToModelConfig: () -> Unit,
     characterCardBoundChatModelConfigId: String?,
     characterCardBoundChatModelIndex: Int,
+    characterCardBoundChatModelId: String?,
     characterCardBoundMemoryProfileId: String?,
     onShowMemoryFolderDialog: () -> Unit,
     onRequestAutoScrollToBottom: () -> Unit,
@@ -919,7 +923,7 @@ private fun ChatInputBottomBar(
     val userMessage by actualViewModel.userMessage.collectAsState()
     val chatHistory by actualViewModel.chatHistory.collectAsState()
     val attachments by actualViewModel.attachments.collectAsState()
-    val attachmentPanelState by actualViewModel.attachmentPanelState.collectAsState()
+    val attachmentPanelState = actualViewModel.attachmentPanelState
     val replyToMessage by actualViewModel.replyToMessage.collectAsState()
     val permissionLevel by actualViewModel.masterPermissionLevel.collectAsState()
     val isSummarizing by actualViewModel.isSummarizing.collectAsState()
@@ -1540,6 +1544,7 @@ private fun ChatInputBottomBar(
                 onNavigateToModelConfig = onNavigateToModelConfig,
                 characterCardBoundChatModelConfigId = characterCardBoundChatModelConfigId,
                 characterCardBoundChatModelIndex = characterCardBoundChatModelIndex,
+                characterCardBoundChatModelId = characterCardBoundChatModelId,
                 characterCardBoundMemoryProfileId = characterCardBoundMemoryProfileId,
                 pendingQueueMessages = pendingQueueMessages,
                 isPendingQueueExpanded = isPendingQueueExpanded,

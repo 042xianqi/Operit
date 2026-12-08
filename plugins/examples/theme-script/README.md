@@ -17,6 +17,7 @@
 | [foundation.js](foundation.js) | 页面渐变与独立文字样式，可作为 JS 入口导入 |
 | [interaction.ts](interaction.ts) | 原生状态过渡与涟漪，外部编译为 CommonJS JS |
 | [viewport.js](viewport.js) | 读取实际可用宽高 dp、宽度分类、density 和系统 fontScale，空输入框显示实测值 |
+| [message-text-decorators.js](message-text-decorators.js) | 为聊天预览中的引号台词和 Markdown 旁白设置浅深色样式 |
 | [capabilities.js](capabilities.js) | 页面渐变、独立发送按钮、输入提示和语义文字的组合示例 |
 | [oktheme.d.ts](oktheme.d.ts) | 与运行时目标集合对齐的完整类型声明 |
 

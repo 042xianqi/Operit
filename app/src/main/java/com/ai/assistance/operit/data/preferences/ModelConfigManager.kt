@@ -66,10 +66,18 @@ private val Context.modelConfigDataStore: DataStore<Preferences> by
             }
         }
 
-class ModelConfigManager(
+class ModelConfigManager internal constructor(
         private val context: Context,
-        configDataStore: DataStore<Preferences> = context.modelConfigDataStore
+        configDataStore: DataStore<Preferences>,
+        private val prepareModelBindings: suspend () -> Unit,
 ) {
+    constructor(
+        context: Context,
+        configDataStore: DataStore<Preferences> = context.modelConfigDataStore,
+    ) : this(context, configDataStore, {
+        FunctionalConfigManager(context).functionConfigMappingWithIndexFlow.first()
+        context.characterCardDataStore.data.first()
+    })
 
     private val configDataStore = configDataStore
     private val tokenUsageRepository = TokenUsageRepository.getInstance(context.applicationContext)
@@ -670,6 +678,7 @@ class ModelConfigManager(
 
     // 保存配置
     suspend fun saveModelConfig(config: ModelConfigData) {
+        prepareModelBindings()
         val configKey = stringPreferencesKey("config_${config.id}")
         var previous: ModelConfigData? = null
         val normalized = normalizeConfig(config)
@@ -708,8 +717,11 @@ class ModelConfigManager(
 
     private suspend fun updateConfigInternal(
             configId: String,
+            writesModelList: Boolean = false,
             transform: (ModelConfigData) -> ModelConfigData
     ): ModelConfigData {
+        // 迁移需要读旧模型列表，须在开启配置写入事务前完成。
+        if (writesModelList) prepareModelBindings()
         val configKey = stringPreferencesKey("config_${configId}")
         var updated: ModelConfigData? = null
         var previous: ModelConfigData? = null
@@ -1035,7 +1047,7 @@ class ModelConfigManager(
             apiEndpoint: String,
             modelName: String
     ): ModelConfigData {
-        return updateConfigInternal(configId) {
+        return updateConfigInternal(configId, writesModelList = true) {
             it.copy(apiKey = apiKey, apiEndpoint = apiEndpoint, modelName = modelName)
         }
     }
@@ -1049,7 +1061,7 @@ class ModelConfigManager(
             apiProviderType: com.ai.assistance.operit.data.config.model.ApiProviderType,
             apiProviderTypeId: String = apiProviderType.name
     ): ModelConfigData {
-        return updateConfigInternal(configId) {
+        return updateConfigInternal(configId, writesModelList = true) {
             it.copy(
                     apiKey = apiKey,
                     apiEndpoint = apiEndpoint,
@@ -1073,7 +1085,7 @@ class ModelConfigManager(
             mnnForwardType: Int,
             mnnThreadCount: Int
     ): ModelConfigData {
-        return updateConfigInternal(configId) {
+        return updateConfigInternal(configId, writesModelList = true) {
             it.copy(
                     apiKey = apiKey,
                     apiEndpoint = apiEndpoint,
@@ -1109,7 +1121,7 @@ class ModelConfigManager(
             enableToolCall: Boolean,
             enableStreamOutput: Boolean,
     ): ModelConfigData {
-        return updateConfigInternal(configId) {
+        return updateConfigInternal(configId, writesModelList = true) {
             it.copy(
                     apiKey = apiKey,
                     apiEndpoint = apiEndpoint,
@@ -1568,6 +1580,7 @@ class ModelConfigManager(
         try {
             val imported = decodeImportedConfigs(jsonContent)
             val importedConfigs = imported.configs
+            prepareModelBindings()
             var newCount = 0
             var updatedCount = 0
             var skippedCount = 0

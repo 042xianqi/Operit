@@ -5,9 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -15,8 +15,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
-import java.util.concurrent.TimeUnit
+import androidx.lifecycle.compose.LifecycleStartEffect
+import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 
 /**
  * FPS计数器组件，用于测量和显示当前应用的帧率
@@ -27,67 +27,33 @@ fun FpsCounter(
     enabled: Boolean = true
 ) {
     if (!enabled) return
-    
-    // FPS状态
-    var fps by remember { mutableStateOf(0) }
-    var frameCount by remember { mutableStateOf(0) }
-    var lastFrameTimeNanos by remember { mutableStateOf(0L) }
-    
-    // 帧率颜色，根据帧率值动态变化
-    val fpsColor by remember(fps) {
-        derivedStateOf {
-            when {
-                fps >= 55 -> Color(0xFF4CAF50) // 绿色 - 好
-                fps >= 30 -> Color(0xFFFF9800) // 橙色 - 一般
-                else -> Color(0xFFE53935)      // 红色 - 差
-            }
-        }
-    }
-    
-    // 使用Choreographer监听帧绘制
-    DisposableEffect(Unit) {
+
+    val publishedFps = remember { mutableIntStateOf(0) }
+    LifecycleStartEffect(Unit) {
+        val choreographer = Choreographer.getInstance()
+        val sampler = FpsFrameSampler()
+        var active = true
         val frameCallback = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
-                if (lastFrameTimeNanos == 0L) {
-                    lastFrameTimeNanos = frameTimeNanos
-                } else {
-                    // 计算自上次回调以来的时间差（纳秒）
-                    val timeDiffNanos = frameTimeNanos - lastFrameTimeNanos
-                    frameCount++
-                    
-                    // 每秒更新一次FPS值
-                    if (timeDiffNanos >= TimeUnit.SECONDS.toNanos(1)) {
-                        // 计算FPS = 帧数 / 时间（秒）
-                        fps = (frameCount * TimeUnit.SECONDS.toNanos(1) / timeDiffNanos).toInt()
-                        frameCount = 0
-                        lastFrameTimeNanos = frameTimeNanos
-                    }
-                }
-                
-                // 继续监听下一帧
-                Choreographer.getInstance().postFrameCallback(this)
+                // 停止时可能已有回调进入当前帧的队列，阻止它重新注册。
+                if (!active) return
+                sampler.recordFrame(frameTimeNanos)?.let { publishedFps.intValue = it }
+                choreographer.postFrameCallback(this)
             }
         }
-        
-        // 注册帧回调
-        Choreographer.getInstance().postFrameCallback(frameCallback)
-        
-        // 清理
-        onDispose {
-            // 取消帧回调
-            Choreographer.getInstance().removeFrameCallback(frameCallback)
+        choreographer.postFrameCallback(frameCallback)
+        onStopOrDispose {
+            active = false
+            choreographer.removeFrameCallback(frameCallback)
         }
     }
-    
-    // 为了在低帧率情况下也能更新显示，添加一个定时器保持UI刷新
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(500) // 每500毫秒强制刷新一次
-            // 空操作，只是为了触发重组
-        }
+
+    val fps = publishedFps.intValue
+    val fpsColor = when {
+        fps >= 55 -> Color(0xFF4CAF50)
+        fps >= 30 -> Color(0xFFFF9800)
+        else -> Color(0xFFE53935)
     }
-    
-    // FPS显示UI
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(4.dp))

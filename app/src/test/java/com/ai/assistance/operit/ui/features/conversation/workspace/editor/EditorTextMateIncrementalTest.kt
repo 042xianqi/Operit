@@ -25,6 +25,53 @@ class EditorTextMateIncrementalTest {
         assertEquals(EditorTokenKind.NUMBER, result.kindAt(offset + 2))
     }
 
+    @Test fun rapidDeletionsKeepUnchangedAndWrapShiftedRowsColoredBeforeTokenization() {
+        val source = "val head = 1\nval edited = 42\nval tail = \"中文👋还有颜色需要保留\""
+        val index = EditorLineIndex.fromText(source)
+        val owner = Any()
+        val before = highlight(index, 0, owner)
+        val tailSpans = before.spansForLine(2)
+        assertTrue(tailSpans.any { it.style.kind == EditorTokenKind.STRING })
+
+        val number = source.indexOf("42")
+        val deleted = index.replace(number, number + 1, "")
+        val waiting = EditorTextSnapshot(deleted, 1, owner)
+        assertSame(before.spansForLine(0), before.spansForDrawing(waiting, 0))
+        assertTrue(before.spansForDrawing(waiting, 1).isEmpty())
+        assertSame(tailSpans, before.spansForDrawing(waiting, 2))
+
+        val newline = deleted.start(1) - 1
+        val merged = deleted.replace(newline, newline + 1, "")
+        val shifted = EditorTextSnapshot(merged, 2, owner)
+        val layout = EditorVisualLayout(shifted, 8, shifted.version)
+        val tailStart = merged.start(1)
+        assertTrue(before.spansForDrawing(shifted, 0).isEmpty())
+        assertSame(tailSpans, before.spansForDrawing(shifted, 1))
+        val wrapInsideString = layout.rows.first { row ->
+            row.logicalLine == 1 && !row.first && tailSpans.any { span ->
+                span.style.kind == EditorTokenKind.STRING && row.start - tailStart in span.start until span.end
+            }
+        }
+        val after = highlight(merged, 2, owner)
+        assertEquals(EditorTokenKind.STRING, after.kindAt(wrapInsideString.start))
+        assertEquals(tailSpans, after.spansForDrawing(shifted, 1))
+    }
+
+    @Test fun pendingColorsAreScopedToTheDocumentAndItsPublishedRules() {
+        val index = EditorLineIndex.fromText("val first = 1\nval second = 2")
+        val owner = Any()
+        val before = highlight(index, 0, owner)
+        assertTrue(before.spansForDrawing(EditorTextSnapshot(index, 0, Any()), 0).isEmpty())
+        assertTrue(before.spansForDrawing(EditorTextSnapshot(index, 1, Any()), 0).isEmpty())
+
+        val pending = EditorTextSnapshot(index.replace(12, 13, ""), 1, owner)
+        assertTrue(HighlightSnapshot(pending, null).spansForDrawing(pending, 1).isEmpty())
+        val python = checkNotNull(EditorTextMateHighlighter.highlight(pending, resources.rules("python")))
+        assertTrue(before.spansForDrawing(pending, 1).isEmpty())
+        assertTrue(python.spansForDrawing(before.text, 1).isEmpty())
+        assertEquals(EditorTokenKind.KEYWORD, before.kindAt(index.start(1)))
+    }
+
     @Test fun removingABlockTerminatorPropagatesUntilTheNextTerminator() {
         val text = "/* open\nbody */\nval a = 1\n*/\nval b = 2"
         val owner = Any()
@@ -33,7 +80,10 @@ class EditorTextMateIncrementalTest {
         assertEquals(EditorTokenKind.KEYWORD, before.kindAt(index.start(2)))
         val marker = text.indexOf("*/")
         val updated = index.replace(marker, marker + 2, "")
+        val waiting = EditorTextSnapshot(updated, 1, owner)
+        assertEquals(EditorTokenKind.KEYWORD, before.spansForDrawing(waiting, 2).first().style.kind)
         val after = highlight(updated, 1, owner)
+        assertEquals(EditorTokenKind.COMMENT, after.spansForDrawing(waiting, 2).first().style.kind)
         assertEquals(EditorTokenKind.COMMENT, after.kindAt(updated.start(2)))
         assertEquals(EditorTokenKind.KEYWORD, after.kindAt(updated.start(4)))
         assertTrue(after.computedLines in 2..3)

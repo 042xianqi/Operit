@@ -1,9 +1,16 @@
 package com.ai.assistance.operit.core.tools.packTool.metadata
 
 import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /** 插件安装与实际执行记录，不从文件修改时间推断历史事件。 */
 data class PluginActivity(
@@ -11,12 +18,15 @@ data class PluginActivity(
     val lastUsedAt: Long = 0L
 )
 
-class PluginActivityStore private constructor(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences(
-        "plugin_activity", Context.MODE_PRIVATE
-    )
+class PluginActivityStore internal constructor(
+    private val preferences: SharedPreferences,
+    private val scheduleUseWrite: (Runnable, Long) -> Unit,
+) {
     private val mutableActivities = MutableStateFlow(readActivities())
     val activities: StateFlow<Map<String, PluginActivity>> = mutableActivities.asStateFlow()
+    private val pendingUseWrites = mutableMapOf<String, Long>()
+    private var useWriteScheduled = false
+    private val useWriteTask = Runnable { writePendingUses() }
 
     @Synchronized
     fun recordInstallation(packageName: String, timestamp: Long = System.currentTimeMillis()) {
@@ -28,15 +38,38 @@ class PluginActivityStore private constructor(context: Context) {
 
     @Synchronized
     fun recordUse(packageName: String, timestamp: Long = System.currentTimeMillis()) {
-        val current = mutableActivities.value[packageName] ?: PluginActivity()
+        val snapshot = mutableActivities.value
+        val previous = snapshot[packageName]
+        val current = previous ?: PluginActivity()
         val lastUsedAt = maxOf(current.lastUsedAt, timestamp)
-        preferences.edit().putLong("used:$packageName", lastUsedAt).apply()
-        mutableActivities.value = mutableActivities.value +
-            (packageName to current.copy(lastUsedAt = lastUsedAt))
+        if (previous != null && lastUsedAt == previous.lastUsedAt) return
+
+        pendingUseWrites[packageName] = lastUsedAt
+        if (!useWriteScheduled) {
+            // 从首条事件计时，持续运行的插件也会定期提交使用记录。
+            useWriteScheduled = true
+            scheduleUseWrite(useWriteTask, USE_WRITE_WINDOW_MS)
+        }
+        mutableActivities.value = snapshot + (packageName to current.copy(lastUsedAt = lastUsedAt))
+    }
+
+    @Synchronized
+    private fun writePendingUses() {
+        useWriteScheduled = false
+        if (pendingUseWrites.isEmpty()) return
+
+        val editor = preferences.edit()
+        for ((packageName, lastUsedAt) in pendingUseWrites) {
+            editor.putLong("used:$packageName", lastUsedAt)
+        }
+        editor.apply()
+        pendingUseWrites.clear()
     }
 
     @Synchronized
     fun remove(packageName: String) {
+        // 卸载与批次提交共用锁，旧时间戳不能被延迟写回。
+        pendingUseWrites.remove(packageName)
         preferences.edit()
             .remove("installed:$packageName")
             .remove("used:$packageName")
@@ -62,12 +95,25 @@ class PluginActivityStore private constructor(context: Context) {
     }
 
     companion object {
+        private const val USE_WRITE_WINDOW_MS = 2_000L
+
         @Volatile
         private var instance: PluginActivityStore? = null
 
         fun getInstance(context: Context): PluginActivityStore =
             instance ?: synchronized(this) {
-                instance ?: PluginActivityStore(context).also { instance = it }
+                instance ?: run {
+                    val preferences = context.applicationContext.getSharedPreferences(
+                        "plugin_activity", Context.MODE_PRIVATE
+                    )
+                    val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+                    PluginActivityStore(preferences) { task, delayMs ->
+                        writeScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            delay(delayMs)
+                            task.run()
+                        }
+                    }.also { instance = it }
+                }
             }
     }
 }

@@ -125,12 +125,12 @@
     <string name="studio_popup_position_hint">Mengalihkan seluruh menu; laraskan ruang kandungan secara berasingan. Atas dan bawah saling eksklusif. Tetapkan arah aktif kepada sifar untuk membuka arah lain. Pergerakan berhenti di tepi tetingkap.</string>
     <string name="studio_popup_up">Alih ke atas</string>
     <string name="studio_preview">Pratonton langsung</string>
-    <string name="studio_preview_assistant_message">Sudah tentu. Mulakan dengan perkara terpenting dan luangkan masa untuk berehat.</string>
+    <string name="studio_preview_assistant_message">*Sudah tentu.* “Mulakan dengan perkara terpenting dan luangkan masa untuk berehat.”</string>
     <string name="studio_preview_complete">Selesai</string>
     <string name="studio_preview_input">Tulis mesej…</string>
     <string name="studio_preview_scene">Adegan pratonton</string>
     <string name="studio_preview_state">Keadaan pratonton</string>
-    <string name="studio_preview_user_message">Bantu saya merancang hari ini.</string>
+    <string name="studio_preview_user_message">“Bantu saya merancang hari ini.”</string>
     <string name="studio_previous_match">Padanan sebelumnya</string>
     <string name="studio_project_actions">Tindakan projek</string>
     <string name="studio_project_id">ID projek</string>

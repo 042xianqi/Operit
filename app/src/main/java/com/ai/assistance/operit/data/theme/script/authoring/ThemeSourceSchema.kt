@@ -41,7 +41,7 @@ object ThemeSourceSchema {
         if (owner.model() == "ThemeScriptInsets" && path.dropLast(1).lastOrNull() == "slices") return range(0, 2048, "source pixels")
         val model = owner.model()
         if (name == "apiVersion") return range(ThemeScriptContract.API_VERSION, ThemeScriptContract.API_VERSION)
-        if (name in setOf("color", "fillColor", "contentColor", "strokeColor", "tintColor")) return Rule(color = true)
+        if (name in setOf("color", "fillColor", "contentColor", "strokeColor", "tintColor", "backgroundColor")) return Rule(color = true)
         if (name == "opacity") return range(0, 1)
         if (name == "strokeWidth") return range(0, 16, "dp")
         return when (model) {
@@ -75,12 +75,13 @@ object ThemeSourceSchema {
             "ThemeScriptBounds" -> if (name in setOf("x", "y")) range(-1, 1) else range(0, 1, exclusive = true)
             "ThemeAppearanceShape" -> if (name == "type") choices("rounded", "cut", "circle") else range(0, 128, "dp")
             "ThemeAppearanceIcon" -> if (name == "size") range(8, 64, "dp") else Rule()
-            "ThemeAppearanceText" -> when (name) {
+            "ThemeAppearanceText", "ThemeTextDecoratorStyle" -> when (name) {
                 "scale" -> range(0.5, 2)
                 "lineHeight" -> range(0.8, 2)
                 "letterSpacing" -> range(-2, 8, "sp")
                 "weight" -> range(1, 1000)
                 "family" -> Rule(choices = fontFamilies)
+                "fontStyle" -> choices("normal", "italic")
                 else -> Rule()
             }
             "ThemeTextStroke" -> if (name == "width") range(0, 8, "dp") else Rule()

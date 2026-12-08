@@ -1,8 +1,8 @@
 package com.ai.assistance.operit.ui.features.conversation.workspace.changes
 
 import android.content.Context
-import android.util.Base64
-import com.ai.assistance.operit.core.tools.BinaryFileContentData
+import com.ai.assistance.operit.core.files.transfer.BinaryFileIo
+import com.ai.assistance.operit.core.files.transfer.BinaryReadLimitExceeded
 import com.ai.assistance.operit.core.tools.DirectoryListingData
 import com.ai.assistance.operit.core.tools.FileExistsData
 import com.ai.assistance.operit.core.tools.builtin.ToolGetter
@@ -13,6 +13,10 @@ import com.ai.assistance.operit.terminal.TerminalManager
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 internal const val CHANGE_SNAPSHOT_LIMIT = SnapshotPackStore.MAX_OBJECT_BYTES
 
@@ -52,8 +56,8 @@ internal class WorkspaceChangeAccess(
         else -> null
     }
 
-    suspend fun snapshot(location: ChangeLocation, byteBudget: Long = CHANGE_SNAPSHOT_LIMIT.toLong()): ChangeSnapshot {
-        return try {
+    suspend fun snapshot(location: ChangeLocation, byteBudget: Long = CHANGE_SNAPSHOT_LIMIT.toLong()): ChangeSnapshot = withContext(Dispatchers.IO) {
+        try {
             check(location.backend == backend(context, location.environment)) { "File backend changed during operation" }
             val existsResult = tools.fileExists(tool("file_exists", location))
             check(existsResult.success) { existsResult.error ?: "Cannot inspect file" }
@@ -64,19 +68,20 @@ internal class WorkspaceChangeAccess(
                 exists.size > CHANGE_SNAPSHOT_LIMIT -> ChangeSnapshot(SnapshotKind.TOO_LARGE, exists.size)
                 exists.size > byteBudget -> ChangeSnapshot(SnapshotKind.UNAVAILABLE, exists.size, detail = "Operation snapshot byte limit reached")
                 else -> {
-                    val result = tools.readFileBinary(tool("read_file_binary", location))
-                    check(result.success) { result.error ?: "Cannot read file" }
-                    val data = result.result as BinaryFileContentData
-                    val bytes = Base64.decode(data.contentBase64, Base64.DEFAULT)
-                    check(bytes.size.toLong() == data.size) { "Incomplete file snapshot" }
-                    if (bytes.size > CHANGE_SNAPSHOT_LIMIT) ChangeSnapshot(SnapshotKind.TOO_LARGE, bytes.size.toLong())
-                    else if (bytes.size > byteBudget) ChangeSnapshot(SnapshotKind.UNAVAILABLE, bytes.size.toLong(), detail = "Operation snapshot byte limit reached")
-                    else ChangeSnapshot(if (decodeChangeText(bytes) == null) SnapshotKind.BINARY else SnapshotKind.TEXT,
+                    val execution = currentCoroutineContext()
+                    val limit = minOf(CHANGE_SNAPSHOT_LIMIT.toLong(), byteBudget, BinaryFileIo.inlineByteLimit().toLong())
+                    val bytes = tools.openBinaryInput(location.path, location.environment).use { source ->
+                        BinaryFileIo.bytes(source, limit) { execution.ensureActive() }
+                    }
+                    ChangeSnapshot(if (decodeChangeText(bytes) == null) SnapshotKind.BINARY else SnapshotKind.TEXT,
                         bytes.size.toLong(), store.putBlob(bytes, lease = snapshotLease))
                 }
             }
         } catch (error: CancellationException) {
             throw error
+        } catch (error: BinaryReadLimitExceeded) {
+            if (error.size > CHANGE_SNAPSHOT_LIMIT) ChangeSnapshot(SnapshotKind.TOO_LARGE, error.size)
+            else ChangeSnapshot(SnapshotKind.UNAVAILABLE, error.size, detail = error.message)
         } catch (error: Exception) {
             ChangeSnapshot(SnapshotKind.UNAVAILABLE, detail = error.message)
         }

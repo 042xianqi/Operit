@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.style.bubble
 
+import com.ai.assistance.operit.ui.theme.script.text.ThemeUserMessageText
 import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 import com.ai.assistance.operit.ui.theme.script.themeScriptShape
 import com.ai.assistance.operit.ui.theme.script.themeScriptFill
@@ -432,7 +433,7 @@ fun BubbleUserMessageComposable(
                                                 voiceMessage.waveform, voiceMessage.transcript,
                                                 embedded = true, contentColor = effectiveTextColor, missingState = voiceFileMissing)
                                         } else {
-                                            Text(
+                                            ThemeUserMessageText(
                                                 text = textContent,
                                                 color = effectiveTextColor,
                                                 style = MaterialTheme.typography.bodyMedium,
@@ -498,7 +499,7 @@ fun BubbleUserMessageComposable(
                                                 modifier = Modifier.padding(start = bubbleContentPaddingLeft.dp, end = bubbleContentPaddingRight.dp,
                                                     top = 12.dp, bottom = 12.dp))
                                         } else {
-                                            Text(
+                                            ThemeUserMessageText(
                                                 text = textContent,
                                                 modifier =
                                                 Modifier.padding(
@@ -591,7 +592,7 @@ fun BubbleUserMessageComposable(
                                                 voiceMessage.waveform, voiceMessage.transcript,
                                                 embedded = true, contentColor = effectiveTextColor, missingState = voiceFileMissing)
                                         } else {
-                                            Text(
+                                            ThemeUserMessageText(
                                                 text = textContent,
                                                 color = effectiveTextColor,
                                                 style = MaterialTheme.typography.bodyMedium,
@@ -657,7 +658,7 @@ fun BubbleUserMessageComposable(
                                                 modifier = Modifier.padding(start = bubbleContentPaddingLeft.dp, end = bubbleContentPaddingRight.dp,
                                                     top = 12.dp, bottom = 12.dp))
                                         } else {
-                                            Text(
+                                            ThemeUserMessageText(
                                                 text = textContent,
                                                 modifier =
                                                 Modifier.padding(

@@ -356,6 +356,8 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
     private var runtimeCachesReady = false
     private val initLock = Any()
     private val toolPkgCacheLock = Any()
+    private val toolPkgMainScriptCache = ToolPkgMainScriptCache()
+
     @Volatile
     private var initializationFuture: CompletableFuture<Unit>? = null
     private val initializationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -857,6 +859,7 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
 
     private fun deleteToolPkgCacheDir(packageName: String) {
         synchronized(toolPkgCacheLock) {
+            toolPkgMainScriptCache.invalidate(packageName)
             val dir = toolPkgCacheDir(packageName)
             if (dir.exists() && !dir.deleteRecursively()) {
                 AppLogger.w(TAG, "Failed to delete toolpkg cache dir: ${dir.absolutePath}")
@@ -1789,20 +1792,32 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
         }
 
         return try {
-            val readBytesStartTime = messageTimingNow()
-            val bytes = readToolPkgResourceBytes(runtime, runtime.mainEntry) ?: return null
-            logMessageTiming(
-                stage = "toolpkg.getMainScript.readBytes",
-                startTimeMs = readBytesStartTime,
-                details = "container=${runtime.packageName}, sourceType=${runtime.sourceType}, entry=${runtime.mainEntry}, bytes=${bytes.size}"
-            )
-            val script = bytes.toString(StandardCharsets.UTF_8)
-            logMessageTiming(
-                stage = "toolpkg.getMainScript.total",
-                startTimeMs = totalStartTime,
-                details = "container=${runtime.packageName}, entry=${runtime.mainEntry}, scriptLength=${script.length}"
-            )
-            script
+            val usage = acquireExternalResourceUsage(runtime, runtime.mainEntry)
+            try {
+                val file = resolveToolPkgResourceFile(runtime, runtime.mainEntry) ?: return null
+                if (!file.isFile) return null
+                val readScript = {
+                    val readBytesStartTime = messageTimingNow()
+                    val bytes = file.readBytes()
+                    logMessageTiming(
+                        stage = "toolpkg.getMainScript.readBytes",
+                        startTimeMs = readBytesStartTime,
+                        details = "container=${runtime.packageName}, sourceType=${runtime.sourceType}, entry=${runtime.mainEntry}, bytes=${bytes.size}"
+                    )
+                    val script = bytes.toString(StandardCharsets.UTF_8)
+                    logMessageTiming(
+                        stage = "toolpkg.getMainScript.total",
+                        startTimeMs = totalStartTime,
+                        details = "container=${runtime.packageName}, entry=${runtime.mainEntry}, scriptLength=${script.length}"
+                    )
+                    script
+                }
+                // 外部资源的读取受使用权保护，普通入口按运行时版本与文件签名复用。
+                if (usage != null) readScript()
+                else toolPkgMainScriptCache.read(runtime.packageName, runtime, file, readScript)
+            } finally {
+                usage?.close()
+            }
         } catch (e: Exception) {
             AppLogger.e(
                 TAG,
@@ -4328,6 +4343,7 @@ private constructor(private val context: Context, private val aiToolHandler: AIT
 
     /** Clean up resources when the manager is no longer needed */
     fun destroy() {
+        toolPkgMainScriptCache.clear()
         ToolPkgWasmRuntime.closeAll()
         toolPkgManager.destroy()
         mcpManager.shutdown()

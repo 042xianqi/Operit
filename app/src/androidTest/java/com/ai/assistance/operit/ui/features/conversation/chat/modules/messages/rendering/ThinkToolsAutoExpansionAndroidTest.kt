@@ -5,14 +5,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -30,12 +34,16 @@ import com.ai.assistance.operit.core.chat.tools.timing.ToolTimingState
 import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.data.preferences.ToolCollapseMode
 import com.ai.assistance.operit.ui.common.format.formatElapsedDuration
+import com.ai.assistance.operit.ui.common.markdown.MarkdownGroupedItem
 import com.ai.assistance.operit.ui.common.markdown.NoopMarkdownNodeGrouper
 import com.ai.assistance.operit.ui.common.markdown.StreamMarkdownRendererState
 import com.ai.assistance.operit.ui.common.markdown.XmlContentRenderer
+import com.ai.assistance.operit.ui.common.markdown.lazy.LocalMarkdownCardNodeIndex
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.timeline.rememberChatTimelineEntries
 import com.ai.assistance.operit.util.markdown.MarkdownProcessorType
+import com.ai.assistance.operit.util.markdown.MarkdownNodeStable
 import com.ai.assistance.operit.util.stream.MutableSharedStreamImpl
+import com.ai.assistance.operit.util.stream.MutableStateStreamImpl
 import com.ai.assistance.operit.util.stream.Stream
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
@@ -217,5 +225,93 @@ class ThinkToolsAutoExpansionAndroidTest {
     @Test
     fun aSplitGroupStaysExpandedBetweenCompletedXmlBlocks() {
         verifyBatchGaps(split = true)
+    }
+
+    @Test
+    fun expandingAGroupPreservesCardIdentityAndLiveStreamRouting() {
+        val rendererId = "group-burst"
+        val stableKey = "stable"
+        val firstXml = "<tool name=\"read_file\"></tool>"
+        val secondXml = "<tool_result name=\"read_file\">result</tool_result>"
+        val appendedXml = "<tool name=\"list_files\"></tool>"
+        val live = MutableStateStreamImpl("initial")
+        val grouper = ThinkToolsXmlNodeGrouper(showThinkingProcess = true, toolCollapseMode = ToolCollapseMode.FULL)
+        fun xml(content: String) = MarkdownNodeStable(MarkdownProcessorType.XML_BLOCK, content, emptyList())
+        val nodes = mutableStateOf(listOf(
+            MarkdownNodeStable(MarkdownProcessorType.PLAIN_TEXT, "prefix", emptyList()),
+            xml(firstXml),
+            MarkdownNodeStable(MarkdownProcessorType.PLAIN_TEXT, " ", emptyList()),
+            xml(secondXml),
+        ))
+        val observingRenderer = object : XmlContentRenderer {
+            @Composable
+            override fun RenderXmlContent(
+                xmlContent: String,
+                modifier: Modifier,
+                textColor: Color,
+                xmlStream: Stream<String>?,
+                renderInstanceKey: Any?,
+            ) {
+                val absoluteIndex = LocalMarkdownCardNodeIndex.current
+                val latest = remember(xmlStream) { mutableStateOf("") }
+                LaunchedEffect(xmlStream) { xmlStream?.collect { latest.value = it } }
+                Box(modifier.height(16.dp).semantics {
+                    contentDescription = "$absoluteIndex|$renderInstanceKey|$xmlContent|${latest.value}"
+                })
+            }
+        }
+        composeRule.setContent {
+            MaterialTheme {
+                val content = nodes.value
+                grouper.RenderGroup(
+                    group = MarkdownGroupedItem.Group(1, content.lastIndex, stableKey),
+                    nodes = content,
+                    rendererId = rendererId,
+                    isVisible = true,
+                    isLastNode = true,
+                    modifier = Modifier,
+                    textColor = Color.Black,
+                    onLinkClick = null,
+                    xmlRenderer = observingRenderer,
+                    xmlStreamResolver = { absoluteIndex -> live.takeIf { absoluteIndex == 1 } },
+                    fillMaxWidth = true,
+                    fontSize = 14.sp,
+                )
+            }
+        }
+        fun header(state: String) = composeRule.onNode(
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state) and hasClickAction(),
+            useUnmergedTree = true,
+        )
+        val cards = composeRule.onAllNodes(
+            hasContentDescription("|think-tools-$rendererId-$stableKey-", substring = true),
+            useUnmergedTree = true,
+        )
+        fun card(index: Int, xml: String, latest: String = "") = composeRule.onNode(
+            hasContentDescription("$index|think-tools-$rendererId-$stableKey-$index|$xml|$latest"),
+            useUnmergedTree = true,
+        )
+        cards.assertCountEquals(0)
+        header("Expand").performClick()
+        cards.assertCountEquals(2)
+        card(1, firstXml, "initial").assertExists()
+        card(3, secondXml).assertExists()
+
+        // 追加卡片时，旧卡片仍以绝对索引接收自己的流，空白节点不占用卡片。
+        composeRule.runOnIdle {
+            nodes.value = nodes.value + xml(appendedXml)
+            live.value = "updated"
+        }
+        cards.assertCountEquals(3)
+        card(1, firstXml, "updated").assertExists()
+        card(3, secondXml).assertExists()
+        card(4, appendedXml).assertExists()
+
+        header("Collapse").performClick()
+        cards.assertCountEquals(0)
+        header("Expand").performClick()
+        cards.assertCountEquals(3)
+        card(1, firstXml, "updated").assertExists()
+        card(4, appendedXml).assertExists()
     }
 }

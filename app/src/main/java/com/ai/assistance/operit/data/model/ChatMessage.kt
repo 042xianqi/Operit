@@ -60,7 +60,7 @@ data class ChatMessage(
 
     /** 编辑和流式更新仍会修改 content，保存前必须消除旧片段快照。 */
     fun resolvedSections(content: String = this.content): List<MessageSection> {
-        val current = if (MessageSectionCodec.render(sections) == content) sections
+        val current = if (MessageSectionCodec.rendersAs(sections, content)) sections
             else MessageSectionCodec.parse(content)
         val records = toolTimingState?.let { state -> localToolTimings(state.records.value).associateBy { it.callIndex } }
         val savedCalls = sections.filterIsInstance<MessageSection.ToolCall>()

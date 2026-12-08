@@ -588,6 +588,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         if (isReleased || highlightFileName == fileName) return
         clearFolding()
         highlightFileName = fileName
+        highlightSnapshot = HighlightSnapshot(document.snapshot(), null)
         bracketHighlight = null
         clearBracketMatching()
         highlighter.setFileName(fileName)
@@ -1266,7 +1267,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
                 if (ctrlPressed) {
                     if (document.deleteWord(backward = true)) onDocumentMutated()
                 } else {
-                    document.deleteBackward()
+                    document.deleteBackward(CommentSyntaxRegistry.forLanguage(currentLanguage))
                     onDocumentMutated()
                 }
                 return true
@@ -2149,10 +2150,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
 
         val drawnText = layout.text as? EditorTextSnapshot
         val currentHighlight = highlightSnapshot
-        val highlight = currentHighlight.takeIf {
-            options.syntaxHighlight && drawnText != null &&
-                it.version == drawnText.version && it.text.owner === drawnText.owner
-        }
+        val highlight = currentHighlight.takeIf { options.syntaxHighlight }
         val brackets = bracketSnapshot?.takeIf {
             drawnText != null && it.request.owner === drawnText.owner && it.request.version == drawnText.version &&
                 it.request.rules === currentHighlight.rules && it.request.cursor == document.selectionEnd &&
@@ -2392,9 +2390,10 @@ class CanvasCodeEditorView @JvmOverloads constructor(
         val lineStart = row.start
         val lineEnd = row.end
         val text = layout.text
-        val spans = highlight?.spansForLine(row.logicalLine).orEmpty()
-        val logicalStart = if (highlight != null && !row.first && spans.isNotEmpty()) {
-            highlight.text.lines.start(row.logicalLine)
+        val drawnText = text as? EditorTextSnapshot
+        val spans = drawnText?.let { highlight?.spansForDrawing(it, row.logicalLine) }.orEmpty()
+        val logicalStart = if (drawnText != null && !row.first && spans.isNotEmpty()) {
+            drawnText.lines.start(row.logicalLine)
         } else {
             lineStart
         }
@@ -2971,7 +2970,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             if (readOnly) {
                 return true
             }
-            document.deleteSurroundingText(beforeLength, afterLength)
+            document.deleteSurroundingText(beforeLength, afterLength, CommentSyntaxRegistry.forLanguage(currentLanguage))
             onDocumentMutated()
             return true
         }
@@ -2980,7 +2979,7 @@ class CanvasCodeEditorView @JvmOverloads constructor(
             if (readOnly) {
                 return true
             }
-            document.deleteSurroundingCodePoints(beforeLength, afterLength)
+            document.deleteSurroundingCodePoints(beforeLength, afterLength, CommentSyntaxRegistry.forLanguage(currentLanguage))
             onDocumentMutated()
             return true
         }

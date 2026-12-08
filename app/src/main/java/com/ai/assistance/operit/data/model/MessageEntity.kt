@@ -81,7 +81,7 @@ data class MessageEntity(
                     messageId = messageId,
                     chatId = chatId,
                     sender = message.sender,
-                    sections = MessageSectionStorage.encode(sections),
+                    sections = MessageSectionStorage.encodeForDatabase(sections),
                     searchText = MessageSectionCodec.searchText(sections),
                     timestamp = message.timestamp,
                     orderIndex = orderIndex,

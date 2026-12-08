@@ -1,12 +1,16 @@
 package com.ai.assistance.operit.ui.features.conversation.chat.modules.input.classic
 
+import kotlinx.coroutines.flow.StateFlow
 import com.ai.assistance.operit.core.chat.attachment.ImageAttachmentEditTarget
 
 import com.ai.assistance.operit.ui.theme.script.text.themeTextStroke
 import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
+import com.ai.assistance.operit.ui.theme.script.rememberComposerMenuMotion
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptActionButton
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ChatInputRuntime
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ChatProcessingStatusText
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ComposerMenu
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ComposerMenuButton
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.rememberChatInputRuntime
 import com.ai.assistance.operit.ui.theme.script.themeScriptTextStyle
 import com.ai.assistance.operit.ui.theme.script.themeScriptInputPlaceholder
@@ -49,7 +53,6 @@ import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,7 +90,8 @@ import com.ai.assistance.operit.data.model.ChatMessage
 import com.ai.assistance.operit.core.tools.runtime.ToolProgressBus
 import com.ai.assistance.operit.ui.common.animations.SimpleAnimatedVisibility
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentChip
-import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentSelectorPanel
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentMenuPlacement
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.AttachmentSelector
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.FullscreenInputDialog
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.rememberMentionVisualTransformation
 import com.ai.assistance.operit.ui.features.conversation.chat.foundation.progress.SimpleLinearProgressIndicator
@@ -135,8 +139,8 @@ fun ClassicChatInputSection(
     chatInputLiquidGlass: Boolean = false,
     chatInputWaterGlass: Boolean = false,
     modifier: Modifier = Modifier,
-    externalAttachmentPanelState: Boolean? = null,
-    onAttachmentPanelStateChange: ((Boolean) -> Unit)? = null,
+    externalAttachmentPanelState: StateFlow<Boolean>,
+    onAttachmentPanelStateChange: (Boolean) -> Unit,
     showInputProcessingStatus: Boolean = true,
     enableTools: Boolean = true,
     replyToMessage: ChatMessage? = null, // 回复目标消息
@@ -232,8 +236,8 @@ internal fun ClassicChatInputContent(
     chatInputLiquidGlass: Boolean = false,
     chatInputWaterGlass: Boolean = false,
     modifier: Modifier = Modifier,
-    externalAttachmentPanelState: Boolean? = null,
-    onAttachmentPanelStateChange: ((Boolean) -> Unit)? = null,
+    externalAttachmentPanelState: StateFlow<Boolean>,
+    onAttachmentPanelStateChange: (Boolean) -> Unit,
     showInputProcessingStatus: Boolean = true,
     enableTools: Boolean = true,
     replyToMessage: ChatMessage? = null, // 回复目标消息
@@ -316,28 +320,14 @@ internal fun ClassicChatInputContent(
     val sendButtonEnabled = isProcessing || canSendMessage || showVoiceRecordAction
 
 
-    // 控制附件面板的展开状态 - 使用外部状态或本地状态
-    val (showAttachmentPanel, setShowAttachmentPanel) =
-        androidx.compose.runtime.remember {
-            androidx.compose.runtime.mutableStateOf(
-                externalAttachmentPanelState ?: false
-            )
-        }
+    val attachmentExpanded by externalAttachmentPanelState.collectAsState()
+    val attachmentMenu = rememberComposerMenuMotion(attachmentExpanded) { externalAttachmentPanelState.value }
 
-    // 当外部状态变化时更新本地状态
-    androidx.compose.runtime.LaunchedEffect(externalAttachmentPanelState) {
-        externalAttachmentPanelState?.let { setShowAttachmentPanel(it) }
-    }
-
-    // 当本地状态改变时通知外部
-    androidx.compose.runtime.LaunchedEffect(showAttachmentPanel) {
-        onAttachmentPanelStateChange?.invoke(showAttachmentPanel)
-    }
     fun handleEnterSendAction() {
         if (!canSendMessage) return
         if (showQueueAction) {
             onQueueMessage()
-            setShowAttachmentPanel(false)
+            onAttachmentPanelStateChange(false)
             return
         }
         if (isOverTokenLimit) {
@@ -345,7 +335,7 @@ internal fun ClassicChatInputContent(
             return
         }
         onSendMessage()
-        setShowAttachmentPanel(false)
+        onAttachmentPanelStateChange(false)
     }
 
     val hasTransparentBackground = chatInputOpacity?.let { it < 1f } ?: chatInputTransparent
@@ -711,40 +701,12 @@ internal fun ClassicChatInputContent(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // 附件按钮保留原生配色，独立主题可覆盖容器外观。
-
-                ThemeScriptActionButton(
-                    actionId = "composer.attachment",
-                    modifier = Modifier
-                        .size(36.dp),
-                    onClick = {
-                        setShowAttachmentPanel(
-                            !showAttachmentPanel
-                        )
-                    },
-                    enabled = true,
-                    color = if (showAttachmentPanel)
-                        MaterialTheme.colorScheme
-                            .primary
-                    else
-                        MaterialTheme.colorScheme
-                            .surfaceVariant,
-                    shape = CircleShape,
-                    selected = showAttachmentPanel,
-                ) {
-                    ThemeScriptIcon(
-                id = "composer.attachment",
-                        imageVector = Icons.Default.Add,
-                        contentDescription = context.getString(R.string.add_attachment),
-                        tint =
-                        if (showAttachmentPanel)
-                            MaterialTheme.colorScheme.onPrimary
-                        else
-                            MaterialTheme.colorScheme
-                                .onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                ComposerMenuButton(
+                    menu = ComposerMenu.Attachment,
+                    motion = attachmentMenu,
+                    onClick = { onAttachmentPanelStateChange(!attachmentMenu.expanded) },
+                    classic = true,
+                )
 
                 Spacer(modifier = Modifier.width(8.dp))
 
@@ -766,7 +728,7 @@ internal fun ClassicChatInputContent(
                                 onCancelMessage()
                             showQueueAction -> {
                                 onQueueMessage()
-                                setShowAttachmentPanel(false)
+                                onAttachmentPanelStateChange(false)
                             }
 
                             showVoiceRecordAction -> Unit
@@ -777,9 +739,7 @@ internal fun ClassicChatInputContent(
                                 } else {
                                     onSendMessage()
                                     // 发送消息后关闭附件面板
-                                    setShowAttachmentPanel(
-                                        false
-                                    )
+                                    onAttachmentPanelStateChange(false)
                                 }
                             }
 
@@ -868,8 +828,9 @@ internal fun ClassicChatInputContent(
                 )
             }
 
-            AttachmentSelectorPanel(
-                visible = showAttachmentPanel,
+            AttachmentSelector(
+                menuMotion = attachmentMenu,
+                placement = AttachmentMenuPlacement.Inline,
                 onContinueGeneration = onContinueGeneration,
                 continueGenerationEnabled = continueGenerationEnabled && !isProcessing,
                 onAttachImage = { filePath ->
@@ -887,8 +848,7 @@ internal fun ClassicChatInputContent(
                 onAttachMemory = onAttachMemory,
                 onAttachPackage = onAttachPackage,
                 onTakePhoto = onTakePhoto,
-                userQuery = userMessage.text,
-                onDismiss = { setShowAttachmentPanel(false) }
+                onDismiss = { onAttachmentPanelStateChange(false) }
             )
 
             if (showFullscreenInput.value) {

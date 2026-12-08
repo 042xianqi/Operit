@@ -19,15 +19,31 @@ object ThrowableTextFormatter {
         }
         val limit = maxChars.coerceAtLeast(MIN_MAX_CHARS)
         return try {
-            val builder = StringBuilder(minOf(2048, limit))
-            val seen = Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
-            appendThrowable(builder, throwable, seen, limit, 0)
-            builder.toString()
+            formatBounded(throwable, limit)
         } catch (_: OutOfMemoryError) {
             buildMinimalText(throwable, limit)
         } catch (_: Throwable) {
             buildMinimalText(throwable, limit)
         }
+    }
+
+    /** 文件日志由写入器统一处理 OOM，不能在此继续创建替代文本。 */
+    internal fun formatForFileLog(throwable: Throwable, maxChars: Int): String {
+        val limit = maxChars.coerceAtLeast(MIN_MAX_CHARS)
+        return try {
+            formatBounded(throwable, limit)
+        } catch (error: OutOfMemoryError) {
+            throw error
+        } catch (_: Throwable) {
+            buildMinimalText(throwable, limit)
+        }
+    }
+
+    private fun formatBounded(throwable: Throwable, limit: Int): String {
+        val builder = StringBuilder(minOf(2048, limit))
+        val seen = Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
+        appendThrowable(builder, throwable, seen, limit, 0)
+        return builder.toString()
     }
 
     @JvmStatic
@@ -77,8 +93,10 @@ object ThrowableTextFormatter {
             return false
         }
         val message = throwable.message?.trim().takeUnless { it.isNullOrEmpty() }
-        if (message != null && !appendBounded(builder, ": $message", maxChars)) {
-            return false
+        if (message != null) {
+            if (!appendBounded(builder, ": ", maxChars) ||
+                !appendBounded(builder, message, maxChars)
+            ) return false
         }
         if (!appendBounded(builder, "\n", maxChars)) {
             return false
