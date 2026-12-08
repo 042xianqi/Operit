@@ -82,6 +82,7 @@
 - [崩溃报告自动换行开关反馈](crash-report-wrap-feedback/index.md)
 - [DeepSeek Responses Reasoning Replay](deepseek_responses_reasoning_replay_20260907/index.md) · `deepseek_responses_reasoning_replay_20260907`
 - [悬浮窗 NaN 崩溃修复](floating_window_nan_crash_20260917/index.md) · `floating_window_nan_crash_20260917`
+- [悬浮聊天窗口的几何更新去重](floating-window-redundant-layout/index.md)
 - [Gemini tool history and thinking repair](gemini_tool_history_and_thinking_repair_20260907/index.md) · `gemini_tool_history_and_thinking_repair_20260907`
 - [GitHub 登录浏览器选择](github_login_browser_choice_20260801/index.md) · `github_login_browser_choice_20260801`
 - [GitHub OAuth Broker](github_oauth_broker/index.md) · `github_oauth_broker`

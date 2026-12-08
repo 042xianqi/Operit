@@ -646,7 +646,7 @@ class FloatingWindowManager(
     }
 
     private fun updateWindowSizeInLayoutParams() {
-        updateViewLayout { params ->
+        updateWindowGeometry { params ->
             val density = context.resources.displayMetrics.density
             val scale = state.windowScale.value
             val widthDp = state.windowWidth.value
@@ -662,6 +662,12 @@ class FloatingWindowManager(
             configure(params)
             windowManager.updateViewLayout(view, params)
         }
+    }
+
+    private inline fun updateWindowGeometry(configure: (WindowManager.LayoutParams) -> Unit) {
+        val view = composeView ?: return
+        val params = view.layoutParams as WindowManager.LayoutParams
+        params.updateFloatingWindowGeometry(configure) { windowManager.updateViewLayout(view, params) }
     }
 
     private fun calculateCenteredPosition(
@@ -1002,7 +1008,7 @@ class FloatingWindowManager(
     private fun onMove(dx: Float, dy: Float, scale: Float) {
         if (state.currentMode.value == FloatingMode.FULLSCREEN) return // Disable move in fullscreen
 
-        updateViewLayout { params ->
+        updateWindowGeometry { params ->
             val displayMetrics = context.resources.displayMetrics
             val screenWidth = displayMetrics.widthPixels
             val screenHeight = displayMetrics.heightPixels
