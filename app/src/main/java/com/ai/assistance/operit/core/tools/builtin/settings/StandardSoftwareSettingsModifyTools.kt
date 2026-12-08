@@ -49,6 +49,7 @@ import com.ai.assistance.operit.core.tools.StringResultData
 import com.ai.assistance.operit.core.tools.ToolPermissionModeResultData
 import com.ai.assistance.operit.core.tools.javascript.JsEngine
 import com.ai.assistance.operit.core.tools.javascript.JsExecutionTraceRecorder
+import com.ai.assistance.operit.core.tools.javascript.QuickJsFunctionMemoryFailure
 import com.ai.assistance.operit.core.tools.packTool.runtime.PackageManager
 import com.ai.assistance.operit.core.tools.protocol.AITool
 import com.ai.assistance.operit.data.config.model.ApiProviderType
@@ -471,14 +472,21 @@ class StandardSoftwareSettingsModifyTools(private val context: Context) {
 
         val timeoutSec = ((waitMs + 999L) / 1000L).coerceAtLeast(1L)
         return try {
-            val result =
-                JsEngine(context).executeScriptCode(
+            val engine = JsEngine(context)
+            val result = try {
+                engine.executeScriptCode(
                     script = scriptText,
                     params = parsedParams,
                     envOverrides = envOverrides,
                     timeoutSec = timeoutSec,
                     executionListener = traceRecorder
                 )
+            } finally {
+                engine.destroy()
+            }
+            if (result == QuickJsFunctionMemoryFailure.PAYLOAD) {
+                return buildFailure(QuickJsFunctionMemoryFailure.MESSAGE)
+            }
             val success = !result.toString().startsWith("Error:", ignoreCase = true)
             val error =
                 if (success) {
