@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.data.model
 
 import com.ai.assistance.operit.core.chat.protocol.MessageSectionCodec
+import com.ai.assistance.operit.core.chat.tools.timing.ToolCallExecution
 import com.ai.assistance.operit.data.chat.archive.OperitArchivedMessageVariant
 import com.ai.assistance.operit.data.chat.serialization.MessageSectionStorage
 import kotlinx.serialization.json.Json
@@ -153,6 +154,37 @@ class MessageSectionStorageTest {
         assertEquals(MessageSectionStorage.encode(sections), stored)
         assertEquals(sections, MessageSectionStorage.decode(stored))
     }
+
+    @Test fun databaseWriteKeepsOneMultiMegabyteToolResultAndRestoresTheRemovedDuplicate() {
+        val body = ("正文" + "x".repeat(2_048) + "\u0000\"\\\n\uD800|😀|\uDC00尾").repeat(1_024)
+        assertTrue(body.length > 2 * 1_024 * 1_024)
+        val raw = "<tool_result_Large7 name=\"read_file\" status=\"ok\"><content>\n$body\n</content></tool_result_Large7>"
+        val result = MessageSection.ToolResult("read_file", "ok", body, raw)
+        val stored = MessageSectionStorage.encodeForDatabase(listOf(result))
+        assertEquals(MessageSectionStorage.encode(listOf(result.copy(content = ""))), stored)
+        assertEquals(listOf(result), MessageSectionStorage.decode(stored))
+    }
+
+    @Test fun databaseWritePreservesMultiMegabyteArrayFieldOrderAndExactJsonEscapes() {
+        val allControls = (0..0x1f).map { it.toChar() }.joinToString("")
+        val body = ("x".repeat(1_024) + allControls + "中文😀/\"\\\u2028\u2029\uD800|\uDC00尾").repeat(1_024)
+        val sections = listOf(
+            MessageSection.ToolCall(
+                name = "read_file",
+                params = linkedMapOf("z\n" to "第一", "a\u0000" to "第二"),
+                execution = ToolCallExecution(2, "clock", startedMs = 9_007_199_254_740_993L, stopped = true),
+            ),
+            MessageSection.ToolResult("read_file", "ok", body),
+            MessageSection.Protocol("synthetic:protocol", body),
+            MessageSection.Search("Search fixture"),
+            MessageSection.Status("<status>保留</status>"),
+        )
+        assertTrue(body.length * 2 > 2 * 1_024 * 1_024)
+        val stored = MessageSectionStorage.encodeForDatabase(sections)
+        assertEquals(MessageSectionStorage.encode(sections), stored)
+        assertEquals(sections, MessageSectionStorage.decode(stored))
+    }
+
     private fun sample(): String =
         "<think>draft</think>answer<meta provider=\"openai:responses_reasoning\">cGF5bG9hZA==</meta>"
 
