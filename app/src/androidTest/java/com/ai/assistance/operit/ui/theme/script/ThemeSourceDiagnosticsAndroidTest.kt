@@ -5,6 +5,8 @@ import com.ai.assistance.operit.core.tools.javascript.QuickJsNativeRuntime
 import com.ai.assistance.operit.data.resources.theme.ThemeScriptBundle
 import com.ai.assistance.operit.data.theme.script.*
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,6 +43,62 @@ class ThemeSourceDiagnosticsAndroidTest {
         assertEquals(3, diagnostic.line)
         assertEquals(source.indexOf("const broken"), diagnostic.start)
         assertTrue(diagnostic.reason.contains("SyntaxError"))
+    }
+
+    @Test fun unfinishedBlockCommentWithChineseReturnsADiagnosticAndCanBeClosed() {
+        val source = "\"use strict\";\n\n/* " + "主题编辑😀".repeat(80)
+        val diagnostic = failure { ThemeScriptResolver.checkSyntax(source, manifest.entry) }.diagnostic
+        assertEquals(manifest.entry, diagnostic.file)
+        assertEquals(3, diagnostic.line)
+        assertTrue(diagnostic.reason.contains("unexpected end of comment"))
+        ThemeScriptResolver.checkSyntax(source + "*/\nmodule.exports = {};", manifest.entry)
+    }
+
+    @Test fun diagnosticPreviewKeepsCompleteUtf8Characters() {
+        val file = "assets/主题😀.js"
+        QuickJsNativeRuntime.create(object : QuickJsNativeRuntime.HostBridge {
+            override fun onCall(method: String, argsJson: String?): String? = error("编译不应调用宿主")
+        }).use { runtime ->
+            for (character in listOf("é", "文", "😀")) {
+                val prefix = "/*  "
+                val source = prefix + character.repeat(160)
+                val result = runtime.compile(source, file)
+                assertFalse(result.success)
+                assertTrue(result.errorMessage.orEmpty().contains("unexpected end of comment"))
+                val details = JSONObject(requireNotNull(result.errorDetailsJson))
+                val kept = (240 - prefix.length - "...".length) / character.toByteArray().size
+                assertEquals(prefix + character.repeat(kept) + "...", details.getString("scriptPreview"))
+                assertEquals(file, details.getString("evalFileName"))
+            }
+        }
+    }
+
+    @Test fun unicodeAndNullCodeUnitsSurviveHostCallsAndErrors() {
+        val text = "正文😀\u0000结尾"
+        val reply = "回复🎉\u0000保留"
+        val functionName = "回显😀\u0000函数"
+        val methodName = "回显😀\u0000宿主"
+        QuickJsNativeRuntime.create(object : QuickJsNativeRuntime.HostBridge {
+            override fun onCall(method: String, argsJson: String?): String {
+                assertEquals(methodName, method)
+                assertEquals(text, JSONArray(requireNotNull(argsJson)).getString(0))
+                return reply
+            }
+        }).use { runtime ->
+            val definition = """
+                globalThis[${JSONObject.quote(functionName)}] = function(value) {
+                    return NativeInterface.__call(${JSONObject.quote(methodName)}, JSON.stringify([value]));
+                };
+            """.trimIndent()
+            assertTrue(runtime.eval(definition, manifest.entry).success)
+            val value = runtime.callFunction(functionName, JSONArray().put(text).toString(), manifest.entry)
+            assertTrue(value.errorMessage, value.success)
+            assertEquals(reply, JSONArray("[${value.valueJson}]").getString(0))
+
+            val error = runtime.eval("throw new Error(${JSONObject.quote(text)});", manifest.entry)
+            assertFalse(error.success)
+            assertEquals("Error: $text", error.errorMessage)
+        }
     }
 
     @Test fun moduleAndRenderExceptionsMapTheirOwnFrames() = runBlocking {
