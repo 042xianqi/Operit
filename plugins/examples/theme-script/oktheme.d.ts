@@ -162,6 +162,8 @@ export interface ThemeTextDecoratorStyle {
     weight?: number | null;
     letterSpacing?: number | null;
     color?: Color | null;
+    /** 与 color 互斥；按命中片段的每个显示行定位。 */
+    colorGradient?: Gradient | null;
     stroke?: TextStroke | null;
     fontStyle?: "normal" | "italic" | null;
     backgroundColor?: Color | null;

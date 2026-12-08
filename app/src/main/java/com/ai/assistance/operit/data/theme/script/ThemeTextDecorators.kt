@@ -21,6 +21,7 @@ internal enum class MessageTextType(val id: String) { User("userMessage"), Ai("a
 @Serializable
 internal data class ThemeTextDecoratorStyle(
     val color: String? = null,
+    val colorGradient: ThemeGradient? = null,
     val family: String? = null,
     val scale: Float? = null,
     val weight: Int? = null,
@@ -32,7 +33,8 @@ internal data class ThemeTextDecoratorStyle(
     val strikethrough: Boolean? = null,
 ) {
     fun over(lower: ThemeTextDecoratorStyle) = ThemeTextDecoratorStyle(
-        color = color ?: lower.color,
+        color = if (colorGradient == null) color ?: lower.color else null,
+        colorGradient = if (color == null) colorGradient ?: lower.colorGradient else null,
         family = family ?: lower.family,
         scale = scale ?: lower.scale,
         weight = weight ?: lower.weight,
@@ -72,7 +74,12 @@ internal data class MessageTextBlock(
     val headingLevel: Int? = null,
 )
 
-internal data class MessageTextDecoration(val start: Int, val end: Int, val style: ThemeTextDecoratorStyle)
+internal data class MessageTextDecoration(
+    val start: Int,
+    val end: Int,
+    val style: ThemeTextDecoratorStyle,
+    val gradientMatch: Int? = null,
+)
 
 /** 每次主题求值产生一套规则。缓存只保存短正文块和合并后的范围，随主题一起释放。 */
 internal class ThemeTextDecorators private constructor(private val byType: Map<MessageTextType, List<Rule>>) {
@@ -200,11 +207,15 @@ internal class ThemeTextDecorators private constructor(private val byType: Map<M
                 val descending = active.descendingIterator()
                 var style = hits[descending.next()].style
                 while (descending.hasNext()) style = hits[descending.next()].style.over(style)
+                // 记住实际贡献前景的那次命中，非前景样式的边界不能截断渐变。
+                val gradientMatch = if (style.colorGradient != null) {
+                    active.first { hits[it].style.color != null || hits[it].style.colorGradient != null }
+                } else null
                 val former = result.lastOrNull()
-                if (former?.end == previous && former.style == style) {
+                if (former?.end == previous && former.style == style && former.gradientMatch == gradientMatch) {
                     result[result.lastIndex] = former.copy(end = offset)
                 } else {
-                    result.add(MessageTextDecoration(previous, offset, style))
+                    result.add(MessageTextDecoration(previous, offset, style, gradientMatch))
                 }
             }
             previous = offset
@@ -259,7 +270,11 @@ internal class ThemeTextDecorators private constructor(private val byType: Map<M
                     (value as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
                         ?: throw ThemeContractException(path + "priority", "Expected a 32-bit integer")
                 } ?: 0
-                type to Rule(priority, index, match, ThemeScriptContract.json.decodeFromJsonElement(ThemeTextDecoratorStyle.serializer(), style))
+                val decodedStyle = ThemeScriptContract.json.decodeFromJsonElement(ThemeTextDecoratorStyle.serializer(), style)
+                val gradientPath = stylePath + "colorGradient"
+                ensure(gradientPath, decodedStyle.color == null || decodedStyle.colorGradient == null, "color and colorGradient are mutually exclusive")
+                decodedStyle.colorGradient?.let { ThemeScriptContract.validateGradient(it, gradientPath) }
+                type to Rule(priority, index, match, decodedStyle)
             }
             return ThemeTextDecorators(compiled.groupBy({ it.first }, { it.second }).mapValues { (_, values) ->
                 values.sortedWith(compareByDescending<Rule> { it.priority }.thenByDescending { it.order })

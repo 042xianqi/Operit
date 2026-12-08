@@ -158,7 +158,9 @@ Promise、循环引用、未知字段、非法数值和不支持的机器版本�
 | `style` | 至少填写一个局部样式属性 |
 | `priority` | 可选 32 位整数，默认 `0`。优先级较高的规则覆盖自己声明的属性。同优先级时后声明的规则优先 |
 
-`style` 支持 `color`、`backgroundColor`、`family`、`scale`、`weight`、`letterSpacing`、`stroke`、`fontStyle`、`underline` 与 `strikethrough`。`underline` 和 `strikethrough` 接受布尔值。`true` 画线，`false` 关闭命中段内的相应线条。沿用主题的 RGB/ARGB、内置字体或 `asset:<ID>`、`0.5..2` 倍字号、`1..1000` 字重、`-2..8 sp` 字间距和 `0..8 dp` 描边宽度。`fontStyle` 可填 `normal` 或 `italic`，`stroke.width: 0` 关闭命中区的文字描边。省略或填 `null` 的样式属性继承下层。行高由段落排版控制。
+`style` 支持 `color`、`colorGradient`、`backgroundColor`、`family`、`scale`、`weight`、`letterSpacing`、`stroke`、`fontStyle`、`underline` 与 `strikethrough`。`underline` 和 `strikethrough` 接受布尔值。`true` 画线，`false` 关闭命中段内的相应线条。沿用主题的 RGB/ARGB、内置字体或 `asset:<ID>`、`0.5..2` 倍字号、`1..1000` 字重、`-2..8 sp` 字间距和 `0..8 dp` 描边宽度。`fontStyle` 可填 `normal` 或 `italic`，`stroke.width: 0` 关闭命中区的文字描边。省略或填 `null` 的样式属性继承下层。行高由段落排版控制。
+
+`colorGradient` 复用[主题渐变结构](theme_foundation_extensions.md#渐变)，支持线性和径向。`color` 与 `colorGradient` 共享前景属性，同一条规则不能同时填写非空值。重叠时由优先级最高且声明了前景的规则决定纯色或渐变，只修改底色、字形或描边的规则不改变前景。渐变按连续命中片段在每个显示行上的实际排版边界计算，换行后重新开始，不按整个气泡取色。
 
 正则在宿主用 RE2/J 编译和匹配，接受 `gimsu`。`i`、`m`、`s` 分别控制忽略大小写、多行锚点和点号匹配换行。所有非空、不重叠的命中都会应用，`g` 可省略，Unicode 由宿主处理。编写时使用 [RE2 语法](https://github.com/google/re2/wiki/Syntax) 与 JavaScript `RegExp` 共用的写法，前后向断言、反向引用、`y` 等语法或标志会报告规则错误。RE2/J 对字符类、锚点和 Unicode 转义的解释可能与 JavaScript 引擎不同。
 

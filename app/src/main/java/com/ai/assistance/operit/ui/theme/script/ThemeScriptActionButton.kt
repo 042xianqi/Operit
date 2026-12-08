@@ -28,10 +28,13 @@ fun ThemeScriptActionButton(
     shape: Shape = CircleShape,
     border: BorderStroke? = null,
     interactionSource: MutableInteractionSource? = null,
+    keepEnabledAppearance: Boolean = false,
     content: @Composable @UiComposable () -> Unit,
 ) {
     require(actionId in com.ai.assistance.operit.data.theme.script.ThemeScriptContract.actionButtonIds)
-    ThemeInteractionScope(actionId, interactionSource, enabled, selected) { source ->
+    // 转场只锁输入，不切换为脚本的禁用外观。
+    val appearanceEnabled = enabled || keepEnabledAppearance
+    ThemeInteractionScope(actionId, interactionSource, appearanceEnabled, selected) { source ->
         val style = themeSurface(actionId)
         Surface(
             onClick = onClick,
@@ -45,7 +48,7 @@ fun ThemeScriptActionButton(
             interactionSource = source,
         ) {
             Box(
-                Modifier.themeScriptDecoration(actionId, enabled = enabled, selected = selected,
+                Modifier.themeScriptDecoration(actionId, enabled = appearanceEnabled, selected = selected,
                     drawFill = false, drawStroke = false, originalShape = shape, drawElevation = false),
                 // 背景保持按钮尺寸；子项单独测量，避免 18dp 图标被撑到 36dp。
                 contentAlignment = Alignment.Center,

@@ -1,7 +1,5 @@
 package com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -10,7 +8,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -26,6 +23,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.ui.theme.script.ComposerMenuMotion
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptActionButton
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptIcon
 
@@ -34,21 +32,19 @@ internal enum class ComposerMenu { Attachment, Settings }
 @Composable
 internal fun ComposerMenuButton(
     menu: ComposerMenu,
-    expanded: Boolean,
-    anchorInScreen: MutableState<Offset>,
+    motion: ComposerMenuMotion,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     classic: Boolean = false,
+    otherMenu: ComposerMenuMotion? = null,
 ) {
     val attachment = menu == ComposerMenu.Attachment
     val actionId = if (attachment) "composer.attachment" else "composer.settings"
     val colors = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
-    val progress by animateFloatAsState(
-        targetValue = if (expanded) 1f else 0f,
-        animationSpec = tween(durationMillis = 170),
-        label = "composerMenuButton",
-    )
+    val expanded = motion.expanded
+    val progress by motion.buttonProgress
+    fun canClick() = motion.isSettled && otherMenu?.isSettled != false
     val closedColor = if (classic) colors.surfaceVariant else Color.Transparent
     val openColor = if (classic) lerp(closedColor, colors.primary, 0.18f) else colors.primary.copy(alpha = 0.14f)
     val outline = if (progress > 0f) {
@@ -82,16 +78,21 @@ internal fun ComposerMenuButton(
             modifier = Modifier
                 .size(if (attachment) 36.dp else 34.dp)
                 .onGloballyPositioned { coordinates ->
-                    anchorInScreen.value = coordinates.localToScreen(
+                    motion.anchorInScreen.value = coordinates.localToScreen(
                         Offset(coordinates.size.width / 2f, coordinates.size.height / 2f),
                     )
                 }
                 .semantics { selected = expanded },
             onClick = {
-                if (!expanded) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                onClick()
+                if (canClick()) {
+                    val opening = !motion.expanded
+                    onClick()
+                    if (opening) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
             },
+            enabled = canClick(),
             selected = expanded,
+            keepEnabledAppearance = true,
             color = lerp(closedColor, openColor, progress),
             border = outline,
         ) {

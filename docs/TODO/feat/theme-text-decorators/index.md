@@ -19,6 +19,8 @@ branch: feat/theme-text-decorators
 
 Compose 曲线采样的缩放峰值为 1.094，出现在约 160 毫秒。菜单定位的 6 项 JVM 回归通过，覆盖主题偏移、RTL、小窗口和位于面板外的缩放原点。共享按钮与面板已通过定向 Compose 编译和 D8 转换，完整 APK 的动效体验待设备验收。
 
+后续变更见[输入菜单转场门控](06-menu-transition-gate.md)和[正文局部文字渐变](07-text-color-gradient.md)。
+
 ## 验证记录
 
 - Kotlin 2.2.21 与 RE2/J 1.8 的定向 JVM 检查覆盖规则交集、Unicode、编译预算、取消、缓存、既有描边协议和编辑器补全，共 60 项通过。

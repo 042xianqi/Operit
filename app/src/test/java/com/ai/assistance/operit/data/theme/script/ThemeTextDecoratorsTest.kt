@@ -89,6 +89,56 @@ class ThemeTextDecoratorsTest {
         assertEquals("#123456", style.backgroundColor)
     }
 
+    @Test fun solidAndGradientCompeteForOneForegroundWithoutBreakingOtherStyles() {
+        val rules = decode(
+            rule("solid", match = """{"source":"abcdef","flags":""}"""),
+            rule("gradient", match = """{"source":"bcde","flags":""}""", style = """{"colorGradient":$linearGradient}""", priority = 1),
+            rule("background", match = """{"source":"c","flags":""}""", style = """{"backgroundColor":"#ABCDEF","weight":600}""", priority = 2),
+            rule("override", match = """{"source":"e","flags":""}""", style = """{"color":"#000055"}""", priority = 2),
+        )
+        val ranges = rules.match(MessageTextType.Ai, MessageTextBlock("abcdef"))
+        assertEquals(listOf(0, 1, 2, 3, 4, 5), ranges.map { it.start })
+        assertEquals(listOf("#123456", null, null, null, "#000055", "#123456"), ranges.map { it.style.color })
+        val gradient = ranges[1].style.colorGradient
+        assertEquals(listOf("#FF0000", "#0000FF"), gradient?.stops?.map { it.color })
+        assertEquals(listOf(null, gradient, gradient, gradient, null, null), ranges.map { it.style.colorGradient })
+        assertEquals(ranges[1].gradientMatch, ranges[2].gradientMatch)
+        assertEquals(ranges[2].gradientMatch, ranges[3].gradientMatch)
+        assertEquals("#ABCDEF", ranges[2].style.backgroundColor)
+        assertEquals(600, ranges[2].style.weight)
+    }
+
+    @Test fun adjacentGradientMatchesKeepTheirOwnBounds() {
+        val match = decode(rule("gradient", style = """{"colorGradient":$linearGradient}""")).match(
+            MessageTextType.Ai, MessageTextBlock("xxx"),
+        )
+        assertEquals(listOf(0 to 1, 1 to 2, 2 to 3), match.map { it.start to it.end })
+        assertEquals(3, match.mapNotNull { it.gradientMatch }.distinct().size)
+    }
+
+    @Test fun validatesGradientBoundsAndStopsAtTheDecoratorPath() {
+        val cases = listOf(
+            """{"color":"#000000","colorGradient":$linearGradient}""" to emptyList(),
+            """{"colorGradient":{}}""" to listOf("stops"),
+            """{"colorGradient":{"stops":[]}}""" to listOf("stops"),
+            """{"colorGradient":${linearGradient.replace("0,", "0.1,")}}""" to listOf("stops", "0", "offset"),
+            """{"colorGradient":${linearGradient.replace("1,", "0,")}}""" to listOf("stops", "1", "offset"),
+            """{"colorGradient":${linearGradient.replace("1,", "0.8,")}}""" to listOf("stops", "1", "offset"),
+            """{"colorGradient":${linearGradient.replace("#FF0000", "red")}}""" to listOf("stops", "0", "color"),
+            """{"colorGradient":${linearGradient.dropLast(1)},"end":{"x":0,"y":0}}}""" to listOf("end"),
+            """{"colorGradient":${linearGradient.dropLast(1)},"type":"radial","radius":0}}""" to listOf("radius"),
+        )
+        for ((style, path) in cases) {
+            val failure = assertThrows(ThemeContractException::class.java) { decode(rule("gradient", style = style)) }
+            assertEquals(listOf("gradient", "style", "colorGradient") + path, failure.path)
+        }
+        val valid = decode(rule("radial", style = """{"color":null,"colorGradient":${linearGradient.dropLast(1)},"type":"radial","radius":0.75}}""")).match(
+            MessageTextType.Ai, MessageTextBlock("x"),
+        ).single().style
+        assertEquals("radial", valid.colorGradient?.type)
+        assertEquals(0.75f, valid.colorGradient?.radius)
+    }
+
     @Test fun validatesMarkdownCombinationsWithIndexedFieldPaths() {
         val cases = mapOf(
             """{"anyOf":[]}""" to listOf("anyOf"),
@@ -199,6 +249,8 @@ class ThemeTextDecoratorsTest {
             )
         }
     }
+
+    private val linearGradient = """{"stops":[{"offset":0,"color":"#FF0000"},{"offset":1,"color":"#0000FF"}]}"""
 
     private fun decode(vararg rules: String) = ThemeTextDecorators.decode(rules.joinToString(",", "[", "]"), emptyMap())
 

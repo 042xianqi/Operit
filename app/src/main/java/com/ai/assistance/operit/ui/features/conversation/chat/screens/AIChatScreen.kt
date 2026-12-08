@@ -919,7 +919,7 @@ private fun ChatInputBottomBar(
     val userMessage by actualViewModel.userMessage.collectAsState()
     val chatHistory by actualViewModel.chatHistory.collectAsState()
     val attachments by actualViewModel.attachments.collectAsState()
-    val attachmentPanelState by actualViewModel.attachmentPanelState.collectAsState()
+    val attachmentPanelState = actualViewModel.attachmentPanelState
     val replyToMessage by actualViewModel.replyToMessage.collectAsState()
     val permissionLevel by actualViewModel.masterPermissionLevel.collectAsState()
     val isSummarizing by actualViewModel.isSummarizing.collectAsState()

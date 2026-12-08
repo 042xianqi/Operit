@@ -1,9 +1,11 @@
 package com.ai.assistance.operit.ui.features.conversation.chat.modules.input.classic
 
+import kotlinx.coroutines.flow.StateFlow
 import com.ai.assistance.operit.core.chat.attachment.ImageAttachmentEditTarget
 
 import com.ai.assistance.operit.ui.theme.script.text.themeTextStroke
 import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
+import com.ai.assistance.operit.ui.theme.script.rememberComposerMenuMotion
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptActionButton
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ChatInputRuntime
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.input.common.ChatProcessingStatusText
@@ -51,7 +53,6 @@ import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +60,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.voice.voiceMessageHoldGesture
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -139,8 +139,8 @@ fun ClassicChatInputSection(
     chatInputLiquidGlass: Boolean = false,
     chatInputWaterGlass: Boolean = false,
     modifier: Modifier = Modifier,
-    externalAttachmentPanelState: Boolean? = null,
-    onAttachmentPanelStateChange: ((Boolean) -> Unit)? = null,
+    externalAttachmentPanelState: StateFlow<Boolean>,
+    onAttachmentPanelStateChange: (Boolean) -> Unit,
     showInputProcessingStatus: Boolean = true,
     enableTools: Boolean = true,
     replyToMessage: ChatMessage? = null, // 回复目标消息
@@ -236,8 +236,8 @@ internal fun ClassicChatInputContent(
     chatInputLiquidGlass: Boolean = false,
     chatInputWaterGlass: Boolean = false,
     modifier: Modifier = Modifier,
-    externalAttachmentPanelState: Boolean? = null,
-    onAttachmentPanelStateChange: ((Boolean) -> Unit)? = null,
+    externalAttachmentPanelState: StateFlow<Boolean>,
+    onAttachmentPanelStateChange: (Boolean) -> Unit,
     showInputProcessingStatus: Boolean = true,
     enableTools: Boolean = true,
     replyToMessage: ChatMessage? = null, // 回复目标消息
@@ -320,30 +320,14 @@ internal fun ClassicChatInputContent(
     val sendButtonEnabled = isProcessing || canSendMessage || showVoiceRecordAction
 
 
-    val attachmentMenuAnchor = remember { mutableStateOf(Offset.Unspecified) }
+    val attachmentExpanded by externalAttachmentPanelState.collectAsState()
+    val attachmentMenu = rememberComposerMenuMotion(attachmentExpanded) { externalAttachmentPanelState.value }
 
-    // 控制附件面板的展开状态 - 使用外部状态或本地状态
-    val (showAttachmentPanel, setShowAttachmentPanel) =
-        androidx.compose.runtime.remember {
-            androidx.compose.runtime.mutableStateOf(
-                externalAttachmentPanelState ?: false
-            )
-        }
-
-    // 当外部状态变化时更新本地状态
-    androidx.compose.runtime.LaunchedEffect(externalAttachmentPanelState) {
-        externalAttachmentPanelState?.let { setShowAttachmentPanel(it) }
-    }
-
-    // 当本地状态改变时通知外部
-    androidx.compose.runtime.LaunchedEffect(showAttachmentPanel) {
-        onAttachmentPanelStateChange?.invoke(showAttachmentPanel)
-    }
     fun handleEnterSendAction() {
         if (!canSendMessage) return
         if (showQueueAction) {
             onQueueMessage()
-            setShowAttachmentPanel(false)
+            onAttachmentPanelStateChange(false)
             return
         }
         if (isOverTokenLimit) {
@@ -351,7 +335,7 @@ internal fun ClassicChatInputContent(
             return
         }
         onSendMessage()
-        setShowAttachmentPanel(false)
+        onAttachmentPanelStateChange(false)
     }
 
     val hasTransparentBackground = chatInputOpacity?.let { it < 1f } ?: chatInputTransparent
@@ -719,9 +703,8 @@ internal fun ClassicChatInputContent(
 
                 ComposerMenuButton(
                     menu = ComposerMenu.Attachment,
-                    expanded = showAttachmentPanel,
-                    anchorInScreen = attachmentMenuAnchor,
-                    onClick = { setShowAttachmentPanel(!showAttachmentPanel) },
+                    motion = attachmentMenu,
+                    onClick = { onAttachmentPanelStateChange(!attachmentMenu.expanded) },
                     classic = true,
                 )
 
@@ -745,7 +728,7 @@ internal fun ClassicChatInputContent(
                                 onCancelMessage()
                             showQueueAction -> {
                                 onQueueMessage()
-                                setShowAttachmentPanel(false)
+                                onAttachmentPanelStateChange(false)
                             }
 
                             showVoiceRecordAction -> Unit
@@ -756,9 +739,7 @@ internal fun ClassicChatInputContent(
                                 } else {
                                     onSendMessage()
                                     // 发送消息后关闭附件面板
-                                    setShowAttachmentPanel(
-                                        false
-                                    )
+                                    onAttachmentPanelStateChange(false)
                                 }
                             }
 
@@ -848,8 +829,8 @@ internal fun ClassicChatInputContent(
             }
 
             AttachmentSelector(
-                visible = showAttachmentPanel,
-                placement = AttachmentMenuPlacement.Inline(attachmentMenuAnchor),
+                menuMotion = attachmentMenu,
+                placement = AttachmentMenuPlacement.Inline,
                 onContinueGeneration = onContinueGeneration,
                 continueGenerationEnabled = continueGenerationEnabled && !isProcessing,
                 onAttachImage = { filePath ->
@@ -867,7 +848,7 @@ internal fun ClassicChatInputContent(
                 onAttachMemory = onAttachMemory,
                 onAttachPackage = onAttachPackage,
                 onTakePhoto = onTakePhoto,
-                onDismiss = { setShowAttachmentPanel(false) }
+                onDismiss = { onAttachmentPanelStateChange(false) }
             )
 
             if (showFullscreenInput.value) {

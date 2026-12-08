@@ -9,9 +9,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.AnnotatedString
@@ -94,13 +93,15 @@ internal fun ThemeUserMessageText(text: String, color: Color, style: TextStyle, 
     val inheritedStroke = targetTextStroke(LocalThemeTextStroke.current, targets)
     val hasLocalStroke = ranges.any { it.style.stroke != null }
     val hasBackground = ranges.any { it.style.backgroundColor != null }
-    val layerBackground = hasBackground && (hasLocalStroke || inheritedStroke != null)
+    val hasOutline = hasLocalStroke || inheritedStroke != null
+    val layerBackground = hasBackground && hasOutline
+    val gradients = remember(ranges) { ranges.gradientRanges() }
     val fill = remember(text, ranges, resolvedStyle.fontSize, resolvedStyle.textDecoration, layerBackground, theme.images) {
         buildAnnotatedString {
             append(text)
             for ((start, end, decoration) in ranges) {
                 addStyle(SpanStyle(
-                    color = decoration.color?.let(::themeColor) ?: Color.Unspecified,
+                    color = if (decoration.colorGradient != null) Color.Transparent else decoration.color?.let(::themeColor) ?: Color.Unspecified,
                     background = if (layerBackground) Color.Unspecified else decoration.backgroundColor?.let(::themeColor) ?: Color.Unspecified,
                     textDecoration = messageTextLines(resolvedStyle.textDecoration, decoration.underline, decoration.strikethrough),
                     fontFamily = decoration.family?.let { composeFontFamily(it, theme.images) },
@@ -114,61 +115,59 @@ internal fun ThemeUserMessageText(text: String, color: Color, style: TextStyle, 
             }
         }
     }
-    if (!hasLocalStroke && !layerBackground) {
+    if (!hasLocalStroke && !layerBackground && gradients.isEmpty()) {
         ThemeText(fill, modifier = modifier, color = color, style = style)
         return
     }
 
-    // 使用填充文字的约束与度量画逐范围描边，复制、无障碍与布局沿用原有文字组件。
+    // 使用同一排版结果确定各绘制层，原 Text 仍处理复制、无障碍和选择。
     val measurer = rememberTextMeasurer(cacheSize = 0)
     var measured by remember(fill) { mutableStateOf<TextLayoutResult?>(null) }
-    val layout = measured
-    val background = remember(layout, ranges, layerBackground, measurer) {
-        if (layout == null || !layerBackground) null else {
-            val backgroundText = buildAnnotatedString {
-                append(fill)
-                addStyle(SpanStyle(color = Color.Transparent, textDecoration = TextDecoration.None), 0, fill.length)
-                for ((start, end, decoration) in ranges) {
-                    val backgroundColor = decoration.backgroundColor ?: continue
-                    addStyle(SpanStyle(background = themeColor(backgroundColor)), start, end)
+    androidx.compose.material3.Text(
+        fill,
+        color = Color.Unspecified,
+        style = resolvedStyle,
+        onTextLayout = { measured = it },
+        modifier = modifier.drawWithCache {
+            val layout = measured
+            val background = if (layout != null && layerBackground) {
+                val backgroundText = buildAnnotatedString {
+                    append(fill)
+                    addStyle(SpanStyle(color = Color.Transparent, textDecoration = TextDecoration.None), 0, fill.length)
+                    for ((start, end, decoration) in ranges) {
+                        val backgroundColor = decoration.backgroundColor ?: continue
+                        addStyle(SpanStyle(background = themeColor(backgroundColor)), start, end)
+                    }
                 }
-            }
-            measurer.measureMessageLayer(backgroundText, layout)
-        }
-    }
-    val outline = remember(layout, ranges, inheritedStroke, measurer) {
-        layout?.let { base ->
-            val input = base.layoutInput
-            val outlineText = buildAnnotatedString {
-                append(fill)
-                if (fill.isNotEmpty()) {
+                measurer.measureMessageLayer(backgroundText, layout)
+            } else null
+            val outline = if (layout != null && hasOutline) {
+                val input = layout.layoutInput
+                val outlineText = buildAnnotatedString {
+                    append(fill)
                     val colorOrClear = inheritedStroke?.color ?: Color.Transparent
                     val defaultDrawStyle = inheritedStroke?.let { Stroke(with(input.density) { it.widthDp.dp.toPx() } * 2f, join = StrokeJoin.Round) }
                     addStyle(SpanStyle(color = colorOrClear, drawStyle = defaultDrawStyle, textDecoration = TextDecoration.None), 0, fill.length)
+                    for ((start, end, decoration) in ranges) {
+                        val stroke = decoration.stroke ?: continue
+                        val strokeColor = if (stroke.width > 0f) themeColor(stroke.color) else Color.Transparent
+                        addStyle(SpanStyle(color = strokeColor, drawStyle = Stroke(with(input.density) { stroke.width.dp.toPx() } * 2f,
+                            join = StrokeJoin.Round)), start, end)
+                    }
                 }
-                for ((start, end, decoration) in ranges) {
-                    val stroke = decoration.stroke ?: continue
-                    val strokeColor = if (stroke.width > 0f) themeColor(stroke.color) else Color.Transparent
-                    addStyle(SpanStyle(color = strokeColor, drawStyle = Stroke(with(input.density) { stroke.width.dp.toPx() } * 2f,
-                        join = StrokeJoin.Round)), start, end)
-                }
+                measurer.measureMessageLayer(outlineText, layout)
+            } else null
+            val gradientFill = if (layout != null && gradients.isNotEmpty()) {
+                measurer.measureGradientLayer(fill, layout, gradients)
+            } else null
+            onDrawWithContent {
+                background?.let { drawText(it) }
+                outline?.let { drawText(it) }
+                drawContent()
+                gradientFill?.let { drawText(it) }
             }
-            measurer.measureMessageLayer(outlineText, base)
-        }
-    }
-    androidx.compose.material3.Text(fill, color = Color.Unspecified, style = resolvedStyle, onTextLayout = { measured = it },
-        modifier = modifier.drawWithContent {
-            background?.let { drawText(it) }
-            outline?.let { drawText(it) }
-            drawContent()
-        })
-}
-
-private fun TextMeasurer.measureMessageLayer(text: AnnotatedString, layout: TextLayoutResult): TextLayoutResult {
-    val input = layout.layoutInput
-    return measure(text, style = input.style.copy(shadow = Shadow.None, background = Color.Transparent),
-        overflow = input.overflow, maxLines = input.maxLines, softWrap = input.softWrap, density = input.density,
-        layoutDirection = input.layoutDirection, fontFamilyResolver = input.fontFamilyResolver, constraints = input.constraints)
+        },
+    )
 }
 
 internal fun messageTextLines(base: TextDecoration?, underline: Boolean?, strikethrough: Boolean?): TextDecoration? {

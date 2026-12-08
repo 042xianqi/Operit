@@ -1,11 +1,6 @@
 package com.ai.assistance.operit.ui.theme.script
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -16,24 +11,13 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 
-private const val ComposerMenuStartScale = 0.01f
-
 /** 面板按原尺寸布局，缩放层以宿主按钮为原点。 */
 @Composable
 internal fun ComposerMenuEntrance(
-    anchorInScreen: State<Offset>,
-    expanded: Boolean = true,
+    motion: ComposerMenuMotion,
     content: @Composable () -> Unit,
 ) {
     val panelInScreen = remember { mutableStateOf(Offset.Unspecified) }
-    val scale = remember { Animatable(ComposerMenuStartScale) }
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            scale.animateTo(1f, spring(dampingRatio = 0.60f, stiffness = 600f))
-        } else {
-            scale.animateTo(ComposerMenuStartScale, tween(durationMillis = 150))
-        }
-    }
     Layout(
         modifier = Modifier.onGloballyPositioned { panelInScreen.value = it.positionOnScreen() },
         content = content,
@@ -42,11 +26,11 @@ internal fun ComposerMenuEntrance(
         layout(panel.width, panel.height) {
             // 读取未缩放的外层坐标，动画中的面板位置不会反向改变原点。
             panel.placeWithLayer(0, 0) {
-                val zoom = scale.value
+                val zoom = motion.panelScale.value
                 scaleX = zoom
                 scaleY = zoom
                 alpha = ((zoom - ComposerMenuStartScale) / 0.56f).coerceIn(0f, 1f)
-                transformOrigin = composerMenuTransformOrigin(anchorInScreen.value, panelInScreen.value, size.width, size.height)
+                transformOrigin = composerMenuTransformOrigin(motion.anchorInScreen.value, panelInScreen.value, size.width, size.height)
             }
         }
     }

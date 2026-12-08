@@ -54,7 +54,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,7 +63,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -82,6 +80,8 @@ import androidx.core.content.FileProvider
 import com.ai.assistance.operit.R
 import com.ai.assistance.operit.ui.common.oktoast.OKToast
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.attachments.images.ChatImagePickerDialog
+import com.ai.assistance.operit.ui.theme.script.ComposerMenuMotion
+import com.ai.assistance.operit.ui.theme.script.composerMenuInputGate
 import com.ai.assistance.operit.ui.theme.script.ComposerMenuEntrance
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptPopupHost
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptPopupPanel
@@ -90,11 +90,10 @@ import kotlinx.coroutines.launch
 import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 
 internal sealed interface AttachmentMenuPlacement {
-    data class Inline(val anchorInScreen: State<Offset>) : AttachmentMenuPlacement
+    data object Inline : AttachmentMenuPlacement
 
     data class Popup(
         val containerColor: Color,
-        val anchorInScreen: State<Offset>? = null,
         val embedded: Boolean = false,
     ) : AttachmentMenuPlacement
 }
@@ -103,7 +102,7 @@ private enum class AttachmentMenuPage { Home, DeviceContext, Packages }
 
 @Composable
 internal fun AttachmentSelector(
-    visible: Boolean,
+    menuMotion: ComposerMenuMotion,
     placement: AttachmentMenuPlacement,
     onContinueGeneration: () -> Unit,
     continueGenerationEnabled: Boolean,
@@ -118,7 +117,7 @@ internal fun AttachmentSelector(
     onTakePhoto: (Uri) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    if (!visible && placement is AttachmentMenuPlacement.Popup) return
+    if (placement is AttachmentMenuPlacement.Popup && !menuMotion.mounted) return
 
     var page by remember { mutableStateOf(AttachmentMenuPage.Home) }
     var showImagePicker by remember { mutableStateOf(false) }
@@ -133,7 +132,9 @@ internal fun AttachmentSelector(
         }
     }
     val onBack: () -> Unit = {
-        if (page == AttachmentMenuPage.Home) onDismiss() else page = AttachmentMenuPage.Home
+        if (menuMotion.isInteractive) {
+            if (page == AttachmentMenuPage.Home) onDismiss() else page = AttachmentMenuPage.Home
+        }
     }
     val menuContent: @Composable () -> Unit = {
         when (page) {
@@ -183,20 +184,20 @@ internal fun AttachmentSelector(
     }
 
     when (placement) {
-        is AttachmentMenuPlacement.Inline -> {
-            BackHandler(enabled = visible, onBack = onBack)
-            LaunchedEffect(visible) {
-                if (visible) page = AttachmentMenuPage.Home
+        AttachmentMenuPlacement.Inline -> {
+            BackHandler(enabled = menuMotion.mounted, onBack = onBack)
+            LaunchedEffect(menuMotion.expanded) {
+                if (menuMotion.expanded) page = AttachmentMenuPage.Home
             }
             // 经典布局保留输入区占位过渡，弹性缩放作用于绘制层。
-            AnimatedVisibility(
-                visible = visible,
+            menuMotion.transition.AnimatedVisibility(
+                visible = { it },
                 enter = expandVertically(tween(200), expandFrom = Alignment.Bottom, clip = false),
                 exit = shrinkVertically(tween(200), shrinkTowards = Alignment.Bottom, clip = false) + fadeOut(),
             ) {
-                ComposerMenuEntrance(placement.anchorInScreen, expanded = visible) {
+                ComposerMenuEntrance(menuMotion) {
                     Surface(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).composerMenuInputGate(menuMotion),
                         color = MaterialTheme.colorScheme.surface,
                         shadowElevation = 1.dp,
                         shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
@@ -206,14 +207,14 @@ internal fun AttachmentSelector(
             }
         }
         is AttachmentMenuPlacement.Popup -> ThemeScriptPopupHost(embedded = placement.embedded, onDismiss = onBack) {
-            Box(Modifier.fillMaxSize().imePadding()) {
+            Box(Modifier.fillMaxSize().imePadding().composerMenuInputGate(menuMotion)) {
                 // 面板在遮罩上方，背景点击关闭菜单，子页返回只改变面板内容。
                 Spacer(
                     Modifier.matchParentSize()
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClick = onDismiss,
+                            onClick = { if (menuMotion.isInteractive) onDismiss() },
                         )
                         .clearAndSetSemantics {},
                 )
@@ -222,7 +223,7 @@ internal fun AttachmentSelector(
                     containerColor = placement.containerColor,
                     // 保留面板空白区域的命中，触摸事件仍能到达行和搜索框。
                     modifier = Modifier.width(272.dp).heightIn(max = 320.dp).pointerInput(Unit) {},
-                    anchorInScreen = placement.anchorInScreen,
+                    menuMotion = menuMotion,
                     defaultShape = RoundedCornerShape(14.dp),
                     content = menuContent,
                 )

@@ -5,10 +5,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.Layout
@@ -24,7 +22,7 @@ internal fun ThemeScriptPopupPanel(
     surfaceId: String,
     containerColor: Color,
     modifier: Modifier = Modifier,
-    anchorInScreen: State<Offset>? = null,
+    menuMotion: ComposerMenuMotion? = null,
     defaultShape: Shape = RoundedCornerShape(8.dp),
     content: @Composable () -> Unit,
 ) {
@@ -53,8 +51,8 @@ internal fun ThemeScriptPopupPanel(
     Layout(
         modifier = Modifier.fillMaxSize(),
         content = {
-            if (anchorInScreen == null) panelContent()
-            else ComposerMenuEntrance(anchorInScreen, content = panelContent)
+            if (menuMotion == null) panelContent()
+            else ComposerMenuEntrance(menuMotion, content = panelContent)
         },
     ) { measurables, constraints ->
         val window = IntSize(constraints.maxWidth, constraints.maxHeight)

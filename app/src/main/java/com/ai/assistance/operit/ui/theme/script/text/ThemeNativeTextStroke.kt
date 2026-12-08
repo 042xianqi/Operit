@@ -31,6 +31,7 @@ private data class StrokeLayoutKey(val layout: StaticLayout, val width: Float, v
 private val strokeLayouts = LruCache<StrokeLayoutKey, StaticLayout>(32)
 private data class BackgroundLayouts(val background: StaticLayout, val fill: StaticLayout)
 private val backgroundLayouts = LruCache<StaticLayout, BackgroundLayouts>(16)
+private val gradientLayouts = LruCache<StaticLayout, StaticLayout>(16)
 
 /** 行内图片保留测量位置，文字轮廓这一遍不重复绘制图片。 */
 private class OutlinePlaceholder(private val original: ReplacementSpan) : ReplacementSpan() {
@@ -139,7 +140,10 @@ fun DrawScope.drawThemeTextLayout(layout: StaticLayout, canvas: android.graphics
     val text = layout.text as? Spanned
     val hasLocalOutline = text != null && text.isNotEmpty() &&
         (text.nextSpanTransition(0, text.length + 1, MessageTextOutlineSpan::class.java) <= text.length)
-    val layers = if (text != null && (hasLocalOutline || textStroke != null)) layeredBackground(layout, text) else null
+    val hasGradients = text != null &&
+        text.nextSpanTransition(0, text.length + 1, MessageTextGradientSpan::class.java) <= text.length
+    // 原生文字的背景和字形共用 Paint；先独立绘制底色，避免文字 Shader 给底色上色。
+    val layers = if (text != null && (hasLocalOutline || textStroke != null || hasGradients)) layeredBackground(layout, text) else null
     layers?.background?.draw(canvas)
     if (hasLocalOutline) {
         outlineLayout(layout, textStroke?.widthDp?.dp?.toPx() ?: 0f, textStroke?.color?.let { it.toArgb() } ?: 0).draw(canvas)
@@ -149,7 +153,13 @@ fun DrawScope.drawThemeTextLayout(layout: StaticLayout, canvas: android.graphics
             outlineLayout(layout, width).draw(canvas)
         }
     }
-    (layers?.fill ?: layout).draw(canvas)
+    val fill = layers?.fill ?: layout
+    val coloredFill = if (hasGradients) {
+        gradientLayouts.get(fill) ?: fill.withText(fill.gradientFillText(fill.text as Spanned), fill.paint).also {
+            gradientLayouts.put(fill, it)
+        }
+    } else fill
+    coloredFill.draw(canvas)
 }
 
 fun drawThemeNativeText(canvas: android.graphics.Canvas, text: String, x: Float, y: Float, paint: Paint,

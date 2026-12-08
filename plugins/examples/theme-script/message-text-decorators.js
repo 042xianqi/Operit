@@ -5,8 +5,18 @@ const message = {
     textDecorators({ mode }) {
         const dialogue = /“[^”\r\n]+”|「[^」\r\n]+」|"[^"\r\n]+"/;
         const color = mode === "dark" ? "#90CAF9" : "#1B4A8D";
+        /** @type {import("./oktheme").Gradient} */
+        const colorGradient = {
+            type: "linear",
+            stops: [
+                { offset: 0, color },
+                { offset: 1, color: mode === "dark" ? "#E3B7FF" : "#513186" },
+            ],
+            start: { x: 0, y: 0 },
+            end: { x: 1, y: 0 },
+        };
         return [
-            { name: "user_dialogue", type: "userMessage", match: dialogue, style: { color } },
+            { name: "user_dialogue", type: "userMessage", match: dialogue, style: { colorGradient } },
             {
                 name: "ai_aside",
                 type: "aiMessage",
@@ -29,7 +39,7 @@ const message = {
                 name: "ai_dialogue",
                 type: "aiMessage",
                 match: dialogue,
-                style: { color, weight: 600 },
+                style: { colorGradient, weight: 600 },
                 priority: 10,
             },
         ];

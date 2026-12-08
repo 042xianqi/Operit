@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.ui.features.conversation.chat.modules.input.agent
 
+import kotlinx.coroutines.flow.StateFlow
 import com.ai.assistance.operit.core.chat.attachment.ImageAttachmentEditTarget
 
 import com.ai.assistance.operit.ui.theme.script.text.themeTextStroke
@@ -13,6 +14,9 @@ import com.ai.assistance.operit.ui.theme.script.themeScriptDecoration
 import com.ai.assistance.operit.ui.theme.script.themeScriptTextStyle
 import com.ai.assistance.operit.ui.theme.script.themeScriptInputPlaceholder
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptIcon
+import com.ai.assistance.operit.ui.theme.script.ComposerMenuMotion
+import com.ai.assistance.operit.ui.theme.script.composerMenuInputGate
+import com.ai.assistance.operit.ui.theme.script.rememberComposerMenuMotion
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptPopupPanel
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptPopupHost
 import com.ai.assistance.operit.ui.theme.script.themeScriptShape
@@ -80,7 +84,6 @@ import com.ai.assistance.operit.ui.theme.script.text.ThemeText as Text
 import com.ai.assistance.operit.ui.theme.script.ThemeScriptTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -215,8 +218,8 @@ fun AgentChatInputSection(
     chatInputLiquidGlass: Boolean = false,
     chatInputWaterGlass: Boolean = false,
     modifier: Modifier = Modifier,
-    externalAttachmentPanelState: Boolean? = null,
-    onAttachmentPanelStateChange: ((Boolean) -> Unit)? = null,
+    externalAttachmentPanelState: StateFlow<Boolean>,
+    onAttachmentPanelStateChange: (Boolean) -> Unit,
     showInputProcessingStatus: Boolean = true,
     enableTools: Boolean = true,
     replyToMessage: ChatMessage? = null,
@@ -368,8 +371,8 @@ internal fun AgentChatInputContent(
     chatInputLiquidGlass: Boolean = false,
     chatInputWaterGlass: Boolean = false,
     modifier: Modifier = Modifier,
-    externalAttachmentPanelState: Boolean? = null,
-    onAttachmentPanelStateChange: ((Boolean) -> Unit)? = null,
+    externalAttachmentPanelState: StateFlow<Boolean>,
+    onAttachmentPanelStateChange: (Boolean) -> Unit,
     showInputProcessingStatus: Boolean = true,
     enableTools: Boolean = true,
     replyToMessage: ChatMessage? = null,
@@ -414,8 +417,7 @@ internal fun AgentChatInputContent(
     val showFullscreenInput = remember { mutableStateOf(false) }
     val showModelSelectorPopup = remember { mutableStateOf(false) }
     val showExtraSettingsPopup = remember { mutableStateOf(false) }
-    val settingsMenuAnchor = remember { mutableStateOf(Offset.Unspecified) }
-    val attachmentMenuAnchor = remember { mutableStateOf(Offset.Unspecified) }
+    val settingsMenu = rememberComposerMenuMotion(showExtraSettingsPopup.value) { showExtraSettingsPopup.value }
     var showContextUsageDialog by remember { mutableStateOf(false) }
     if (showContextUsageDialog) {
         runtime.contextUsageDialog { showContextUsageDialog = false }
@@ -639,22 +641,14 @@ internal fun AgentChatInputContent(
     }
 
 
-    val (showAttachmentPanel, setShowAttachmentPanel) =
-        remember { mutableStateOf(externalAttachmentPanelState ?: false) }
-
-    LaunchedEffect(externalAttachmentPanelState) {
-        externalAttachmentPanelState?.let { setShowAttachmentPanel(it) }
-    }
-
-    LaunchedEffect(showAttachmentPanel) {
-        onAttachmentPanelStateChange?.invoke(showAttachmentPanel)
-    }
+    val attachmentExpanded by externalAttachmentPanelState.collectAsState()
+    val attachmentMenu = rememberComposerMenuMotion(attachmentExpanded) { externalAttachmentPanelState.value }
 
     fun handleEnterSendAction() {
         if (!canSendMessage) return
         if (showQueueAction) {
             onQueueMessage()
-            setShowAttachmentPanel(false)
+            onAttachmentPanelStateChange(false)
             return
         }
         if (isOverTokenLimit) {
@@ -662,7 +656,7 @@ internal fun AgentChatInputContent(
             return
         }
         onSendMessage()
-        setShowAttachmentPanel(false)
+        onAttachmentPanelStateChange(false)
     }
     val onEnterToSendKeyEvent: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { keyEvent ->
         if (!enableEnterToSend) {
@@ -748,20 +742,22 @@ internal fun AgentChatInputContent(
         }
     }
 
-    val onModelSelectorClick = {
-        showExtraSettingsPopup.value = false
-        showModelSelectorPopup.value = !showModelSelectorPopup.value
+    val onModelSelectorClick: () -> Unit = {
+        if (settingsMenu.isSettled && attachmentMenu.isSettled) {
+            showExtraSettingsPopup.value = false
+            showModelSelectorPopup.value = !showModelSelectorPopup.value
+        }
     }
 
     val onToggleSettingsMenu = {
         showModelSelectorPopup.value = false
-        setShowAttachmentPanel(false)
+        onAttachmentPanelStateChange(false)
         showExtraSettingsPopup.value = !showExtraSettingsPopup.value
     }
     val onToggleAttachmentMenu = {
         showModelSelectorPopup.value = false
         showExtraSettingsPopup.value = false
-        setShowAttachmentPanel(!showAttachmentPanel)
+        onAttachmentPanelStateChange(!attachmentMenu.expanded)
     }
 
     val onSelectMemory: (String) -> Unit = { selectedId ->
@@ -1136,16 +1132,16 @@ internal fun AgentChatInputContent(
 
                         ComposerMenuButton(
                             menu = ComposerMenu.Settings,
-                            expanded = showExtraSettingsPopup.value,
-                            anchorInScreen = settingsMenuAnchor,
+                            motion = settingsMenu,
+                            otherMenu = attachmentMenu,
                             onClick = onToggleSettingsMenu,
                             modifier = Modifier.padding(start = 6.dp),
                         )
 
                         ComposerMenuButton(
                             menu = ComposerMenu.Attachment,
-                            expanded = showAttachmentPanel,
-                            anchorInScreen = attachmentMenuAnchor,
+                            motion = attachmentMenu,
+                            otherMenu = settingsMenu,
                             onClick = onToggleAttachmentMenu,
                             modifier = Modifier.padding(start = 8.dp),
                         )
@@ -1210,7 +1206,7 @@ internal fun AgentChatInputContent(
                                         showCancelAction -> onCancelMessage()
                                         showQueueAction -> {
                                             onQueueMessage()
-                                            setShowAttachmentPanel(false)
+                                            onAttachmentPanelStateChange(false)
                                         }
                                         showVoiceRecordAction -> Unit
                                         canSendMessage -> {
@@ -1218,7 +1214,7 @@ internal fun AgentChatInputContent(
                                                 showTokenLimitDialog.value = true
                                             } else {
                                                 onSendMessage()
-                                                setShowAttachmentPanel(false)
+                                                onAttachmentPanelStateChange(false)
                                             }
                                         }
                                     }
@@ -1414,16 +1410,16 @@ internal fun AgentChatInputContent(
 
                             ComposerMenuButton(
                                 menu = ComposerMenu.Settings,
-                                expanded = showExtraSettingsPopup.value,
-                                anchorInScreen = settingsMenuAnchor,
+                                motion = settingsMenu,
+                                otherMenu = attachmentMenu,
                                 onClick = onToggleSettingsMenu,
                                 modifier = Modifier.padding(start = 6.dp),
                             )
 
                             ComposerMenuButton(
                                 menu = ComposerMenu.Attachment,
-                                expanded = showAttachmentPanel,
-                                anchorInScreen = attachmentMenuAnchor,
+                                motion = attachmentMenu,
+                                otherMenu = settingsMenu,
                                 onClick = onToggleAttachmentMenu,
                                 modifier = Modifier.padding(start = 8.dp),
                             )
@@ -1488,7 +1484,7 @@ internal fun AgentChatInputContent(
                                             showCancelAction -> onCancelMessage()
                                             showQueueAction -> {
                                                 onQueueMessage()
-                                                setShowAttachmentPanel(false)
+                                                onAttachmentPanelStateChange(false)
                                             }
                                             showVoiceRecordAction -> Unit
                                             canSendMessage -> {
@@ -1496,7 +1492,7 @@ internal fun AgentChatInputContent(
                                                     showTokenLimitDialog.value = true
                                                 } else {
                                                     onSendMessage()
-                                                    setShowAttachmentPanel(false)
+                                                    onAttachmentPanelStateChange(false)
                                                 }
                                             }
                                         }
@@ -1566,8 +1562,7 @@ internal fun AgentChatInputContent(
             )
 
             AgentExtraSettingsPopup(
-                visible = showExtraSettingsPopup.value,
-                anchorInScreen = settingsMenuAnchor,
+                menuMotion = settingsMenu,
                 runtime = runtime,
                 onContextUsageClick = {
                     showExtraSettingsPopup.value = false
@@ -1605,8 +1600,8 @@ internal fun AgentChatInputContent(
             )
 
             AttachmentSelector(
-                visible = showAttachmentPanel,
-                placement = AttachmentMenuPlacement.Popup(popupContainerColor, attachmentMenuAnchor),
+                menuMotion = attachmentMenu,
+                placement = AttachmentMenuPlacement.Popup(popupContainerColor),
                 onContinueGeneration = onContinueGeneration,
                 continueGenerationEnabled = continueGenerationEnabled && !isProcessing,
                 onAttachImage = { filePath -> onAttachmentRequest(filePath) },
@@ -1620,7 +1615,7 @@ internal fun AgentChatInputContent(
                 onAttachMemory = onAttachMemory,
                 onAttachPackage = onAttachPackage,
                 onTakePhoto = onTakePhoto,
-                onDismiss = { setShowAttachmentPanel(false) },
+                onDismiss = { onAttachmentPanelStateChange(false) },
             )
 
             if (showFullscreenInput.value) {
@@ -2136,7 +2131,7 @@ private fun AgentModelSelectorItem(
 
 @Composable
 internal fun AgentExtraSettingsPopup(
-    visible: Boolean,
+    menuMotion: ComposerMenuMotion,
     runtime: ChatInputRuntime,
     onContextUsageClick: () -> Unit,
     popupContainerColor: Color,
@@ -2165,10 +2160,10 @@ internal fun AgentExtraSettingsPopup(
     onNavigateToPackageManager: () -> Unit,
     onManualMemoryUpdate: () -> Unit,
     embedded: Boolean = false,
-    anchorInScreen: State<Offset>? = null,
     onDismiss: () -> Unit,
 ) {
-    if (!visible) return
+    if (!menuMotion.mounted) return
+    val dismissFromBackdrop: () -> Unit = { if (menuMotion.isInteractive) onDismiss() }
 
     var showMemoryDropdown by remember { mutableStateOf(false) }
     var showToolPermissionDropdown by remember { mutableStateOf(false) }
@@ -2206,21 +2201,22 @@ internal fun AgentExtraSettingsPopup(
         )
     }
 
-    ThemeScriptPopupHost(embedded = embedded, onDismiss = onDismiss) {
+    ThemeScriptPopupHost(embedded = embedded, onDismiss = dismissFromBackdrop) {
         Box(
             modifier =
                 Modifier
                     .fillMaxSize()
+                    .composerMenuInputGate(menuMotion)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = onDismiss,
+                        onClick = dismissFromBackdrop,
                     ),
             contentAlignment = Alignment.BottomEnd,
         ) {
             ThemeScriptPopupPanel(
                 surfaceId = "chatSettingsMenu",
-                anchorInScreen = anchorInScreen,
+                menuMotion = menuMotion,
                 containerColor = popupContainerColor,
                 modifier =
                     Modifier

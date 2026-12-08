@@ -60,6 +60,9 @@ internal fun decorateNativeMessageText(
             result.setSpan(MessageTextOutlineSpan(with(density) { it.width.dp.toPx() }, themeColor(it.color).toArgb()), start, end, flags)
         }
     }
+    for ((start, end, gradient) in decorations.gradientRanges()) {
+        result.setSpan(MessageTextGradientSpan(gradient), start, end, flags)
+    }
     return result
 }
 

@@ -1,5 +1,6 @@
 package com.ai.assistance.operit.ui.features.management.settings.screens.theme.studio
 
+import com.ai.assistance.operit.ui.theme.script.rememberComposerMenuMotion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,7 +40,7 @@ internal fun StudioChatPopupPreview(state: ThemeStudioState) {
     )
     when (state.target.id) {
         "attachmentMenu" -> AttachmentSelector(
-            visible = true,
+            menuMotion = rememberComposerMenuMotion(expanded = true, initiallyExpanded = true),
             placement = AttachmentMenuPlacement.Popup(color, embedded = true),
             onContinueGeneration = {},
             continueGenerationEnabled = false,
@@ -101,7 +102,7 @@ private fun StudioSettingsPopupPreview(color: Color) {
         profiles = preferences.memorySpaceListFlow.first().map { preferences.getMemorySpaceFlow(it).first() }
     }
     AgentExtraSettingsPopup(
-        visible = true,
+        menuMotion = rememberComposerMenuMotion(expanded = true, initiallyExpanded = true),
         runtime = rememberStudioChatInputRuntime(),
         onContextUsageClick = {},
         popupContainerColor = color,
