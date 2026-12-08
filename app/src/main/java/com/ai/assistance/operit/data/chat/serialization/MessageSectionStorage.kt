@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -21,16 +22,8 @@ object MessageSectionStorage {
 
     fun encode(sections: List<MessageSection>): String = json.encodeToString(sections)
 
-    internal fun encodeForDatabase(sections: List<MessageSection>): String {
-        if (sections.size <= 1) return encode(sections.map(::compactToolResult))
-
-        // 逐片段限制序列化器的临时数组大小，再按实际长度一次分配拼接缓冲区。
-        val encoded = sections.map { json.encodeToString(compactToolResult(it)) }
-        val length = encoded.sumOf { it.length } + encoded.size + 1
-        return buildString(length) {
-            encoded.joinTo(this, separator = ",", prefix = "[", postfix = "]")
-        }
-    }
+    internal fun encodeForDatabase(sections: List<MessageSection>): String =
+        encodeExactSectionJson(json.encodeToJsonElement(sections.map(::compactToolResult)))
 
     private fun compactToolResult(section: MessageSection): MessageSection {
         if (section !is MessageSection.ToolResult || section.content.isEmpty()) return section

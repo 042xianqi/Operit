@@ -19,3 +19,5 @@ branch: fix/chat-history-write-memory
 - 两组合成消息各包含 70 个约 64,000 字符的工具结果，分别采用含转义的 ASCII 文本和含 emoji 的中文文本。以 `43e97e844` 为基线，从定稿快照到生成数据库实体的单次 JVM 线程分配分别由约 258 MiB 降至 85 MiB、由约 237 MiB 降至 86 MiB。普通消息及候选读回后正文一致，搜索文本的摘要一致。
 - 同一组回放将 JVM 堆限制为 192 MiB 时，基线在候选的 JSON 字符数组扩容处耗尽堆，修复版完成普通消息及候选的读写回放。
 - `ChatHistoryWriteRoomTest` 在 Android Room 中经由 `ChatHistoryManager.updateMessage` 重复覆盖长旧记录和已选候选，检查行标识、顺序、候选选中状态和逐字读回。完整 Android 构建、Room 编译及设备回归待执行。
+
+- [不扩容地写入数据库片段数组](02-encode-section-array-without-growing-buffer.md)
