@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
-import android.util.Base64
 import android.view.MotionEvent
 import android.webkit.WebView
 import androidx.compose.foundation.Image
@@ -35,17 +34,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.ai.assistance.operit.R
-import com.ai.assistance.operit.core.tools.runtime.AIToolHandler
-import com.ai.assistance.operit.core.tools.BinaryFileContentData
-import com.ai.assistance.operit.core.tools.protocol.AITool
-import com.ai.assistance.operit.core.tools.protocol.ToolParameter
+import com.ai.assistance.operit.core.files.transfer.BinaryFileIo
+import com.ai.assistance.operit.core.tools.builtin.ToolGetter
 import com.ai.assistance.operit.util.logging.AppLogger
 import com.ai.assistance.operit.util.document.DocumentConversionUtil
 import com.ai.assistance.operit.ui.features.conversation.workspace.OpenFileInfo
 import java.io.File
-import java.io.FileOutputStream
+import java.io.FileNotFoundException
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 private const val DOCUMENT_PREVIEW_TAG = "WorkspaceDocPreview"
@@ -72,14 +72,12 @@ private data class WorkspacePdfPreviewState(
 internal fun WorkspaceReadOnlyDocumentPreview(
     fileInfo: OpenFileInfo,
     workspaceEnv: String?,
-    toolHandler: AIToolHandler,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val previewFileState by rememberWorkspacePreviewFileState(
         fileInfo = fileInfo,
-        workspaceEnv = workspaceEnv,
-        toolHandler = toolHandler
+        workspaceEnv = workspaceEnv
     )
 
     when {
@@ -122,8 +120,7 @@ internal fun WorkspaceReadOnlyDocumentPreview(
 @Composable
 internal fun rememberWorkspacePreviewFileState(
     fileInfo: OpenFileInfo,
-    workspaceEnv: String?,
-    toolHandler: AIToolHandler
+    workspaceEnv: String?
 ): State<WorkspacePreviewFileState> {
     val context = LocalContext.current
     return produceState(
@@ -133,7 +130,7 @@ internal fun rememberWorkspacePreviewFileState(
         key3 = workspaceEnv
     ) {
         value = withContext(Dispatchers.IO) {
-            resolvePreviewSourceFile(context, toolHandler, fileInfo, workspaceEnv)
+            resolvePreviewSourceFile(context, fileInfo, workspaceEnv)
         }
     }
 }
@@ -332,54 +329,37 @@ private fun PreviewErrorBox(
     }
 }
 
-private fun resolvePreviewSourceFile(
+private suspend fun resolvePreviewSourceFile(
     context: android.content.Context,
-    toolHandler: AIToolHandler,
     fileInfo: OpenFileInfo,
     workspaceEnv: String?
 ): WorkspacePreviewFileState {
     return try {
-        if (workspaceEnv.isNullOrBlank()) {
+        if (workspaceEnv.isNullOrBlank() || workspaceEnv.equals("android", ignoreCase = true)) {
             val localFile = File(fileInfo.path)
-            return if (localFile.exists()) {
-                WorkspacePreviewFileState(loading = false, file = localFile)
-            } else {
-                WorkspacePreviewFileState(
-                    loading = false,
-                    errorMessage = context.getString(R.string.cannot_open_file, fileInfo.name)
-                )
-            }
+            if (!localFile.isFile) throw FileNotFoundException(fileInfo.path)
+            return WorkspacePreviewFileState(loading = false, file = localFile)
         }
 
-        val result = toolHandler.executeTool(
-            AITool(
-                "read_file_binary",
-                listOf(
-                    ToolParameter("path", fileInfo.path),
-                    ToolParameter("environment", workspaceEnv)
-                )
-            )
-        )
-
-        if (!result.success || result.result !is BinaryFileContentData) {
-            return WorkspacePreviewFileState(
-                loading = false,
-                errorMessage = result.error ?: context.getString(R.string.cannot_open_file, fileInfo.name)
-            )
-        }
-
-        val binaryData = result.result as BinaryFileContentData
-        val bytes = Base64.decode(binaryData.contentBase64, Base64.DEFAULT)
         val previewDir = File(context.cacheDir, "workspace_document_preview").apply { mkdirs() }
         val extension = fileInfo.name.substringAfterLast('.', "bin").ifBlank { "bin" }
-        val previewFile = File(
-            previewDir,
-            "${fileInfo.path.hashCode()}_${fileInfo.lastModified}.$extension"
-        )
-        FileOutputStream(previewFile).use { output ->
-            output.write(bytes)
+        val previewFile = File(previewDir, "${workspaceEnv.hashCode()}_${fileInfo.path.hashCode()}_${fileInfo.lastModified}.$extension")
+        val execution = currentCoroutineContext()
+        val temporary = File.createTempFile("preview-", ".tmp", previewDir)
+        try {
+            ToolGetter.getFileSystemTools(context).openBinaryInput(fileInfo.path, workspaceEnv).use { source ->
+                temporary.outputStream().use { destination ->
+                    BinaryFileIo.copy(source.stream, destination) { execution.ensureActive() }
+                }
+            }
+            execution.ensureActive()
+            check(temporary.renameTo(previewFile)) { "Cannot publish preview file" }
+        } finally {
+            temporary.delete()
         }
         WorkspacePreviewFileState(loading = false, file = previewFile)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         AppLogger.e(DOCUMENT_PREVIEW_TAG, "Failed to resolve preview source file", e)
         WorkspacePreviewFileState(

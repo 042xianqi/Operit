@@ -732,7 +732,6 @@ fun WorkspaceManager(
                                 val previewFileState by rememberWorkspacePreviewFileState(
                                     fileInfo = fileInfo,
                                     workspaceEnv = fileInfo.environment.takeUnless { it == "android" },
-                                    toolHandler = toolHandler
                                 )
                                 val previewUri = remember(previewFileState.file?.absolutePath) {
                                     workspacePreviewUriFromFile(previewFileState.file)
@@ -750,7 +749,6 @@ fun WorkspaceManager(
                                 val previewFileState by rememberWorkspacePreviewFileState(
                                     fileInfo = fileInfo,
                                     workspaceEnv = fileInfo.environment.takeUnless { it == "android" },
-                                    toolHandler = toolHandler
                                 )
                                 val previewUri = remember(previewFileState.file?.absolutePath) {
                                     workspacePreviewUriFromFile(previewFileState.file)
@@ -784,7 +782,6 @@ fun WorkspaceManager(
                                 val previewFileState by rememberWorkspacePreviewFileState(
                                     fileInfo = fileInfo,
                                     workspaceEnv = fileInfo.environment.takeUnless { it == "android" },
-                                    toolHandler = toolHandler
                                 )
                                 val previewUri = remember(previewFileState.file?.absolutePath) {
                                     workspacePreviewUriFromFile(previewFileState.file)
@@ -819,7 +816,6 @@ fun WorkspaceManager(
                                 WorkspaceReadOnlyDocumentPreview(
                                     fileInfo = fileInfo,
                                     workspaceEnv = fileInfo.environment.takeUnless { it == "android" },
-                                    toolHandler = toolHandler,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }

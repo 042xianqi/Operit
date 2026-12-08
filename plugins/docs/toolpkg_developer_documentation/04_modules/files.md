@@ -131,6 +131,8 @@ readBinary(path: string, environment?: FileEnvironment): Promise<BinaryFileConte
 
 读取普通文件并以无换行 Base64 返回 `contentBase64`，同时返回字节数 `size`。路径不存在、不是普通文件、URI 无法打开或读取失败都会 rejected。
 
+内联读取的原文件大小上限为 16 MiB。应用剩余堆空间不足时，上限会收紧。超过当前上限时 Promise 会拒绝。需要复制大文件时可使用 `Tools.Files.copy()`。
+
 ## 删除、存在性、移动与复制
 
 ### `deleteFile(path, recursive?, environment?)`
