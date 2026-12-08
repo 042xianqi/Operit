@@ -586,14 +586,16 @@ object ConversationMemoryExtractor {
             val searchConfig = memorySearchSettings.load()
             val memoryExtractionCustomRules =
                 memorySearchSettings.loadMemoryExtractionCustomRules()
-            val candidateMemories = memoryRepository.searchMemories(
+            // 仍只取同一排序的前 15 条，不在截取前加载其余命中的实体。
+            val candidateMemories = memoryRepository.searchMemoriesLimited(
                 query = contextQuery,
+                maxReturnedMemories = 15,
                 scoreMode = searchConfig.scoreMode,
                 keywordWeight = searchConfig.keywordWeight,
                 tagWeight = searchConfig.tagWeight,
                 semanticWeight = searchConfig.vectorWeight,
                 edgeWeight = searchConfig.edgeWeight
-            ).take(15)
+            )
 
             AppLogger.d(
                 TAG,
