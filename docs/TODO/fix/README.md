@@ -103,6 +103,7 @@
 - [市场版本范围下载状态](market_version_download_state/index.md) · `market_version_download_state`
 - [记忆工作台选择器与默认空间删除状态](memory-workbench-selectors/index.md)
 - [记忆检索相关性与诊断（#1320）](memory-search-1320/01-relevance-and-diagnostics.md) · `memory-search-1320`
+- [降低本地记忆搜索的实体加载峰值](memory-search-bounded-materialization/index.md)
 - [额外信息注入并发时限](message_insert_parallel_deadline_20260808/index.md) · `message_insert_parallel_deadline_20260808`
 - [模型配置默认启用 Tool Call](model_tool_call_default_20260807/index.md) · `model_tool_call_default_20260807`
 - [工作流并发、总结与语音条内存排查](oom-workflow-audio/index.md) · `oom-workflow-audio`
