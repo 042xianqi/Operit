@@ -165,24 +165,24 @@ fun WorkspaceChangeConfirmDialog(
                                         )
                                     }
 
-                                    Spacer(modifier = Modifier.width(8.dp))
-
-                                    val changeTextColor = when (change.changeType) {
-                                        WorkspaceBackupManager.ChangeType.ADDED -> MaterialTheme.colorScheme.primary
-                                        WorkspaceBackupManager.ChangeType.DELETED -> MaterialTheme.colorScheme.error
-                                        WorkspaceBackupManager.ChangeType.MODIFIED -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    if (change.changedLines > 0) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        val changeTextColor = when (change.changeType) {
+                                            WorkspaceBackupManager.ChangeType.ADDED -> MaterialTheme.colorScheme.primary
+                                            WorkspaceBackupManager.ChangeType.DELETED -> MaterialTheme.colorScheme.error
+                                            WorkspaceBackupManager.ChangeType.MODIFIED -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                        val changeText = when (change.changeType) {
+                                            WorkspaceBackupManager.ChangeType.ADDED -> "+${change.changedLines}"
+                                            WorkspaceBackupManager.ChangeType.DELETED -> "-${change.changedLines}"
+                                            WorkspaceBackupManager.ChangeType.MODIFIED -> "±${change.changedLines}"
+                                        }
+                                        Text(
+                                            text = changeText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = changeTextColor
+                                        )
                                     }
-                                    val changeText = when (change.changeType) {
-                                        WorkspaceBackupManager.ChangeType.ADDED -> "+${change.changedLines}"
-                                        WorkspaceBackupManager.ChangeType.DELETED -> "-${change.changedLines}"
-                                        WorkspaceBackupManager.ChangeType.MODIFIED -> "±${change.changedLines}"
-                                    }
-
-                                    Text(
-                                        text = changeText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = changeTextColor
-                                    )
                                 }
                             }
                         }

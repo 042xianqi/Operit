@@ -5,19 +5,19 @@ import android.os.Environment
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
-import android.util.Base64
 import android.webkit.CookieManager
 import com.ai.assistance.operit.core.tools.runtime.AIToolHandler
-import com.ai.assistance.operit.core.tools.BinaryFileContentData
+import com.ai.assistance.operit.core.files.transfer.BinaryFileIo
+import com.ai.assistance.operit.core.files.transfer.BinaryReadLimitExceeded
+import com.ai.assistance.operit.core.tools.builtin.ToolGetter
 import com.ai.assistance.operit.core.tools.DirectoryListingData
 import com.ai.assistance.operit.core.tools.protocol.AITool
 import com.ai.assistance.operit.core.tools.protocol.ToolParameter
 import com.ai.assistance.operit.util.logging.AppLogger
-import com.ai.assistance.operit.ui.features.conversation.workspace.ensureWorkspaceDirExists
 import fi.iki.elonen.NanoHTTPD
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileDescriptor
+import java.io.FileNotFoundException
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -32,6 +32,7 @@ import java.net.SocketAddress
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.Locale
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -49,13 +50,13 @@ private constructor(
     private val context: Context,
     private val port: Int,
     initialRootPath: String,
-    private val type: ServerType
 ) : NanoHTTPD(port) {
 
+    private data class WorkspaceTarget(val rootPath: String, val environment: String?)
+
     @Volatile
-    private var rootPath: String = initialRootPath
-    @Volatile
-    private var workspaceEnv: String? = null
+    private var workspace = WorkspaceTarget(initialRootPath, null)
+    private val fileTools by lazy { ToolGetter.getFileSystemTools(context) }
     private val proxyClient = OkHttpClient.Builder()
         .followRedirects(true)
         .followSslRedirects(true)
@@ -89,7 +90,6 @@ private constructor(
                             context.applicationContext,
                             WORKSPACE_PORT,
                             workspaceRoot.absolutePath,
-                            ServerType.WORKSPACE
                         )
                     }
                 }
@@ -153,7 +153,7 @@ private constructor(
             }
             super.start(SOCKET_READ_TIMEOUT, false)
             isServerRunning = true
-            AppLogger.d(TAG, "本地Web服务器已在端口 $port 上启动, 根目录: $rootPath")
+            AppLogger.d(TAG, "本地Web服务器已在端口 $port 上启动, 根目录: ${workspace.rootPath}")
         }
     }
 
@@ -167,10 +167,9 @@ private constructor(
 
     fun updateChatWorkspace(newWorkspacePath: String, newWorkspaceEnv: String?) {
         synchronized(serverLock) {
-            this.rootPath = newWorkspacePath
-            this.workspaceEnv = newWorkspaceEnv
-            ensureWorkspaceDirExists(newWorkspacePath)
-            AppLogger.d(TAG, "Workspace path updated to: $rootPath env=$workspaceEnv")
+            workspace = WorkspaceTarget(newWorkspacePath, newWorkspaceEnv)
+            if (newWorkspaceEnv.isNullOrBlank()) ensureWorkspaceDirExists(newWorkspacePath)
+            AppLogger.d(TAG, "Workspace path updated to: $newWorkspacePath env=$newWorkspaceEnv")
         }
     }
 
@@ -395,15 +394,8 @@ private constructor(
             return handleApiRequest(session)
         }
 
-        // Serve static files
         val uri = if (session.uri == "/") "/index.html" else session.uri
-        val mimeType = getCustomMimeType(uri)
-
-        return if (type == ServerType.WORKSPACE && !workspaceEnv.isNullOrBlank()) {
-            serveWorkspaceFileViaTool(uri, mimeType)
-        } else {
-            serveFileFromDisk(uri, mimeType)
-        }
+        return serveWorkspaceFile(uri, getCustomMimeType(uri), workspace)
     }
 
     private fun normalizeWebPath(path: String): String {
@@ -419,98 +411,45 @@ private constructor(
         return !normalized.split('/').any { it == ".." }
     }
 
-    private fun joinVirtualRoot(root: String, uri: String): String {
-        val base = normalizeWebPath(root)
-        val rel = normalizeWebPath(uri)
-        return if (base == "/") rel else normalizeWebPath(base.trimEnd('/') + rel)
-    }
+    private fun joinVirtualRoot(root: String, uri: String): String =
+        root.trimEnd('/') + normalizeWebPath(uri)
 
-    private fun serveWorkspaceFileViaTool(uri: String, mimeType: String): Response {
+    private fun serveWorkspaceFile(uri: String, mimeType: String, target: WorkspaceTarget): Response {
         if (!isSafeRelativeWebPath(uri)) {
             return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Access denied").addCorsHeaders()
         }
-
         return try {
-            val toolHandler = AIToolHandler.getInstance(context)
-            val fullPath = joinVirtualRoot(rootPath, uri)
-            val tool = AITool(
-                name = "read_file_binary",
-                parameters = listOf(
-                    ToolParameter("path", fullPath),
-                    ToolParameter("environment", workspaceEnv ?: "")
-                )
-            )
-
-            AppLogger.d(TAG, "execute read_file_binary path=$fullPath env=$workspaceEnv")
-            val result = toolHandler.executeTool(tool)
-            AppLogger.d(TAG, "result read_file_binary success=${result.success} error=${result.error}")
-
-            if (!result.success || result.result !is BinaryFileContentData) {
-                return newFixedLengthResponse(
-                    Response.Status.NOT_FOUND,
-                    MIME_PLAINTEXT,
-                    result.error ?: "File not found"
-                ).addCorsHeaders()
-            }
-
-            val data = result.result as BinaryFileContentData
-            val base64Content = data.contentBase64
-            val bytes = Base64.decode(base64Content, Base64.DEFAULT)
-
+            val fullPath = joinVirtualRoot(target.rootPath, uri)
+            val input = runBlocking { fileTools.openBinaryInput(fullPath, target.environment, target.rootPath) }
             if (mimeType == "text/html") {
-                val htmlContent = String(bytes, Charsets.UTF_8)
-                val injectedHtml = injectErudaIntoHtml(htmlContent)
-                return newFixedLengthResponse(Response.Status.OK, mimeType, injectedHtml).addCorsHeaders()
+                // 控制台脚本按 HTML 标签位置插入，因此只在堆预算内转换整页文本。
+                val text = input.use { BinaryFileIo.bytes(it, BinaryFileIo.inlineByteLimit().toLong()) {} }
+                    .toString(Charsets.UTF_8)
+                val html = injectErudaIntoHtml(text)
+                newFixedLengthResponse(Response.Status.OK, mimeType, html).addCorsHeaders()
+            } else {
+                try {
+                    // NanoHTTPD 发送完成或连接关闭时释放响应体，包括远程 SFTP 通道。
+                    val response = if (input.size == null) {
+                        newChunkedResponse(Response.Status.OK, mimeType, input.stream)
+                    } else {
+                        newFixedLengthResponse(Response.Status.OK, mimeType, input.stream, input.size)
+                    }
+                    response.addCorsHeaders()
+                } catch (failure: Exception) {
+                    input.close()
+                    throw failure
+                }
             }
-
-            val inputStream = ByteArrayInputStream(bytes)
-            val response = newFixedLengthResponse(Response.Status.OK, mimeType, inputStream, bytes.size.toLong())
-            response.addCorsHeaders()
-            response
-        } catch (e: Exception) {
-            AppLogger.e(TAG, "Error serving workspace file via tool", e)
+        } catch (_: FileNotFoundException) {
+            newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "File not found").addCorsHeaders()
+        } catch (_: SecurityException) {
+            newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Access denied").addCorsHeaders()
+        } catch (_: BinaryReadLimitExceeded) {
+            newFixedLengthResponse(Response.Status.PAYLOAD_TOO_LARGE, MIME_PLAINTEXT, "HTML exceeds the preview memory budget").addCorsHeaders()
+        } catch (failure: Exception) {
+            AppLogger.e(TAG, "Error streaming workspace file", failure)
             newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT, "Could not read file.").addCorsHeaders()
-        }
-    }
-
-    private fun serveFileFromDisk(uri: String, mimeType: String): Response {
-        val file = File(rootPath, uri)
-
-        if (!file.exists() || !isInRoot(file)) {
-            AppLogger.w(TAG, "File not found or access denied: ${file.absolutePath}")
-            return newFixedLengthResponse(
-                Response.Status.NOT_FOUND,
-                MIME_PLAINTEXT,
-                "File not found"
-            ).addCorsHeaders()
-        }
-
-        return try {
-            if (mimeType == "text/html") {
-                val htmlContent = file.readText(Charsets.UTF_8)
-                val injectedHtml = injectErudaIntoHtml(htmlContent)
-                return newFixedLengthResponse(Response.Status.OK, mimeType, injectedHtml).addCorsHeaders()
-            }
-
-            // 以定长文件流发送音视频，由响应关闭流，避免每个请求都复制整份 WAV。
-            val inputStream = file.inputStream()
-            try {
-                newFixedLengthResponse(
-                    Response.Status.OK,
-                    mimeType,
-                    inputStream,
-                    inputStream.channel.size()
-                ).addCorsHeaders()
-            } catch (error: Exception) {
-                inputStream.close()
-                throw error
-            }
-        } catch (ioe: IOException) {
-            newFixedLengthResponse(
-                Response.Status.INTERNAL_ERROR,
-                MIME_PLAINTEXT,
-                "Could not read file."
-            ).addCorsHeaders()
         }
     }
 
@@ -669,16 +608,6 @@ private constructor(
         return htmlContent + snippet
     }
 
-    private fun isInRoot(file: File): Boolean {
-        return try {
-            val rootDir = File(rootPath)
-            file.canonicalPath.startsWith(rootDir.canonicalPath)
-        } catch (e: IOException) {
-            AppLogger.e(TAG, "Error checking file path: ${e.message}")
-            false
-        }
-    }
-
     private fun handleApiRequest(session: IHTTPSession): Response {
         val uri = session.uri
         return when {
@@ -781,7 +710,8 @@ private constructor(
         try {
             val toolHandler = AIToolHandler.getInstance(context)
 
-            val requestedPath = if (type == ServerType.WORKSPACE && !workspaceEnv.isNullOrBlank()) {
+            val (rootPath, workspaceEnv) = workspace
+            val requestedPath = if (!workspaceEnv.isNullOrBlank()) {
                 if (!isSafeRelativeWebPath(relativePath)) {
                     return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Access denied").addCorsHeaders()
                 }
@@ -789,15 +719,15 @@ private constructor(
             } else {
                 // Security check: ensure the path is within our root directory
                 val requestedDir = File(rootPath, relativePath).canonicalFile
-                if (!requestedDir.path.startsWith(File(rootPath).canonicalPath)) {
+                if (!requestedDir.toPath().startsWith(File(rootPath).canonicalFile.toPath())) {
                     return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Access denied").addCorsHeaders()
                 }
                 requestedDir.absolutePath
             }
 
             val params = mutableListOf(ToolParameter("path", requestedPath))
-            if (type == ServerType.WORKSPACE && !workspaceEnv.isNullOrBlank()) {
-                params.add(ToolParameter("environment", workspaceEnv ?: ""))
+            if (!workspaceEnv.isNullOrBlank()) {
+                params.add(ToolParameter("environment", workspaceEnv))
             }
 
             val tool = AITool(
@@ -852,7 +782,6 @@ private constructor(
      * 确保工作区目录存在
      */
     private fun ensureWorkspaceDirExists(path: String) {
-        if (!workspaceEnv.isNullOrBlank()) return
         val dir = File(path)
         if (!dir.exists()) {
             dir.mkdirs()

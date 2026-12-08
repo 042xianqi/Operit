@@ -3,9 +3,9 @@ package com.ai.assistance.operit.ui.features.conversation.workspace.browser
 import android.system.Os
 import android.content.Context
 import android.content.Intent
-import android.util.Base64
 import androidx.core.content.FileProvider
 import com.ai.assistance.operit.R
+import com.ai.assistance.operit.core.files.transfer.BinaryFileIo
 import com.ai.assistance.operit.core.files.transfer.FileCopyObserver
 import com.ai.assistance.operit.core.files.transfer.FileCopyObservers
 import com.ai.assistance.operit.ui.features.conversation.workspace.browser.transfer.WorkspaceCopyProgress
@@ -15,7 +15,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.ai.assistance.operit.core.tools.runtime.AIToolHandler
-import com.ai.assistance.operit.core.tools.BinaryFileContentData
+import com.ai.assistance.operit.core.tools.builtin.ToolGetter
 import com.ai.assistance.operit.core.tools.FileExistsData
 import com.ai.assistance.operit.core.tools.protocol.AITool
 import com.ai.assistance.operit.core.tools.protocol.ToolParameter
@@ -25,6 +25,7 @@ import com.ai.assistance.operit.ui.features.conversation.workspace.browser.prope
 import com.ai.assistance.operit.ui.features.conversation.workspace.browser.properties.WorkspacePropertiesTarget
 import java.util.UUID
 import java.io.File
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import com.ai.assistance.operit.core.files.transfer.LocalTransferPaths
@@ -250,16 +251,12 @@ internal class FileBrowserOperations(context: Context) {
         try {
             val uris = arrayListOf<Uri>()
             val types = mutableListOf<String>()
-            val buffer = ByteArray(256 * 1024)
-            suspend fun copyInput(input: java.io.InputStream, destination: File) {
-                input.use { source -> destination.outputStream().use { output ->
-                    while (true) {
-                        executionContext.ensureActive()
-                        val count = source.read(buffer)
-                        if (count < 0) break
-                        if (count > 0) output.write(buffer, 0, count)
+            fun copyInput(input: InputStream, destination: File) {
+                input.use { source ->
+                    destination.outputStream().use { output ->
+                        BinaryFileIo.copy(source, output) { executionContext.ensureActive() }
                     }
-                } }
+                }
             }
             for ((index, item) in items.withIndex()) {
                 executionContext.ensureActive()
@@ -277,10 +274,8 @@ internal class FileBrowserOperations(context: Context) {
                         copyInput(checkNotNull(context.contentResolver.openInputStream(Uri.parse(source.root))), file)
                     }
                     else -> {
-                        val result = execute("read_file_binary", parameters(item.environment, "path" to item.path))
-                        check(result.result is BinaryFileContentData) { context.getString(R.string.file_error_share_failed) }
-                        executionContext.ensureActive()
-                        file.writeBytes(Base64.decode((result.result as BinaryFileContentData).contentBase64, Base64.DEFAULT))
+                        val source = ToolGetter.getFileSystemTools(context).openBinaryInput(item.path, item.environment)
+                        copyInput(source.stream, file)
                     }
                 }
                 uris += FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
