@@ -6,14 +6,24 @@
 #include <cstdlib>
 #include <malloc.h>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "operit_quickjs.h"
 
 namespace {
+
+struct StreamedJsonSink {
+    jobject writer;
+    std::string& json;
+};
+
+// 原生缓冲只由当前线程上的 JNI 调用拥有，不把地址交给 Java。
+thread_local StreamedJsonSink* active_json_sink = nullptr;
 
 std::string EscapeJson(const std::string& input) {
     std::string output;
@@ -360,16 +370,21 @@ public:
 
     std::string CallFunction(
         const std::string& function_name,
-        const std::string& args_json,
-        const std::string& call_site
+        std::string_view args_json,
+        const std::string& call_site,
+        bool preview_arguments
     ) {
         std::lock_guard<std::mutex> guard(lock_);
-        const std::string normalized_args_json = args_json.empty() ? "[]" : args_json;
-        BeginExecutionTrace(
-            call_site,
-            normalized_args_json.size(),
-            std::string("call ") + function_name + "(" + normalized_args_json + ")"
-        );
+        const std::string_view normalized_args_json = args_json.empty() ? "[]" : args_json;
+        // 只拼接诊断所需的前缀，不能为几 MiB 的回调参数再复制整段文本。
+        std::string call_preview = std::string("call ") + function_name + "(";
+        if (preview_arguments) {
+            call_preview.append(normalized_args_json.substr(0, 240));
+        } else {
+            call_preview += "<JSON arguments>";
+        }
+        call_preview += ')';
+        BeginExecutionTrace(call_site, normalized_args_json.size(), call_preview);
 
         JSValue global = JS_GetGlobalObject(context_);
         JSValue function = JS_GetPropertyStr(context_, global, function_name.c_str());
@@ -391,7 +406,7 @@ public:
 
         JSValue parsed_args = JS_ParseJSON(
             context_,
-            normalized_args_json.c_str(),
+            normalized_args_json.data(),
             normalized_args_json.size(),
             call_site.c_str()
         );
@@ -964,6 +979,40 @@ Java_com_ai_assistance_operit_core_tools_javascript_QuickJsNativeBridge_nativeCo
     return env->NewStringUTF(result.c_str());
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_ai_assistance_operit_core_tools_javascript_QuickJsNativeBridge_nativeAppendJsonArguments(
+    JNIEnv* env,
+    jclass,
+    jobject writer,
+    jbyteArray chunk,
+    jint count
+) {
+    auto* sink = active_json_sink;
+    if (sink == nullptr || !env->IsSameObject(sink->writer, writer)) {
+        jclass inactive = env->FindClass("java/lang/IllegalStateException");
+        if (inactive != nullptr) env->ThrowNew(inactive, "QuickJS JSON sink is not active");
+        return;
+    }
+    if (chunk == nullptr || count < 0 || count > env->GetArrayLength(chunk)) {
+        jclass invalid = env->FindClass("java/lang/IllegalArgumentException");
+        if (invalid != nullptr) env->ThrowNew(invalid, "Invalid QuickJS JSON chunk");
+        return;
+    }
+    if (count == 0) return;
+    auto& json = sink->json;
+    const size_t start = json.size();
+    const size_t length = static_cast<size_t>(count);
+    try {
+        if (length > json.max_size() - start) throw std::bad_alloc();
+        json.resize(start + length);
+    } catch (const std::bad_alloc&) {
+        jclass oom = env->FindClass("java/lang/OutOfMemoryError");
+        if (oom != nullptr) env->ThrowNew(oom, "Cannot grow native QuickJS JSON arguments");
+        return;
+    }
+    env->GetByteArrayRegion(chunk, 0, count, reinterpret_cast<jbyte*>(json.data() + start));
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_ai_assistance_operit_core_tools_javascript_QuickJsNativeBridge_nativeCallFunction(
     JNIEnv* env,
@@ -971,34 +1020,53 @@ Java_com_ai_assistance_operit_core_tools_javascript_QuickJsNativeBridge_nativeCa
     jlong handle,
     jstring function_name,
     jstring args_json,
+    jobject streamed_args,
     jstring call_site
 ) {
     auto* vm = FromHandle(handle);
-    if (vm == nullptr || function_name == nullptr || args_json == nullptr || call_site == nullptr) {
+    if (vm == nullptr || function_name == nullptr || call_site == nullptr ||
+        (args_json == nullptr) == (streamed_args == nullptr)) {
         std::string error = BuildEvalEnvelope(false, std::nullopt, std::string("Invalid nativeCallFunction arguments"), std::nullopt);
         return env->NewStringUTF(error.c_str());
     }
 
-    const char* function_name_chars = env->GetStringUTFChars(function_name, nullptr);
-    const char* args_json_chars = env->GetStringUTFChars(args_json, nullptr);
-    const char* call_site_chars = env->GetStringUTFChars(call_site, nullptr);
-    if (function_name_chars == nullptr || args_json_chars == nullptr || call_site_chars == nullptr) {
-        if (function_name_chars != nullptr) {
-            env->ReleaseStringUTFChars(function_name, function_name_chars);
-        }
-        if (args_json_chars != nullptr) {
-            env->ReleaseStringUTFChars(args_json, args_json_chars);
-        }
-        if (call_site_chars != nullptr) {
-            env->ReleaseStringUTFChars(call_site, call_site_chars);
-        }
-        std::string error = BuildEvalEnvelope(false, std::nullopt, std::string("GetStringUTFChars failed"), std::nullopt);
-        return env->NewStringUTF(error.c_str());
+    std::string streamed_json;
+    if (streamed_args != nullptr) {
+        jclass writer_class = env->GetObjectClass(streamed_args);
+        if (writer_class == nullptr) return nullptr;
+        jmethodID write_to = env->GetMethodID(writer_class, "writeToNative", "()V");
+        env->DeleteLocalRef(writer_class);
+        if (write_to == nullptr) return nullptr;
+        // 写入器同步填充本次调用拥有的缓冲；Java 抛错时直接结束，不解析部分结果。
+        StreamedJsonSink sink{streamed_args, streamed_json};
+        auto* previous = active_json_sink;
+        active_json_sink = &sink;
+        env->CallVoidMethod(streamed_args, write_to);
+        active_json_sink = previous;
+        if (env->ExceptionCheck()) return nullptr;
     }
 
-    std::string result = vm->CallFunction(function_name_chars, args_json_chars, call_site_chars);
+    const char* function_name_chars = env->GetStringUTFChars(function_name, nullptr);
+    if (function_name_chars == nullptr) return nullptr;
+    const char* call_site_chars = env->GetStringUTFChars(call_site, nullptr);
+    if (call_site_chars == nullptr) {
+        env->ReleaseStringUTFChars(function_name, function_name_chars);
+        return nullptr;
+    }
+    const char* args_json_chars = args_json == nullptr ? nullptr : env->GetStringUTFChars(args_json, nullptr);
+    if (args_json != nullptr && args_json_chars == nullptr) {
+        env->ReleaseStringUTFChars(function_name, function_name_chars);
+        env->ReleaseStringUTFChars(call_site, call_site_chars);
+        return nullptr;
+    }
+
+    // 两种输入的末尾都含有终止符，视图可直接交给 QuickJS 的 JSON 解析器。
+    const std::string_view json = args_json_chars == nullptr
+        ? std::string_view(streamed_json)
+        : std::string_view(args_json_chars);
+    std::string result = vm->CallFunction(function_name_chars, json, call_site_chars, streamed_args == nullptr);
+    if (args_json_chars != nullptr) env->ReleaseStringUTFChars(args_json, args_json_chars);
     env->ReleaseStringUTFChars(function_name, function_name_chars);
-    env->ReleaseStringUTFChars(args_json, args_json_chars);
     env->ReleaseStringUTFChars(call_site, call_site_chars);
     return env->NewStringUTF(result.c_str());
 }

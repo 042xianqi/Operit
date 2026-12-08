@@ -11,6 +11,7 @@
 [返回 TODO 总览](../README.md)
 
 ## 计划索引
+- [降低异步 JavaScript 工具结果的回传峰值](js-tool-result-serialization-memory/index.md)
 
 - [个人化唤醒 VAD 资源释放与帧分配](personal-wake-vad-memory/index.md)
 - [外部存储文本打开路径](workspace-external-text-open/index.md)

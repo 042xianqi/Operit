@@ -1,6 +1,7 @@
 package com.ai.assistance.operit.core.tools.javascript
 
 import java.io.Closeable
+import java.io.Writer
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
@@ -74,16 +75,26 @@ class OperitQuickJsEngine : Closeable {
         }
     }
 
-    @Suppress("UNCHECKED_CAST")
     fun <T> callFunction(
         functionName: String,
         argsJson: String,
         callSite: String = "<call:$functionName>"
-    ): T? {
+    ): T? = invokeFunction { runtime.callFunction(functionName, argsJson, callSite) }
+
+    /** 应用层回调用的内部传输入口，写入器只在运行时线程的本次调用内有效。 */
+    @JvmSynthetic
+    fun <T> callFunctionWithJsonWriter(
+        functionName: String,
+        callSite: String,
+        writeArgs: (Writer) -> Unit
+    ): T? = invokeFunction { runtime.callFunctionWithJsonWriter(functionName, callSite, writeArgs) }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> invokeFunction(call: () -> QuickJsNativeRuntime.EvalResult): T? {
         check(!closed.get()) { "QuickJS engine already closed" }
         return runOnRuntimeThread {
             check(!closed.get()) { "QuickJS engine already closed" }
-            val result = runtime.callFunction(functionName, argsJson, callSite)
+            val result = call()
             pendingJobs.drain()
             if (!result.success) {
                 error(result.describeFailure("QuickJS function call failed"))

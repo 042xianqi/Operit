@@ -40,10 +40,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -312,17 +314,19 @@ class JsEngine(private val context: Context) {
         callSite: String = "<call:$functionName>",
         onError: ((Exception) -> Unit)? = null
     ) {
-        if (!canScheduleQuickJsWork()) {
-            return
-        }
-        val engine = quickJs ?: return
-        try {
+        launchQuickJsCall(onError) { engine -> engine.callFunction<Any?>(functionName, argsJson, callSite) }
+    }
+    private fun launchQuickJsCall(
+        onError: ((Exception) -> Unit)?,
+        call: (OperitQuickJsEngine) -> Unit
+    ): Job? {
+        if (!canScheduleQuickJsWork()) return null
+        val engine = quickJs ?: return null
+        return try {
             engineScope.launch {
                 try {
-                    if (!canScheduleQuickJsWork()) {
-                        return@launch
-                    }
-                    engine.callFunction<Any?>(functionName, argsJson, callSite)
+                    if (!canScheduleQuickJsWork()) return@launch
+                    call(engine)
                 } catch (e: Exception) {
                     if (onError != null) {
                         onError(e)
@@ -332,10 +336,9 @@ class JsEngine(private val context: Context) {
                 }
             }
         } catch (_: RejectedExecutionException) {
+            null
         }
     }
-
-
     private fun nextExecutionCallId(): String {
         return "operit_call_${UUID.randomUUID().toString().replace("-", "")}" 
     }
@@ -2647,7 +2650,26 @@ class JsEngine(private val context: Context) {
             )
         }
 
-        /** 向JavaScript发送工具调用结果 */
+        /** 将异步工具结果保持为结构化数据，直到运行时真正需要回调参数。 */
+        private fun sendToolResult(callbackId: String, result: JsonObject, isError: Boolean): Job? {
+            if (!canScheduleQuickJsWork()) return null
+            return try {
+                ensureQuickJs()
+                launchQuickJsCall(
+                    onError = { e -> AppLogger.e(TAG, "Error sending tool result to JavaScript: ${e.message}", e) }
+                ) { engine ->
+                    engine.callFunctionWithJsonWriter<Any?>(
+                        TOOL_RESULT_CALLBACK_FUNCTION,
+                        "quickjs/runtime/tool-result.call"
+                    ) { writer -> writeToolResultCallbackArgs(writer, callbackId, result, isError) }
+                }
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "Error sending tool result to JavaScript: ${e.message}", e)
+                null
+            }
+        }
+
+        /** 向 JavaScript 发送其他原生操作的结果。 */
         private fun sendToolResult(callbackId: String, result: String, isError: Boolean) {
             if (!canScheduleQuickJsWork()) {
                 return
