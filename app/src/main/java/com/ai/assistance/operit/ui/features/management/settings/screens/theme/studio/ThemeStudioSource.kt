@@ -165,10 +165,16 @@ internal fun StudioSource(
         key(file) {
             CodeEditor(
                 code = state.sourceText, language = if (file.endsWith(".json")) "json" else "javascript",
-                fileKey = "theme-studio/$file", fileName = file, onCodeChange = state::setSource,
+                fileKey = "theme-studio/$file", fileName = file,
+                onCodeChange = { text ->
+                    if (state.workspace == StudioWorkspace.Source) state.setSource(file, text)
+                },
                 modifier = Modifier.fillMaxWidth().weight(1f), session = session, readOnly = session.readOnly || state.busy,
                 enableCompletion = true, completionProvider = provider, diagnostics = markers,
-                editorRef = { view -> editor = view; onEditor(view) },
+                editorRef = { view ->
+                    editor = view
+                    if (state.sourceFile == file) onEditor(view)
+                },
                 searchMatches = searchResult.matches.map { it.range }, activeSearchMatch = active,
                 searchNavigationRequest = navigation, onFind = ::openSearch,
                 onKeyCommand = { command -> if (state.busy) true else when (command) {

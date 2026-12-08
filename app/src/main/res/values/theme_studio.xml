@@ -157,6 +157,7 @@
     <string name="studio_license">许可与使用说明</string>
     <string name="studio_info_hint">工程信息、空文件夹和原始素材路径会随 .oktheme 一起保存。</string>
     <string name="studio_format">格式化</string>
+    <string name="studio_source_fix_to_continue">请在源码页检查并同步 %1$s 后继续操作。</string>
     <string name="studio_sync">同步</string>
     <string name="studio_find_source">查找文本</string>
     <string name="studio_previous_match">上一个匹配</string>

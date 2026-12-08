@@ -94,7 +94,11 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
     val scriptViewport = remember(viewport, density.density, density.fontScale) {
         ThemeScriptViewport.fromPixels(viewport.width, viewport.height, density.density, density.fontScale)
     }
-    val state = remember(session, projectKey) { ThemeStudioState(context, session, projectKey, targetName) }
+    val state = remember(session, projectKey) {
+        ThemeStudioState(context, session, projectKey, targetName) { message ->
+            OKToast.warning(context, message).show()
+        }
+    }
     val snapshot = LocalThemePreferenceSnapshot.current
     val scope = rememberCoroutineScope()
     var leaving by remember { mutableStateOf(false) }
@@ -160,13 +164,17 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
         if (uri != null) scope.launch { if (state.exportProject(uri, snapshot, scriptViewport)) notice = R.string.studio_exported }
     }
     val projectOptions: @Composable (() -> Unit) -> Unit = { dismiss ->
-        ActionSheetItem(label = stringResource(R.string.studio_project_info), icon = Icons.Default.Settings, onClick = { dismiss(); finishEditing(); if (!state.sourceDirty || state.synchronizeSource()) info = true })
+        ActionSheetItem(label = stringResource(R.string.studio_project_info), icon = Icons.Default.Settings, onClick = {
+            dismiss()
+            finishEditing()
+            if (state.prepareProjectAction()) info = true
+        })
         ActionSheetItem(label = stringResource(R.string.studio_save_draft), icon = Icons.Default.Save, enabled = !state.busy && state.hasChanges, onClick = { dismiss(); saveDraft() })
-        ActionSheetItem(label = stringResource(R.string.studio_import_project), icon = Icons.Default.Upload, onClick = { dismiss(); finishEditing(); if (!state.sourceDirty || state.synchronizeSource()) importProject.launch(arrayOf("*/*")) })
+        ActionSheetItem(label = stringResource(R.string.studio_import_project), icon = Icons.Default.Upload, onClick = { dismiss(); finishEditing(); if (state.prepareProjectAction()) importProject.launch(arrayOf("*/*")) })
         ActionSheetItem(label = stringResource(R.string.studio_export_project), icon = Icons.Default.Download, onClick = {
             dismiss()
             finishEditing()
-            if (!state.sourceDirty || state.synchronizeSource()) exportProject.launch("theme.oktheme")
+            if (state.prepareProjectAction()) exportProject.launch("theme.oktheme")
         })
         HorizontalDivider()
         ActionSheetItem(label = stringResource(R.string.theme_appearance_forest), icon = Icons.Default.Palette, onClick = { dismiss(); preset = "forest" })
@@ -216,7 +224,11 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
                         state.error?.takeUnless { state.workspace == StudioWorkspace.Source && state.sourceDiagnostic != null }?.let { message ->
                             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer, maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                                if (state.sourceDiagnostic != null) TextButton(onClick = state::showSourceDiagnostic) { Text(stringResource(R.string.studio_source_error_open)) }
+                                if (state.sourceDiagnostic != null || state.blockedSourceFile != null) {
+                                    TextButton(onClick = { finishEditing(); state.showSourceDiagnostic() }) {
+                                        Text(stringResource(R.string.studio_source_error_open))
+                                    }
+                                }
                                 IconButton(onClick = state::clearError) { Icon(Icons.Default.Close, stringResource(R.string.studio_close), tint = MaterialTheme.colorScheme.onErrorContainer) }
                             }
                         }
@@ -233,7 +245,9 @@ private fun ThemeStudioScreen(session: ThemeEditorSession, projectKey: String, t
                                 StudioWorkspace.Source -> StudioSource(state, scriptViewport, sourceEditors,
                                     onSave = ::saveDraft,
                                     onClose = ::close, onEditor = { sourceEditor = it }, projectOptions = projectOptions)
-                                StudioWorkspace.Resources -> StudioResources(state, onImport = { importAsset.launch(arrayOf("*/*")) })
+                                StudioWorkspace.Resources -> StudioResources(state, onImport = {
+                                    if (state.checkSourceReady()) importAsset.launch(arrayOf("*/*"))
+                                })
                             }
                         }
                         if (state.workspace != StudioWorkspace.Source) {
