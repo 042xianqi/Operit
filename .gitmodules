@@ -1,6 +1,6 @@
 [submodule "terminal"]
 	path = modules/terminal
-	url = https://github.com/3316891527/OperitTerminalCore.git
+	url = https://github.com/042xianqi/OperitTerminalCore.git
 [submodule "tools/hotbuild/OperitNightlyRelease"]
 	path = tools/hotbuild/OperitNightlyRelease
 	url = git@github.com:AAswordman/OperitNightlyRelease.git
