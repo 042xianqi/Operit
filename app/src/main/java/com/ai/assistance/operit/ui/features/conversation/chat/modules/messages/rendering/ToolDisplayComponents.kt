@@ -42,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import com.ai.assistance.operit.ui.common.icons.MaterialIconNameResolver
 
 /** 简洁样式的工具调用显示组件 使用箭头图标+工具名+参数的简洁行样式 */
 @Composable
@@ -526,13 +527,65 @@ private fun buildParamsHeadPreview(params: String, maxChars: Int = 120): String 
 
 /** 根据工具名称选择合适的图标 */
 /**
- * 图标选择入口：优先 ToolPkg 声明的语义名（MaterialIconNameResolver 覆盖 2132 个图标），
- * 解析不到再回退到按工具名硬编码（对齐 Operit2 toolDisplayIcon）。
+ * 语义图标名 -> 图标，逐字对齐 Operit2 `toolDisplayIcon`
+ * （`ToolDisplayComponents.dart:292-313`，21 条 switch 分支）。
+ *
+ * O2 原文：
+ * ```dart
+ * 'file' => Icons.description_outlined, 'folder' => Icons.folder_outlined,
+ * 'edit' => Icons.edit_outlined, 'delete' => Icons.delete_outline,
+ * 'search' => Icons.search, 'terminal' => Icons.terminal,
+ * 'web' => Icons.language, 'download' => Icons.download_outlined,
+ * 'package' => Icons.extension_outlined, 'time' => Icons.schedule,
+ * 'notification' => Icons.notifications_outlined, 'clipboard' => Icons.content_paste,
+ * 'audio' => Icons.volume_up_outlined, 'info' => Icons.info_outline,
+ * 'screen' => Icons.screenshot_outlined, 'tap' => Icons.touch_app_outlined,
+ * 'double_tap' => Icons.ads_click, 'long_press' => Icons.pan_tool_outlined,
+ * 'swipe' => Icons.swipe_outlined, 'keyboard' => Icons.keyboard_outlined,
+ * _ => Icons.build_outlined,
+ * ```
+ *
+ * 这里映射到项目内置图标目录里的等价图标名（[MaterialIconNameResolver] 负责解析），
+ * 不依赖 material-icons-extended（构建已排除该依赖）。
+ */
+internal fun toolDisplayIcon(icon: String?): ImageVector? {
+    val target =
+        when (icon) {
+            "file" -> "description"
+            "folder" -> "folder"
+            "edit" -> "edit"
+            "delete" -> "delete"
+            "search" -> "search"
+            "terminal" -> "terminal"
+            "web" -> "language"
+            "download" -> "download"
+            "package" -> "extension"
+            "time" -> "schedule"
+            "notification" -> "notifications"
+            "clipboard" -> "content_paste"
+            "audio" -> "volume_up"
+            "info" -> "info"
+            "screen" -> "screenshot"
+            "tap" -> "touch_app"
+            "double_tap" -> "ads_click"
+            "long_press" -> "pan_tool"
+            "swipe" -> "swipe"
+            "keyboard" -> "keyboard"
+            // O2 的 `_ =>` 默认分支是 build_outlined
+            else -> "build"
+        }
+    return MaterialIconNameResolver.resolveOrNull(target)
+}
+
+/**
+ * 图标选择入口：优先 ToolPkg 声明的语义名（走 [toolDisplayIcon] 的 O2 精确映射表），
+ * 解析不到再回退到按工具名硬编码。
  */
 internal fun resolveToolIcon(
     toolName: String,
     display: ToolDisplayDeclaration? = null,
-): ImageVector = display?.iconOrNull() ?: getToolIcon(toolName)
+): ImageVector =
+    toolDisplayIcon(display?.icon) ?: display?.iconOrNull() ?: getToolIcon(toolName)
 
 private fun getToolIcon(toolName: String): ImageVector {
     return when {
