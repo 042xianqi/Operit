@@ -50,11 +50,21 @@ fun CompactToolDisplay(
         params: String = "",
         textColor: Color,
         modifier: Modifier = Modifier,
-        enableDialog: Boolean = true  // 新增参数：是否启用弹窗功能，默认启用
+        enableDialog: Boolean = true,  // 新增参数：是否启用弹窗功能，默认启用
+        /** ToolPkg 声明的自定义显示；非空时标题与图标优先用它。 */
+        display: ToolDisplayDeclaration? = null,
 ) {
     val context = LocalContext.current
-    val (displayToolName, displayParams) = remember(toolName, params) {
+    val (rawDisplayName, displayParams) = remember(toolName, params) {
         normalizeToolDisplayForStrictProxy(toolName, params)
+    }
+    // 有自定义 label 时优先使用（对齐 Operit2 labelFor 回退链）
+    val displayToolName = remember(rawDisplayName, display) {
+        display?.labelFor(java.util.Locale.getDefault(), rawDisplayName) ?: rawDisplayName
+    }
+    // 图标：先语义图标，再按名称硬编码兜底
+    val toolIcon = remember(display, displayToolName) {
+        display?.iconOrNull() ?: getToolIcon(displayToolName)
     }
     // 弹窗状态
     var showDetailDialog by remember { mutableStateOf(false) }
@@ -73,7 +83,7 @@ fun CompactToolDisplay(
         ContentDetailDialog(
             title = "$displayToolName ${context.getString(R.string.tool_call_parameters)}",
             content = displayParams,
-            icon = getToolIcon(displayToolName),
+            icon = toolIcon,
             onDismiss = { showDetailDialog = false }
         )
     }
@@ -84,7 +94,7 @@ fun CompactToolDisplay(
         toolName = displayToolName,
         summary = summary,
         semanticDescription = semanticDescription,
-        leadingIcon = getToolIcon(displayToolName),
+        leadingIcon = toolIcon,
         titleColor = themeScriptContentColor("toolCard", MaterialTheme.colorScheme.primary),
         summaryColor = themeScriptContentColor("toolCard", textColor).copy(alpha = 0.7f),
         modifier = modifier.themeScriptDecoration("toolCard"),
@@ -104,7 +114,8 @@ fun DetailedToolDisplay(
         params: String = "",
         textColor: Color,
         modifier: Modifier = Modifier,
-        enableDialog: Boolean = true  // 新增参数：是否启用弹窗功能，默认启用
+        enableDialog: Boolean = true  // 新增参数：是否启用弹窗功能，默认启用,
+        display: ToolDisplayDeclaration? = null
 ) {
     val context = LocalContext.current
     val (displayToolName, displayParams) = remember(toolName, params) {
@@ -507,6 +518,15 @@ private fun buildParamsHeadPreview(params: String, maxChars: Int = 120): String 
 /** 工具参数详情弹窗 美观的弹窗显示完整的工具参数内容 */
 
 /** 根据工具名称选择合适的图标 */
+/**
+ * 图标选择入口：优先 ToolPkg 声明的语义名（MaterialIconNameResolver 覆盖 2132 个图标），
+ * 解析不到再回退到按工具名硬编码（对齐 Operit2 toolDisplayIcon）。
+ */
+internal fun resolveToolIcon(
+    toolName: String,
+    display: ToolDisplayDeclaration? = null,
+): ImageVector = display?.iconOrNull() ?: getToolIcon(toolName)
+
 private fun getToolIcon(toolName: String): ImageVector {
     return when {
         // 文件工具

@@ -89,13 +89,15 @@ class CustomXmlRenderer(
 ) : XmlContentRenderer {
     // 定义渲染器能够处理的内置标签集合
     private val builtInTags =
-            setOf("think", "thinking", "search", "tool", "status", "tool_result", "html", "font", "details", "detail", "meta")
+            setOf("think", "thinking", "search", "tool", "status", "tool_result", "html", "font", "details", "detail", "meta", "mood")
 
     private data class ToolRequestRenderState(
         val rawToolName: String,
         val paramText: String,
         val displayToolName: String,
         val isClosed: Boolean,
+        /** ToolPkg 声明的自定义显示（标签/图标/结果渲染器），对齐 Operit2。 */
+        val display: ToolDisplayDeclaration? = null,
     )
 
     private data class ToolResultRenderState(
@@ -103,6 +105,8 @@ class CustomXmlRenderer(
         val isSuccess: Boolean,
         val status: String,
         val resultContent: String,
+        val display: ToolDisplayDeclaration? = null,
+        val resultData: org.json.JSONObject? = null,
     )
 
     private data class SearchRenderState(
@@ -225,6 +229,14 @@ class CustomXmlRenderer(
             "tool_result" -> renderToolResult(trimmedContent, Modifier, textColor)
             "status" -> renderStatus(trimmedContent, Modifier, textColor)
             "html" -> renderHtmlContent(trimmedContent, Modifier, textColor)
+            // 对齐 Operit2：<mood> 是语义正文标签，内容按 Markdown 渲染而非原始 XML
+            "mood" ->
+                StreamMarkdownRenderer(
+                    content = extractContentFromXml(trimmedContent, "mood").trim(),
+                    textColor = textColor,
+                    backgroundColor = MaterialTheme.colorScheme.surface,
+                    enableDialogs = enableDialogs,
+                )
             "font" -> FontTagRenderer.Render(trimmedContent, Modifier, textColor)
             "details", "detail" -> DetailsTagRenderer.Render(trimmedContent, Modifier, textColor, enableDialogs = enableDialogs)
             else -> fallback.RenderXmlContent(trimmedContent, Modifier, textColor, xmlStream, renderInstanceKey)
@@ -1116,6 +1128,20 @@ class CustomXmlRenderer(
 
     /** 渲染标准工具请求标签 <tool name="..."><param name="param_name">param_value</param></tool> */
     @Composable
+
+    /**
+     * 从 XML 起始标签里取属性值，支持双引号/单引号/无引号三种写法
+     * （Operit2 `_parseAttributes` 同样支持三种，见 CustomXmlRenderer.dart:1954-1964）。
+     */
+    private fun extractAttributeValue(xml: String, attrName: String): String? {
+        val pattern = Regex(
+            """\b%s\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+))""".format(Regex.escape(attrName)),
+            RegexOption.IGNORE_CASE,
+        )
+        val match = pattern.find(xml) ?: return null
+        return match.groupValues.drop(1).firstOrNull { it.isNotEmpty() }
+    }
+
     private fun renderToolRequest(
         content: String,
         modifier: Modifier,
@@ -1138,6 +1164,7 @@ class CustomXmlRenderer(
                     paramText = paramText,
                     displayToolName = displayToolName,
                     isClosed = isXmlFullyClosed(content),
+                    display = ToolDisplayDeclaration.fromRaw(extractAttributeValue(content, "display")),
                 )
             }
 
@@ -1164,7 +1191,8 @@ class CustomXmlRenderer(
                     params = renderState.paramText,
                     textColor = textColor,
                     modifier = modifier,
-                    enableDialog = enableDialogs
+                    enableDialog = enableDialogs,
+                    display = renderState.display,
                 )
             } else {
                 DetailedToolDisplay(
@@ -1172,7 +1200,8 @@ class CustomXmlRenderer(
                     params = renderState.paramText,
                     textColor = textColor,
                     modifier = modifier,
-                    enableDialog = enableDialogs
+                    enableDialog = enableDialogs,
+                    display = renderState.display,
                 )
             }
         } else {
@@ -1183,7 +1212,8 @@ class CustomXmlRenderer(
                         params = renderState.paramText,
                         textColor = textColor,
                         modifier = modifier,
-                        enableDialog = enableDialogs  // 传递弹窗启用状态
+                        enableDialog = enableDialogs,  // 传递弹窗启用状态
+                        display = renderState.display,
                 )
             } else {
                 CompactToolDisplay(
@@ -1191,7 +1221,8 @@ class CustomXmlRenderer(
                         params = renderState.paramText,
                         textColor = textColor,
                         modifier = modifier,
-                        enableDialog = enableDialogs  // 传递弹窗启用状态
+                        enableDialog = enableDialogs,  // 传递弹窗启用状态
+                        display = renderState.display,
                 )
             }
         }
