@@ -58,6 +58,7 @@ import com.ai.assistance.operit.api.chat.model.ThinkingQualityMapping
 import com.ai.assistance.operit.ui.theme.LocalThemePreferenceSnapshot
 import kotlin.math.roundToInt
 import kotlinx.coroutines.isActive
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens
 
 private data class ThinkingSliderStop(
     val id: String?,
@@ -299,7 +300,7 @@ private fun ThinkingQualityTrack(
     )
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = if (isDragging) snap() else tween(durationMillis = 300),
+        animationSpec = if (isDragging) snap() else tween(durationMillis = com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens.DurationStandard, easing = com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens.EaseOutCubic),
         label = "thinkingTrackProgress",
     )
 

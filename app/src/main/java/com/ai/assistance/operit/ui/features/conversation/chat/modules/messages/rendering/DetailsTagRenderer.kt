@@ -37,7 +37,7 @@ object DetailsTagRenderer {
         var expanded by rememberMarkdownCardValue("details-expanded", defaultExpanded)
         val rotation by animateFloatAsState(
             targetValue = if (expanded) 90f else 0f,
-            animationSpec = tween(durationMillis = 300),
+            animationSpec = tween(durationMillis = com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens.DurationStandard, easing = com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens.EaseOutCubic),
             label = "detailsArrowRotation"
         )
 

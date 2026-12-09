@@ -33,6 +33,7 @@ import com.ai.assistance.operit.R
 import com.ai.assistance.operit.ui.common.rememberLocal
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.serializer
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens
 
 /**
  * 文件夹展开状态的持久化数据类（与 MemoryFolderSelectionDialog 共享）
@@ -296,7 +297,7 @@ private fun LazyListScope.renderFolderTree(
                 onToggleExpand = { onToggleExpand(node.fullPath) },
                 onClick = { onFolderSelected(node.fullPath) },
                 onLongClick = { onFolderLongClick(node.fullPath) },
-                modifier = Modifier.animateItem(placementSpec = tween(durationMillis = 300))
+                modifier = Modifier.animateItem(placementSpec = tween(durationMillis = com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens.DurationStandard, easing = com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens.EaseOutCubic))
             )
         }
 

@@ -322,7 +322,7 @@ class ThinkToolsXmlNodeGrouper(
             } else {
                 animateFloatAsState(
                     targetValue = if (expanded) 90f else 0f,
-                    animationSpec = tween(durationMillis = 300),
+                    animationSpec = tween(durationMillis = com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens.DurationStandard, easing = com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens.EaseOutCubic),
                     label = "arrowRotation-think-tools-$rendererId"
                 ).value
             }

@@ -377,7 +377,7 @@ class CustomXmlRenderer(
         val rotation by
             animateFloatAsState(
                 targetValue = if (expanded) 90f else 0f,
-                animationSpec = tween(durationMillis = 300),
+                animationSpec = tween(durationMillis = com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens.DurationStandard, easing = com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens.EaseOutCubic),
                 label = "arrowRotation"
             )
 
@@ -962,7 +962,7 @@ class CustomXmlRenderer(
                         targetValue = if (expanded) 90f else 0f,
                         animationSpec =
                             if (skipCollapseAnimationOnce && !expanded) snap()
-                            else tween(durationMillis = 300),
+                            else tween(durationMillis = com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens.DurationStandard, easing = com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens.EaseOutCubic),
                         label = "arrowRotation"
                     )
 

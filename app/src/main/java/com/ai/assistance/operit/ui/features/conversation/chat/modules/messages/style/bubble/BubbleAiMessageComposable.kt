@@ -81,6 +81,7 @@ import com.ai.assistance.operit.ui.theme.resolveConfiguredFontFamily
 import com.ai.assistance.operit.ui.theme.waterGlass
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens
 
 private val ExpandedBubbleLayoutNodeTypes =
     setOf(
@@ -241,11 +242,11 @@ fun BubbleAiMessageComposable(
 
     val alpha by animateFloatAsState(
         targetValue = targetAlpha,
-        animationSpec = tween(durationMillis = 300)
+        animationSpec = tween(durationMillis = com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens.DurationStandard, easing = com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens.EaseOutCubic)
     )
     val offsetY by animateFloatAsState(
         targetValue = targetOffsetY,
-        animationSpec = tween(durationMillis = 300)
+        animationSpec = tween(durationMillis = com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens.DurationStandard, easing = com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.rendering.ChatUiTokens.EaseOutCubic)
     )
 
     val imageUrl = remember(message.content, message.contentStream) {
