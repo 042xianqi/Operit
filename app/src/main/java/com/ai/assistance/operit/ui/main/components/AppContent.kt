@@ -272,8 +272,15 @@ fun AppContent(
             ?: manifestSoftInputMode
             ?: WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
 
+    // setSoftInputMode 是 IPC 到 WindowManager，每次都会重算窗口 frame 并重新
+    // 分发 insets。无 key 的 SideEffect 每次重组都调一次，IME 动画期间形成
+    // insets 重分发循环（输入法弹出/收起卡顿）。改为值去重：mode 不变则不调用。
+    var appliedSoftInputMode by remember { mutableStateOf<Int?>(null) }
     SideEffect {
-        hostActivity?.window?.setSoftInputMode(effectiveSoftInputMode)
+        if (appliedSoftInputMode != effectiveSoftInputMode) {
+            hostActivity?.window?.setSoftInputMode(effectiveSoftInputMode)
+            appliedSoftInputMode = effectiveSoftInputMode
+        }
     }
 
     androidx.compose.runtime.DisposableEffect(hostActivity, manifestSoftInputMode) {
