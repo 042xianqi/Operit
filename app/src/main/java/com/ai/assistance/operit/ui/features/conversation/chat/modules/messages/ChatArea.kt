@@ -149,7 +149,6 @@ import com.ai.assistance.operit.plugins.chatmessage.ChatMessageMenuItemDefinitio
 import com.ai.assistance.operit.plugins.chatmessage.ChatMessageMenuItemParams
 import com.ai.assistance.operit.plugins.chatmessage.ChatMessageMenuItemRegistry
 import com.ai.assistance.operit.ui.common.composedsl.ToolPkgComposeDslDialogHost
-import com.ai.assistance.operit.ui.common.icons.MaterialIconNameResolver
 import com.ai.assistance.operit.ui.common.markdown.markdownToPlainTextForCopy
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.style.cursor.CursorStyleChatMessage
 import com.ai.assistance.operit.ui.features.conversation.chat.modules.messages.style.bubble.BubbleImageStyleConfig
@@ -169,6 +168,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 
 /** 按已有片段分类提取正文，避免工具结果中的标签示例改变复制边界。 */
 internal fun cleanMessageContentForCopy(sections: List<MessageSection>): String {
@@ -727,17 +732,78 @@ private fun MessageItem(
             message = message
         )
 
+    // 多选态外观，1:1 对齐 Operit2 `_SelectableMessageFrame`（ChatArea.dart:1644-1682）:
+    // 120ms AnimatedContainer；选中 primary@0.08 + primary 1.5dp 边框，未选 outlineVariant@0.45 + 1dp；
+    // 圆角 12；左上角 6,6 一个 18dp 的 check_circle / radio_button_unchecked。
+    val selectionColor by
+        animateColorAsState(
+            targetValue =
+                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                else Color.Transparent,
+            animationSpec =
+                tween(durationMillis = ChatUiTokens.DurationFast, easing = ChatUiTokens.EaseOutCubic),
+            label = "msg-selection-fill",
+        )
+    val selectionBorderColor by
+        animateColorAsState(
+            targetValue =
+                if (isSelected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            animationSpec =
+                tween(durationMillis = ChatUiTokens.DurationFast, easing = ChatUiTokens.EaseOutCubic),
+            label = "msg-selection-border",
+        )
+    val showSelectionFrame = isMultiSelectMode || isSelected
+    val frameModifier =
+        if (!showSelectionFrame) {
+            Modifier
+        } else {
+            Modifier.drawBehind {
+                val stroke = if (isSelected) 1.5.dp.toPx() else 1.dp.toPx()
+                drawRoundRect(
+                    color = selectionColor,
+                    cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = selectionBorderColor,
+                    cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                    style = Stroke(width = stroke),
+                )
+                // 左上角 6,6 的 18dp 勾选标（对齐 O2 check_circle / radio_button_unchecked）：
+                // 选中 = primary 实心圆 + 白色对勾；未选中 = onSurfaceVariant@0.7 描边圆环。
+                val badge = 18.dp.toPx()
+                val inset = 6.dp.toPx()
+                val center = Offset(inset + badge / 2f, inset + badge / 2f)
+                if (isSelected) {
+                    drawCircle(
+                        color = MaterialTheme.colorScheme.primary,
+                        radius = badge / 2f,
+                        center = center,
+                    )
+                    val tick = Path().apply {
+                        moveTo(center.x - badge * 0.22f, center.y + badge * 0.02f)
+                        lineTo(center.x - badge * 0.05f, center.y + badge * 0.19f)
+                        lineTo(center.x + badge * 0.23f, center.y - badge * 0.17f)
+                    }
+                    drawPath(
+                        path = tick,
+                        color = Color.White,
+                        style = Stroke(width = badge * 0.12f, cap = StrokeCap.Round),
+                    )
+                } else {
+                    drawCircle(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        radius = badge / 2f - 1.dp.toPx(),
+                        center = center,
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                }
+            }
+        }
     Box(
         modifier = modifier
             .alpha(if (isHidden) 0f else 1f)
-            .then(
-                if (isSelected) {
-                    Modifier.background(
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                        shape = RoundedCornerShape(8.dp)
-                    )
-                } else Modifier
-            )
+            .then(frameModifier)
             .combinedClickable(
                 interactionSource = messageInteractionSource,
                 indication = null,
