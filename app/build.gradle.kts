@@ -1,3 +1,4 @@
+// CI build trigger: 2026-12-09 Ubuntu default + tool pairing
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
