@@ -361,8 +361,15 @@ class ThinkToolsXmlNodeGrouper(
                             .padding(top = 2.dp, bottom = 4.dp, start = 24.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        slice.forEachIndexed { idx, node ->
-                            val absoluteIndex = group.startIndex + idx
+                        // 对齐 Operit2 ToolCallResultMergeRender：把每个 tool call
+                        // 与同名 result 排在一起，而不是 call / result 各自成堆。
+                        // 只重排绝对 index，渲染与流式订阅完全不变。
+                        val orderedIndices = orderedToolIndicesForPairing(
+                            slice = slice,
+                            startIndex = group.startIndex,
+                        )
+                        orderedIndices.forEach { absoluteIndex ->
+                            val node = nodes[absoluteIndex]
                             val innerKey = "think-tools-$rendererId-${group.stableKey}-$absoluteIndex"
                             androidx.compose.runtime.key(innerKey) {
                                 CompositionLocalProvider(LocalMarkdownCardNodeIndex provides absoluteIndex) {
@@ -412,6 +419,73 @@ class ThinkToolsXmlNodeGrouper(
             }
         }
     }
+}
+
+/**
+ * 把工具组的节点顺序调整为「call → 对应 result」交替排列。
+ *
+ * 返回绝对 index 列表（相对 nodes），渲染端据此取节点与流式订阅。
+ * 若 slice 里混入 think/search 等非工具节点，则原样返回，避免破坏既有语义。
+ */
+private fun orderedToolIndicesForPairing(
+    slice: List<MarkdownNodeStable>,
+    startIndex: Int,
+): List<Int> {
+    if (slice.isEmpty()) return emptyList()
+    // 只允许 tool / tool_result / meta / 空白文本参与重排；其他类型保持原序。
+    val allToolLike = slice.all { node ->
+        if (node.type == MarkdownProcessorType.PLAIN_TEXT) {
+            node.content.isBlank()
+        } else if (node.type != MarkdownProcessorType.XML_BLOCK) {
+            false
+        } else {
+            extractXmlTagName(node.content) in setOf("tool", "tool_result", "meta", null)
+        }
+    }
+    if (!allToolLike) return slice.indices.map { startIndex + it }
+
+    val calls = mutableListOf<Int>()                       // 绝对 index
+    val resultsByName = LinkedHashMap<String, MutableList<Int>>()
+    val unmatchedResults = mutableListOf<Int>()
+    val passthrough = mutableListOf<Int>()                 // meta / 空白
+
+    slice.forEachIndexed { offset, node ->
+        val absolute = startIndex + offset
+        if (node.type == MarkdownProcessorType.PLAIN_TEXT) {
+            passthrough.add(absolute)
+            return@forEachIndexed
+        }
+        when (extractXmlTagName(node.content)) {
+            "tool" -> calls.add(absolute)
+            "tool_result" -> {
+                val name = extractToolNameFromToolOrResult(node.content)
+                if (name == null) {
+                    unmatchedResults.add(absolute)
+                } else {
+                    resultsByName.getOrPut(name) { mutableListOf() }.add(absolute)
+                }
+            }
+            else -> passthrough.add(absolute)              // meta / null
+        }
+    }
+
+    val ordered = mutableListOf<Int>()
+    calls.forEach { callIndex ->
+        ordered.add(callIndex)
+        val name = extractToolNameFromToolOrResult(
+            slice[callIndex - startIndex].content
+        )
+        if (name != null) {
+            val bucket = resultsByName[name]
+            if (!bucket.isNullOrEmpty()) {
+                ordered.add(bucket.removeAt(0))
+            }
+        }
+    }
+    resultsByName.values.flatten().forEach { ordered.add(it) }
+    ordered.addAll(unmatchedResults)
+    ordered.addAll(passthrough)
+    return ordered
 }
 
 private fun extractXmlTagName(xml: String): String? {
