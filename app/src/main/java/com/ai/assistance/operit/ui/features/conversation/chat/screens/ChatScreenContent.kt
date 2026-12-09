@@ -505,7 +505,7 @@ fun ChatScreenContent(
                                         Text(
                                             stringResource(R.string.copy_text),
                                             style = MaterialTheme.typography.bodyMedium,
-                                            fontSize = 13.sp
+                                            fontSize = 12.5.sp
                                         )
                                     },
                                     leadingIcon = {
@@ -561,7 +561,7 @@ fun ChatScreenContent(
                                         Text(
                                             stringResource(R.string.add_selected_to_memory),
                                             style = MaterialTheme.typography.bodyMedium,
-                                            fontSize = 13.sp
+                                            fontSize = 12.5.sp
                                         )
                                     },
                                     leadingIcon = {
@@ -587,7 +587,7 @@ fun ChatScreenContent(
                                         Text(
                                             stringResource(R.string.save_image),
                                             style = MaterialTheme.typography.bodyMedium,
-                                            fontSize = 13.sp
+                                            fontSize = 12.5.sp
                                         )
                                     },
                                     leadingIcon = {
@@ -615,7 +615,7 @@ fun ChatScreenContent(
                                         Text(
                                             stringResource(R.string.delete_selected),
                                             style = MaterialTheme.typography.bodyMedium,
-                                            fontSize = 13.sp
+                                            fontSize = 12.5.sp
                                         )
                                     },
                                     leadingIcon = {

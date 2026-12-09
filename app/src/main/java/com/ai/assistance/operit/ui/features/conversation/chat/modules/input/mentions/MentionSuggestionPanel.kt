@@ -196,7 +196,7 @@ fun MentionSuggestionPanel(
         panelStyle.chatInputTransparent &&
             panelStyle.chatInputWaterGlass &&
             isWaterGlassSupported()
-    val panelShape = RoundedCornerShape(22.dp)
+    val panelShape = RoundedCornerShape(18.dp)
 
     Box(
         modifier =

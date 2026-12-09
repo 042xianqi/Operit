@@ -491,7 +491,7 @@ private fun ChangeFileDetail(
                     Box(Modifier.weight(1f)) {
                         TextButton(onClick = { historyOpen = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.height(26.dp)) {
                             Text(record?.let { recordTitle(it) } ?: stringResource(summaryLabel,
-                                changeTime(file.records.first().timestamp)), fontSize = 9.sp, fontWeight = FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                changeTime(file.records.first().timestamp)), fontSize = 9.5.sp, fontWeight = FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (file.aggregateRecords || file.records.size > 1) Icon(Icons.Default.ArrowDropDown, null, Modifier.size(12.dp))
                         }
                         DropdownMenu(expanded = historyOpen, onDismissRequest = { historyOpen = false }) {
@@ -630,7 +630,7 @@ private fun ChangeFileList(
                                     fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal)
                                 file?.records?.firstOrNull()?.let { latest ->
                                     Text(changeTime(latest.timestamp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        fontSize = 9.sp, fontWeight = FontWeight.Normal, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        fontSize = 9.5.sp, fontWeight = FontWeight.Normal, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             if (file != null) {
@@ -664,7 +664,7 @@ private fun HistoryPageNavigation(offset: Int, count: Int, total: Int, loading: 
             Text(stringResource(R.string.workspace_history_previous_page), fontSize = 10.sp)
         }
         Text(stringResource(R.string.workspace_history_page_range, if (total == 0) 0 else offset + 1, minOf(offset + count, total), total),
-            Modifier.weight(1f), fontSize = 9.sp, maxLines = 1)
+            Modifier.weight(1f), fontSize = 9.5.sp, maxLines = 1)
         TextButton(onClick = next, enabled = !loading && offset + WorkspaceHistoryIndex.PAGE_SIZE < total, contentPadding = PaddingValues(horizontal = 4.dp)) {
             Text(stringResource(R.string.workspace_history_next_page), fontSize = 10.sp)
         }

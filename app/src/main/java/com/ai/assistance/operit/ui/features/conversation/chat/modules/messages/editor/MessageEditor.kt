@@ -113,8 +113,8 @@ fun MessageEditor(
             modifier = Modifier
                 .widthIn(max = 520.dp)
                 .fillMaxWidth(0.9f)
-                .shadow(elevation = 8.dp, shape = RoundedCornerShape(20.dp)),
-            shape = RoundedCornerShape(20.dp),
+                .shadow(elevation = 8.dp, shape = RoundedCornerShape(18.dp)),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 1.dp
         ) {
@@ -271,7 +271,7 @@ fun MessageEditor(
                                 // Add text button
                                 OutlinedButton(
                                     onClick = { partsState = partsState + ParsedMessagePart(PartType.TEXT, "") },
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = RoundedCornerShape(18.dp),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         contentColor = MaterialTheme.colorScheme.primary
@@ -293,7 +293,7 @@ fun MessageEditor(
                                 // Add tag button
                                 OutlinedButton(
                                     onClick = { showCreateTagDialog = true },
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = RoundedCornerShape(18.dp),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         contentColor = MaterialTheme.colorScheme.primary
@@ -327,7 +327,7 @@ fun MessageEditor(
                 ) {
                     TextButton(
                         onClick = onCancel,
-                        shape = RoundedCornerShape(16.dp)
+                        shape = RoundedCornerShape(18.dp)
                     ) {
                         Text(
                             context.getString(R.string.cancel),
@@ -341,7 +341,7 @@ fun MessageEditor(
                     if (showResendButton) {
                         OutlinedButton(
                             onClick = onSave,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
                             border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
                                 width = 1.dp
                             )
@@ -357,7 +357,7 @@ fun MessageEditor(
 
                         Button(
                             onClick = onResend,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary
@@ -378,7 +378,7 @@ fun MessageEditor(
                     } else {
                         Button(
                             onClick = onSave,
-                            shape = RoundedCornerShape(16.dp)
+                            shape = RoundedCornerShape(18.dp)
                         ) {
                             Text(
                                 context.getString(R.string.update_memory),
@@ -562,8 +562,8 @@ private fun TagEditorDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.9f)
-                .shadow(elevation = 8.dp, shape = RoundedCornerShape(20.dp)),
-            shape = RoundedCornerShape(20.dp),
+                .shadow(elevation = 8.dp, shape = RoundedCornerShape(18.dp)),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 2.dp
         ) {
@@ -723,7 +723,7 @@ private fun TagEditorDialog(
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
                             width = 1.dp
                         ),
@@ -747,7 +747,7 @@ private fun TagEditorDialog(
                             )
                         },
                         enabled = tagName.isNotBlank(),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(

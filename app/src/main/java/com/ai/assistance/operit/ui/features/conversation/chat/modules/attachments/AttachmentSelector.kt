@@ -224,7 +224,7 @@ internal fun AttachmentSelector(
                     // 保留面板空白区域的命中，触摸事件仍能到达行和搜索框。
                     modifier = Modifier.width(272.dp).heightIn(max = 320.dp).pointerInput(Unit) {},
                     menuMotion = menuMotion,
-                    defaultShape = RoundedCornerShape(14.dp),
+                    defaultShape = RoundedCornerShape(12.dp),
                     content = menuContent,
                 )
             }

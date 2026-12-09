@@ -442,6 +442,22 @@ private fun shouldGroupToolByName(
  * 返回绝对 index 列表（相对 nodes）。若 slice 混入 think/search 等非工具节点，
  * 则原样返回，避免破坏既有语义。
  */
+/**
+ * 配对用工具名：proxy / package_proxy 转发工具的真实目标是子参数 tool_name。
+ * 对齐 Operit2 `_resolveProxyTargetToolName`（ToolCallResultMergeRender.dart:366-380）。
+ */
+private fun resolvePairingToolName(content: String): String? {
+    val raw = extractToolNameFromToolOrResult(content) ?: return null
+    if (raw != "proxy" && raw != "package_proxy") return raw
+    val paramRegex =
+        Regex(
+            "<param\s+name\s*=\s*["']tool_name["']\s*>(.*?)</param>",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+    val target = paramRegex.find(content)?.groupValues?.getOrNull(1)?.trim()
+    return if (target.isNullOrEmpty()) raw else target
+}
+
 private fun orderedToolIndicesForPairing(
     slice: List<MarkdownNodeStable>,
     startIndex: Int,
@@ -470,7 +486,7 @@ private fun orderedToolIndicesForPairing(
         when (extractXmlTagName(node.content)) {
             "tool" -> calls.add(absolute)
             "tool_result" -> {
-                val name = extractToolNameFromToolOrResult(node.content)
+                val name = resolvePairingToolName(node.content)
                 if (name == null) unmatchedResults.add(absolute)
                 else resultsByName.getOrPut(name) { mutableListOf() }.add(absolute)
             }
@@ -480,7 +496,7 @@ private fun orderedToolIndicesForPairing(
     val ordered = mutableListOf<Int>()
     calls.forEach { callIndex ->
         ordered.add(callIndex)
-        val name = extractToolNameFromToolOrResult(slice[callIndex - startIndex].content)
+        val name = resolvePairingToolName(slice[callIndex - startIndex].content)
         if (name != null) {
             val bucket = resultsByName[name]
             if (!bucket.isNullOrEmpty()) ordered.add(bucket.removeAt(0))

@@ -26,7 +26,7 @@ internal fun MemorySettingsSection(title: String, content: @Composable ColumnSco
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(12.dp),

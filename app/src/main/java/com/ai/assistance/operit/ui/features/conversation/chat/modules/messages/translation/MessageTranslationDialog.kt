@@ -122,7 +122,7 @@ fun MessageTranslationDialog(
                 Modifier
                     .fillMaxWidth(0.94f)
                     .heightIn(max = 720.dp),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 2.dp,
         ) {

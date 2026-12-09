@@ -44,7 +44,7 @@ def main() -> None:
             forbidden = [
                 name for name in package.namelist()
                 if name.startswith(("assets/packages/", "assets/subpack/", "assets/models/sherpa-ncnn-", "assets/templates/", "assets/mlkit-google-ocr-models/"))
-                or name == "assets/ubuntu-noble-aarch64-pd-v4.18.0.tar.xz"
+                or name == "assets/ubuntu-questing-aarch64-pd-v4.30.1.tar.xz"
             ]
             if forbidden:
                 raise ValueError(f"Large resources were bundled in {apk.name}: {forbidden}")

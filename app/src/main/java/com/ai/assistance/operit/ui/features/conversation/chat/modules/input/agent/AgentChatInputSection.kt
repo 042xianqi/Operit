@@ -953,7 +953,7 @@ internal fun AgentChatInputContent(
 
             val inputCardShape =
                 if (chatInputFloating) {
-                    RoundedCornerShape(22.dp)
+                    RoundedCornerShape(18.dp)
                 } else {
                     RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
                 }
@@ -1045,7 +1045,7 @@ internal fun AgentChatInputContent(
                                 color = themeScriptContentColor("input", MaterialTheme.colorScheme.onSurfaceVariant),
                              textStroke = themeTextStroke("input", "composer"))
                         },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).themeScriptDecoration("input", enabled = !isProcessing || allowTextInputWhileProcessing, originalShape = RoundedCornerShape(14.dp)).onPreviewKeyEvent(onEnterToSendKeyEvent),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).themeScriptDecoration("input", enabled = !isProcessing || allowTextInputWhileProcessing, originalShape = RoundedCornerShape(12.dp)).onPreviewKeyEvent(onEnterToSendKeyEvent),
                         textStyle = themeScriptTextStyle("input", themeScriptTextStyle("composer", inputTextStyle)),
                         maxLines = 6,
                         minLines = 1,
@@ -1069,7 +1069,7 @@ internal fun AgentChatInputContent(
                                 unfocusedContainerColor = Color.Transparent,
                                 disabledContainerColor = Color.Transparent,
                             ),
-                        shape = themeScriptShape("input", RoundedCornerShape(14.dp)),
+                        shape = themeScriptShape("input", RoundedCornerShape(12.dp)),
                         trailingIcon = {
                             IconButton(
                                 actionId = "composer.fullscreen",
@@ -1323,7 +1323,7 @@ internal fun AgentChatInputContent(
                                     color = themeScriptContentColor("input", MaterialTheme.colorScheme.onSurfaceVariant),
                                  textStroke = themeTextStroke("input", "composer"))
                             },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).themeScriptDecoration("input", enabled = !isProcessing || allowTextInputWhileProcessing, originalShape = RoundedCornerShape(14.dp)).onPreviewKeyEvent(onEnterToSendKeyEvent),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).themeScriptDecoration("input", enabled = !isProcessing || allowTextInputWhileProcessing, originalShape = RoundedCornerShape(12.dp)).onPreviewKeyEvent(onEnterToSendKeyEvent),
                             textStyle = themeScriptTextStyle("input", themeScriptTextStyle("composer", inputTextStyle)),
                             maxLines = 6,
                             minLines = 1,
@@ -1347,7 +1347,7 @@ internal fun AgentChatInputContent(
                                     unfocusedContainerColor = Color.Transparent,
                                     disabledContainerColor = Color.Transparent,
                                 ),
-                            shape = themeScriptShape("input", RoundedCornerShape(14.dp)),
+                            shape = themeScriptShape("input", RoundedCornerShape(12.dp)),
                             trailingIcon = {
                                 IconButton(
                                     actionId = "composer.fullscreen",
@@ -1923,7 +1923,7 @@ private fun AgentModelSelectorItem(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = stringResource(R.string.model) + ":",
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1931,7 +1931,7 @@ private fun AgentModelSelectorItem(
                 Text(
                     text = displayModelName,
                     themeTarget = "chat.modelName",
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -2014,7 +2014,7 @@ private fun AgentModelSelectorItem(
                                         } else {
                                             MaterialTheme.colorScheme.onSurface
                                         },
-                                    fontSize = 13.sp,
+                                    fontSize = 12.5.sp,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
@@ -2133,7 +2133,7 @@ private fun AgentModelSelectorItem(
                 Text(
                     text = stringResource(R.string.manage_config),
                     color = MaterialTheme.colorScheme.primary,
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                 )
             }
         }
@@ -2407,13 +2407,13 @@ private fun AgentMemorySelectorItem(
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = stringResource(R.string.memory) + ":",
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = currentProfileName,
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             color = MaterialTheme.colorScheme.primary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -2462,7 +2462,7 @@ private fun AgentMemorySelectorItem(
                             } else {
                                 MaterialTheme.colorScheme.onSurface
                             },
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -2482,7 +2482,7 @@ private fun AgentMemorySelectorItem(
                 Text(
                     text = stringResource(R.string.manage_config),
                     color = MaterialTheme.colorScheme.primary,
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                 )
             }
             AgentSimpleToggleSettingItem(
@@ -2544,13 +2544,13 @@ private fun AgentSettingsGroupHeader(
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = title,
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = value,
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             color = MaterialTheme.colorScheme.primary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -2624,7 +2624,7 @@ private fun AgentToolsPermissionGroupItem(
                 Text(
                     text = stringResource(R.string.manage_tools),
                     color = MaterialTheme.colorScheme.primary,
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                 )
             }
         }
@@ -2797,7 +2797,7 @@ private fun AgentSimpleToggleSettingItem(
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = title,
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             color =
@@ -2882,7 +2882,7 @@ private fun AgentActionSettingItem(
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = title,
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurface,

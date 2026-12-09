@@ -56,8 +56,8 @@ internal fun changeDeletionColor(): Color = if (MaterialTheme.colorScheme.surfac
 @Composable
 internal fun ChangeDiffStats(additions: Int, deletions: Int, modifier: Modifier = Modifier, known: Boolean = true) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(if (known) "+$additions" else "+…", color = changeAdditionColor(), fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal)
-        Text(if (known) "−$deletions" else "−…", color = changeDeletionColor(), fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal)
+        Text(if (known) "+$additions" else "+…", color = changeAdditionColor(), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal)
+        Text(if (known) "−$deletions" else "−…", color = changeDeletionColor(), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal)
     }
 }
 

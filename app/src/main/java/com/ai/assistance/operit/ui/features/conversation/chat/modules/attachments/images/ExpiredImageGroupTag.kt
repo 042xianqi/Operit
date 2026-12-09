@@ -51,7 +51,7 @@ internal fun ExpiredImageGroupTag(count: Int, enabled: Boolean, modifier: Modifi
             contentColor = MaterialTheme.colorScheme.onPrimary,
         ) {
             Box(Modifier.padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
-                Text(count.toString(), style = MaterialTheme.typography.labelSmall, fontSize = 9.sp, lineHeight = 12.sp)
+                Text(count.toString(), style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, lineHeight = 12.sp)
             }
         }
     }

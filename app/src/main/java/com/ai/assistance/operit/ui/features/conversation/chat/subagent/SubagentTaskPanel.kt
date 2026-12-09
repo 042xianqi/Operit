@@ -87,7 +87,7 @@ fun SubagentTaskPanel(chatId: String?) {
 
 @Composable
 private fun TaskCard(task: SubagentTask, modifier: Modifier = Modifier, queuePosition: Int = 0, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(14.dp), border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant)) {
+    Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(12.dp), border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(task.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)

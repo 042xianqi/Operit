@@ -141,7 +141,7 @@ private fun MemoryPickerDialog(
         ) {
             Surface(
                 modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(max = maxHeight * .85f),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
@@ -163,7 +163,7 @@ private fun MemoryPickerDialog(
                             singleLine = true,
                             placeholder = { Text(stringResource(R.string.memory_workbench_find_option)) },
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                         )
@@ -187,7 +187,7 @@ private fun MemoryPickerDialog(
                             val isSelected = choice.id == selected
                             Row(
                                 modifier = Modifier.fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                                     .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(choice.id) })
                                     .padding(horizontal = 14.dp, vertical = 14.dp),

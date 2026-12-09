@@ -136,12 +136,12 @@ fun CharacterSelectorPanel(
                     .padding(top = 60.dp, start = 20.dp, end = 20.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .shadow(
                             elevation = 16.dp,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
                             spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
                         )
                         .clickable(enabled = false) {},

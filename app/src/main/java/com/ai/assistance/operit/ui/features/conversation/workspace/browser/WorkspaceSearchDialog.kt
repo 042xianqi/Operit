@@ -117,7 +117,7 @@ internal fun WorkspaceSearchDialog(
     }
     fun close() { job?.cancel(); onDismiss() }
     Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.width(dialogWidth).heightIn(max = dialogHeight), shape = RoundedCornerShape(20.dp)) {
+        Surface(Modifier.width(dialogWidth).heightIn(max = dialogHeight), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(16.dp)) {
                 Text(stringResource(R.string.workspace_browser_search), style = MaterialTheme.typography.titleLarge)
                 Text("${root.environment}: ${root.path}", maxLines = 2, overflow = TextOverflow.Ellipsis,

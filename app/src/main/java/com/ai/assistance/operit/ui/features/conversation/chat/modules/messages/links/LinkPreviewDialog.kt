@@ -65,7 +65,7 @@ fun LinkPreviewDialog(
     ) {
         Surface(
             modifier = surfaceModifier,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 8.dp
         ) {

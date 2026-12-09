@@ -307,7 +307,7 @@ private fun ImageEditorTextDialog(
     ) {
         Surface(
             modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 24.dp).imePadding(),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(18.dp),
             color = colors.surfaceContainerHigh,
             contentColor = colors.onSurface,
             tonalElevation = 8.dp,

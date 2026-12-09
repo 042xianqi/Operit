@@ -128,7 +128,7 @@ fun AndroidExportDialog(
     ) {
         Card(
                 modifier = cardModifier,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column(
@@ -365,7 +365,7 @@ fun WindowsExportDialog(
     ) {
         Card(
                 modifier = cardModifier,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column(
@@ -550,7 +550,7 @@ fun ExportProgressDialog(progress: Float, status: String, onCancel: () -> Unit) 
     ) {
         Card(
                 modifier = Modifier.fillMaxWidth(0.9f).wrapContentHeight(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column(
@@ -599,7 +599,7 @@ fun ExportCompleteDialog(
     ) {
         Card(
                 modifier = Modifier.fillMaxWidth(0.9f).wrapContentHeight(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column(

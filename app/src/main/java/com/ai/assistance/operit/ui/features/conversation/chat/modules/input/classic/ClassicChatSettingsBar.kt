@@ -893,7 +893,7 @@ private fun SettingItem(
         // 文本
         Text(
             text = title,
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             fontWeight = FontWeight.Normal,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -993,7 +993,7 @@ private fun ClassicSettingsFoldSection(
             Text(
                 text = title,
                 color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1003,7 +1003,7 @@ private fun ClassicSettingsFoldSection(
                 themeTarget = valueThemeTarget,
                 modifier = Modifier.weight(1f),
                 color = MaterialTheme.colorScheme.primary,
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1130,7 +1130,7 @@ private fun ToolPermissionSettingItem(
             Text(
                 text = stringResource(R.string.manage_tools),
                 color = MaterialTheme.colorScheme.primary,
-                fontSize = 13.sp
+                fontSize = 12.5.sp
             )
         }
     }
@@ -1225,7 +1225,7 @@ private fun MemorySelectorItem(
             ) {
                 Text(
                     text = stringResource(R.string.memory) + ":",
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.Normal,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.clearAndSetSemantics {}
@@ -1233,7 +1233,7 @@ private fun MemorySelectorItem(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = currentProfile?.name ?: stringResource(R.string.not_selected),
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -1285,7 +1285,7 @@ private fun MemorySelectorItem(
                                 color =
                                         if (isSelected) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onSurface,
-                            fontSize = 13.sp,
+                            fontSize = 12.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1301,7 +1301,7 @@ private fun MemorySelectorItem(
                         .clickable(onClick = onManageClick),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(stringResource(R.string.manage_config), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                    Text(stringResource(R.string.manage_config), color = MaterialTheme.colorScheme.primary, fontSize = 12.5.sp)
                 }
             }
         }
@@ -1409,7 +1409,7 @@ private fun ModelSelectorItem(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = stringResource(R.string.model) + ":",
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.Normal,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.clearAndSetSemantics {}
@@ -1418,7 +1418,7 @@ private fun ModelSelectorItem(
                     Text(
                         text = displayModelName,
                     themeTarget = "chat.modelName",
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1509,7 +1509,7 @@ private fun ModelSelectorItem(
                                         color =
                                                 if (isSelected) MaterialTheme.colorScheme.primary
                                                 else MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
@@ -1603,7 +1603,7 @@ private fun ModelSelectorItem(
                         .clickable(onClick = onManageClick),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(stringResource(R.string.manage_config), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                    Text(stringResource(R.string.manage_config), color = MaterialTheme.colorScheme.primary, fontSize = 12.5.sp)
                 }
             }
         }
@@ -1661,7 +1661,7 @@ private fun ActionSettingItem(
         // 文本
         Text(
             text = title,
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             fontWeight = FontWeight.Normal,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

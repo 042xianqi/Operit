@@ -114,7 +114,7 @@ private fun ColumnScope.BlameDetails(request: GitBlameRequest, provenance: GitLi
         }
         if (line == null) {
             Text(stringResource(R.string.workspace_blame_uncommitted), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.workspace_blame_uncommitted_hint), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.workspace_blame_uncommitted_hint), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -160,7 +160,7 @@ private fun ColumnScope.BlameHistory(provenance: GitLineProvenance, load: suspen
 private fun BlameField(label: Int, value: String) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(label), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontSize = 13.sp)
+        Text(value, fontSize = 12.5.sp)
     }
 }
 

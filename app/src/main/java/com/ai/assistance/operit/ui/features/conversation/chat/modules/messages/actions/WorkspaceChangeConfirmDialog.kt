@@ -56,7 +56,7 @@ fun WorkspaceChangeConfirmDialog(
     ) {
         Card(
             modifier = cardModifier,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column(

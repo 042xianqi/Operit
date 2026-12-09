@@ -179,7 +179,7 @@ class DataStorageRepository internal constructor(
             File(filesDir, "common.sh"),
             File(filesDir, "setup_fake_sysdata.sh"),
             File(filesDir, "proot-distro.zip"),
-            File(filesDir, "ubuntu-noble-aarch64-pd-v4.18.0.tar.xz"),
+            File(filesDir, "ubuntu-questing-aarch64-pd-v4.30.1.tar.xz"),
         ).forEach { path ->
             rule(path, StorageCategory.LINUX_ENVIRONMENT, StorageDetail.TERMINAL_RUNTIME)
         }

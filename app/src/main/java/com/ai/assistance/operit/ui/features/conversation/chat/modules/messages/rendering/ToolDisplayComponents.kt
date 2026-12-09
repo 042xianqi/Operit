@@ -118,8 +118,15 @@ fun DetailedToolDisplay(
         display: ToolDisplayDeclaration? = null
 ) {
     val context = LocalContext.current
-    val (displayToolName, displayParams) = remember(toolName, params) {
+    val (rawDisplayName, displayParams) = remember(toolName, params) {
         normalizeToolDisplayForStrictProxy(toolName, params)
+    }
+    // 对齐 Operit2 labelFor / toolDisplayIcon：display 声明优先，名称兜底
+    val displayToolName = remember(rawDisplayName, display) {
+        display?.labelFor(java.util.Locale.getDefault(), rawDisplayName) ?: rawDisplayName
+    }
+    val toolIcon = remember(display, displayToolName) {
+        display?.iconOrNull() ?: getToolIcon(displayToolName)
     }
     var showDetailDialog by remember { mutableStateOf(false) }
     val hasParams = displayParams.isNotBlank()
@@ -139,7 +146,7 @@ fun DetailedToolDisplay(
         ContentDetailDialog(
             title = "$displayToolName ${context.getString(R.string.tool_call_parameters)}",
             content = displayParams,
-            icon = getToolIcon(displayToolName),
+            icon = toolIcon,
             onDismiss = { showDetailDialog = false }
         )
     }
@@ -148,7 +155,7 @@ fun DetailedToolDisplay(
         toolName = displayToolName,
         summary = paramsSizeLabel,
         semanticDescription = semanticDescription,
-        leadingIcon = getToolIcon(displayToolName),
+        leadingIcon = toolIcon,
         titleColor = themeScriptContentColor("toolCard", MaterialTheme.colorScheme.primary),
         summaryColor = themeScriptContentColor("toolCard", textColor).copy(alpha = 0.7f),
         modifier = modifier.themeScriptDecoration("toolCard"),

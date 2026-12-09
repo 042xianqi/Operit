@@ -53,19 +53,19 @@ internal fun WorkspaceHubHome(
                 fontSize = 12.sp, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (workspace == null) {
-                    Button(onClick = onCreateWorkspace, shape = RoundedCornerShape(22.dp)) {
+                    Button(onClick = onCreateWorkspace, shape = RoundedCornerShape(18.dp)) {
                         Icon(Icons.Default.Add, contentDescription = null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.workspace_hub_create), fontSize = 13.sp)
+                        Text(stringResource(R.string.workspace_hub_create), fontSize = 12.5.sp)
                     }
                     TextButton(onClick = onSelectWorkspace) {
                         Icon(Icons.Default.FolderOpen, contentDescription = null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.workspace_hub_select), fontSize = 13.sp)
+                        Text(stringResource(R.string.workspace_hub_select), fontSize = 12.5.sp)
                     }
                 } else {
-                    Button(onClick = onOpenWorkspace, shape = RoundedCornerShape(22.dp)) { Text(stringResource(R.string.workspace_hub_open), fontSize = 13.sp) }
-                    TextButton(onClick = onOpenChanges) { Text(stringResource(R.string.workspace_changes_title), fontSize = 13.sp) }
+                    Button(onClick = onOpenWorkspace, shape = RoundedCornerShape(18.dp)) { Text(stringResource(R.string.workspace_hub_open), fontSize = 12.5.sp) }
+                    TextButton(onClick = onOpenChanges) { Text(stringResource(R.string.workspace_changes_title), fontSize = 12.5.sp) }
                 }
             }
         }
@@ -74,7 +74,7 @@ internal fun WorkspaceHubHome(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Default.FolderOpen, contentDescription = null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(stringResource(R.string.workspace_outputs_title), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.workspace_outputs_title), fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                     Text(outputPath, fontSize = 10.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
@@ -122,7 +122,7 @@ private fun WorkbenchSessionRow(title: String, subtitle: String, onOpen: () -> U
         Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 10.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(subtitle, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
                 Icon(Icons.Default.Close, stringResource(R.string.close) + " " + title, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)

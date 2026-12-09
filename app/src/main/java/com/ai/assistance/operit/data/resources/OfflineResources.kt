@@ -80,7 +80,7 @@ object OfflineResources {
             root,
             File(root.parentFile, "${root.name}.install.tmp"),
             File(root.parentFile, "${root.name}.install.lock"),
-            File(context.filesDir, "ubuntu-noble-aarch64-pd-v4.18.0.tar.xz"),
+            File(context.filesDir, "ubuntu-questing-aarch64-pd-v4.30.1.tar.xz"),
         )
     }
 

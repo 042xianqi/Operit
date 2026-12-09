@@ -141,7 +141,7 @@ fun ToolPromptManagerDialog(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = tool.name,
-                                        fontSize = 13.sp,
+                                        fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
@@ -182,7 +182,7 @@ fun ToolPromptManagerDialog(
                         Text(
                             text = stringResource(R.string.manage_packages),
                             color = MaterialTheme.colorScheme.primary,
-                            fontSize = 13.sp,
+                            fontSize = 12.5.sp,
                         )
                     }
                 }

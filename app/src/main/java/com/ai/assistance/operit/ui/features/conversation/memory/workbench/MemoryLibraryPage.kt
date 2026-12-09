@@ -322,7 +322,7 @@ internal fun MemoryLibraryPage(spaceId: String, onSwitchSpace: (String) -> Unit,
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { TextButton(onClick = { focus(selected.uuid) }) { Text(stringResource(if (relatedId == null) R.string.memory_workbench_focus else R.string.memory_workbench_show_all)) }; TextButton(onClick = { viewModel.selectMemory(selected) }) { Text(stringResource(R.string.memory_details_title)) } }
                         }
                     }
-                    if (uiState.isBoxSelectionMode) Surface(Modifier.align(Alignment.BottomCenter).padding(12.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    if (uiState.isBoxSelectionMode) Surface(Modifier.align(Alignment.BottomCenter).padding(12.dp).fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { viewModel.toggleBoxSelectionMode(false) }) { Icon(Icons.Default.Close, stringResource(R.string.memory_workbench_finish)) }
                             Text(stringResource(R.string.memory_workbench_select_count, uiState.boxSelectedNodeIds.size), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)

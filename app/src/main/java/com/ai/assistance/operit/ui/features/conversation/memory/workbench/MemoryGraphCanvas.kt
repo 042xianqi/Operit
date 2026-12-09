@@ -274,7 +274,7 @@ internal fun MemoryGraphCanvas(
                 }
             }
         }
-        Surface(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = if (hasPeek) 166.dp else 68.dp), shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, colors.outlineVariant), color = colors.surfaceContainer) {
+        Surface(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = if (hasPeek) 166.dp else 68.dp), shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, colors.outlineVariant), color = colors.surfaceContainer) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 IconButton(onClick = { zoom(1.18f) }) { Icon(Icons.Default.Add, stringResource(R.string.memory_workbench_zoom_in)) }
                 Text("${(scale * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)

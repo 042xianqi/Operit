@@ -87,6 +87,12 @@ private const val TAG = "CanvasMarkdownRenderer"
 private const val MAX_CANVAS_HEIGHT_PX = 250_000f
 private const val MAX_COMPOSE_CONSTRAINT_HEIGHT_PX = 262_000f
 private const val TYPEWRITER_WINDOW_MS = 200
+
+/** 流式光标尺寸（对齐 Operit2 StreamingCursor：7x16dp、圆角 2dp、alpha 0.85）。 */
+private val STREAMING_CURSOR_WIDTH_DP = 7f
+private val STREAMING_CURSOR_HEIGHT_DP = 16f
+private val STREAMING_CURSOR_RADIUS_DP = 2f
+private const val STREAMING_CURSOR_ALPHA = 0.85f
 private const val DEFAULT_CANVAS_LINE_SPACING_MULTIPLIER = 1.3f
 private const val DEFAULT_PARAGRAPH_BREAK_DP = 4f
 
@@ -1206,6 +1212,16 @@ private fun UnifiedCanvasRenderer(
                                             canvas.nativeCanvas.restore()
                                             canvas.nativeCanvas.restore()
                                         }
+                                        // 对齐 Operit2 StreamingCursor：在揭示前沿画静态光标
+                                        // （O2 实际调用 StreamingCursor(blink: false)，alpha 固定 0.85）
+                                        drawStreamingCursor(
+                                            canvas = canvas.nativeCanvas,
+                                            x = visibleRight,
+                                            lineTop = lineTopPx,
+                                            lineBottom = lineBottomPx,
+                                            color = primaryColor,
+                                            density = localDensity.density,
+                                        )
                                     } else if (shouldDrawFully) {
                                         drawInlineCodeBackgrounds(instruction.layout, canvas.nativeCanvas)
                                         drawThemeTextLayout(instruction.layout, canvas.nativeCanvas, textStroke)
@@ -1219,6 +1235,43 @@ private fun UnifiedCanvasRenderer(
             }
         }
     }
+}
+
+
+/**
+ * 流式光标绘制，对齐 Operit2 `StreamingCursor`（CanvasMarkdownNodeRenderer.dart:816）：
+ * 7x16dp 圆角矩形、圆角 2dp、主题 primary 色、alpha 0.85（O2 实际调用 blink:false）。
+ *
+ * 位置由调用方给出（揭示前沿 charMinX + charWidth*fraction），竖向与当前行居中对齐。
+ */
+private fun drawStreamingCursor(
+    canvas: android.graphics.Canvas,
+    x: Float,
+    lineTop: Float,
+    lineBottom: Float,
+    color: androidx.compose.ui.graphics.Color,
+    density: Float,
+) {
+    val cursorWidth = STREAMING_CURSOR_WIDTH_DP * density
+    val cursorHeight = (STREAMING_CURSOR_HEIGHT_DP * density)
+        .coerceAtMost((lineBottom - lineTop).coerceAtLeast(1f))
+    val radius = STREAMING_CURSOR_RADIUS_DP * density
+    val lineCenterY = (lineTop + lineBottom) / 2f
+    val top = lineCenterY - cursorHeight / 2f
+    val bottom = lineCenterY + cursorHeight / 2f
+
+    val paint = android.graphics.Paint().apply {
+        isAntiAlias = true
+        style = android.graphics.Paint.Style.FILL
+        this.color = android.graphics.Color.argb(
+            (STREAMING_CURSOR_ALPHA * 255f).toInt().coerceIn(0, 255),
+            (color.red * 255f).toInt().coerceIn(0, 255),
+            (color.green * 255f).toInt().coerceIn(0, 255),
+            (color.blue * 255f).toInt().coerceIn(0, 255),
+        )
+    }
+    val rect = android.graphics.RectF(x, top, x + cursorWidth, bottom)
+    canvas.drawRoundRect(rect, radius, radius, paint)
 }
 
 /**

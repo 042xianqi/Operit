@@ -203,7 +203,7 @@ internal fun WorkspaceDiffControls(options: WorkspaceDiffOptions, enabled: Boole
 private fun DiffGap(count: Int, theme: EditorTheme, onExpand: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         HorizontalDivider(Modifier.weight(1f), color = theme.gutterBorder.copy(alpha = 0.5f))
-        Surface(onClick = onExpand, shape = RoundedCornerShape(16.dp), color = theme.gutterBackground) {
+        Surface(onClick = onExpand, shape = RoundedCornerShape(18.dp), color = theme.gutterBackground) {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Default.UnfoldMore, contentDescription = null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                 Text(stringResource(R.string.workspace_changes_expand, count), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)

@@ -70,7 +70,7 @@ internal fun ChangeRecordActions(
         onDismissRequest = { if (!busy) pending = null },
         title = { Text(stringResource(if (removal.all) R.string.workspace_records_remove_all else R.string.workspace_records_remove_one)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(file.location.path, fontSize = 13.sp)
+            Text(file.location.path, fontSize = 12.5.sp)
             if (!removal.all) {
                 val selected = checkNotNull(removal.record)
                 Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(selected.timestamp)) + " · " + selected.toolName, fontSize = 12.sp)

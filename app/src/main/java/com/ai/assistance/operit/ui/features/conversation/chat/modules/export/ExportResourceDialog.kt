@@ -123,7 +123,7 @@ internal fun PackagerPlatformDialog(onDismiss: () -> Unit, onSelectAndroid: () -
 @Composable
 private fun ResourcePlatformCard(id: String, state: PackagerResourceState, onClick: () -> Unit) {
     val ready = state.isReady(id)
-    OutlinedCard(onClick = onClick, enabled = !state.checking, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+    OutlinedCard(onClick = onClick, enabled = !state.checking, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (id == OfflineResources.ANDROID_EXPORT) Icons.Default.Android else Icons.Default.DesktopWindows,
                 null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)

@@ -110,7 +110,7 @@ fun SummaryMessageComposable(
         val summaryContent = remember(message.content) { protocolMetaDisplayText(message.content) }
         Dialog(onDismissRequest = { showSummaryDialog = false }) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 8.dp
             ) {

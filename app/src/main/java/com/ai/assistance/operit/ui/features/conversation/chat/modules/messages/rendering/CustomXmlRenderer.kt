@@ -89,7 +89,7 @@ class CustomXmlRenderer(
 ) : XmlContentRenderer {
     // 定义渲染器能够处理的内置标签集合
     private val builtInTags =
-            setOf("think", "thinking", "search", "tool", "status", "tool_result", "html", "font", "details", "detail", "meta", "mood")
+            setOf("think", "thinking", "search", "tool", "status", "tool_result", "html", "svg", "font", "details", "detail", "meta", "mood")
 
     private data class ToolRequestRenderState(
         val rawToolName: String,
@@ -137,7 +137,9 @@ class CustomXmlRenderer(
         xmlStream: Stream<String>?,
         renderInstanceKey: Any?
     ) {
-        val trimmedContent = xmlContent.trim()
+        // 流式截断可能把代理对劈开，先清洗孤立代理，避免 Compose 测量出豆腐块
+        // （对齐 Operit2 在解析入口调用 sanitizeUtf16）
+        val trimmedContent = com.ai.assistance.operit.util.Utf16Sanitizer.sanitize(xmlContent).trim()
         val tagName = extractTagName(trimmedContent)
 
         if (!isVisibleChatXmlContent(trimmedContent, showThinkingProcess, showStatusTags)) {
@@ -208,6 +210,17 @@ class CustomXmlRenderer(
             return
         }
 
+        // 对齐 Operit2（CustomXmlRenderer.dart:129）：<svg> 在未闭合判断**之前**处理。
+        // O2 把未闭合的 svg 也交给 SvgTagRenderer，由它在 isStreaming 时返回 SizedBox.shrink。
+        if (resolvedTagName.equals("svg", ignoreCase = true)) {
+            SvgTagRenderer(
+                xmlContent = trimmedContent,
+                isStreaming = !isXmlFullyClosed(trimmedContent),
+                textColor = textColor,
+                modifier = Modifier,
+            )
+            return
+        }
         // 根据新规则处理未闭合的标签
         val isClosed = isXmlFullyClosed(trimmedContent)
         if (!isClosed) {
@@ -753,6 +766,25 @@ class CustomXmlRenderer(
     }
 
     /** 渲染上游已有的 think 和 thinking 标签内容。 */
+
+    /**
+     * 剥掉最外层 think/thinking 标签，供折叠态预览使用。
+     * 未闭合时同样剥掉开标签（流式过程中内容还是一整段，不能带出标签本身）。
+     */
+    private fun stripOuterThinkTag(content: String): String {
+        var body = content.trim()
+        val openEnd = body.indexOf('>')
+        if (openEnd > 0) {
+            val head = body.substring(0, openEnd + 1).lowercase()
+            if (head.startsWith("<think") || head.startsWith("<thinking")) {
+                body = body.substring(openEnd + 1)
+            }
+        }
+        val closeIdx = body.lastIndexOf("</think")
+        if (closeIdx >= 0) body = body.substring(0, closeIdx)
+        return body
+    }
+
     @Composable
     private fun renderThinkContent(
         content: String,
@@ -792,9 +824,21 @@ class CustomXmlRenderer(
             }
 
         var expanded by rememberMarkdownCardValue("think-expanded", initialThinkingExpanded)
-        val collapsedPreview = remember(content, waifuProcessMode, expanded) {
-            if (waifuProcessMode && !expanded) waifuThinkingPreview(content) else ""
-        }
+        // 折叠态预览：对齐 Operit2 _ThinkingPreviewTicker（普通模式也要有）。
+        // waifu 模式沿用原 waifuThinkingPreview；其余模式用 ThinkingPreviewBuffer
+        // （1000 单元环形缓冲 + 剥标签/行首标记 + 代码块压成 [代码]）。
+        val previewBuffer = remember { ThinkingPreviewBuffer() }
+        val collapsedPreview =
+            remember(content, waifuProcessMode, expanded) {
+                if (expanded) {
+                    ""
+                } else if (waifuProcessMode) {
+                    waifuThinkingPreview(content)
+                } else {
+                    // 清洗前先剥掉自身 think 标签，避免预览里出现 "<think>" 残片
+                    previewBuffer.update(stripOuterThinkTag(content))
+                }
+            }
         val thinkingTitle = stringResource(R.string.thinking_process)
         val thinkingHeader = if (collapsedPreview.isEmpty()) thinkingTitle else "$thinkingTitle · $collapsedPreview"
         var userExpansionOverride by rememberMarkdownCardValue<Boolean?>("think-user-override", null)
@@ -946,22 +990,40 @@ class CustomXmlRenderer(
 
                 AnimatedVisibility(
                     visibleState = thinkVisibilityState,
+                    // 统一走 ChatUiTokens：220ms + easeOutCubic（对齐 Operit2 ChatActivityDisclosure）。
+                    // 原先只有 220ms 的默认 FastOutSlowIn，曲线与 O2 不一致。
                     enter =
                         androidx.compose.animation.expandVertically(
-                            animationSpec = tween(durationMillis = 220),
+                            animationSpec =
+                                tween(
+                                    durationMillis = ChatUiTokens.DurationDisclosure,
+                                    easing = ChatUiTokens.EaseOutCubic,
+                                ),
                             expandFrom = Alignment.Top
                         ) + androidx.compose.animation.fadeIn(
-                            animationSpec = tween(durationMillis = 220)
+                            animationSpec =
+                                tween(
+                                    durationMillis = ChatUiTokens.DurationDisclosure,
+                                    easing = ChatUiTokens.EaseOutCubic,
+                                )
                         ),
                     exit =
                         if (skipCollapseAnimationOnce && !expanded) {
                             ExitTransition.None
                         } else {
                             androidx.compose.animation.shrinkVertically(
-                                animationSpec = tween(durationMillis = 220),
+                                animationSpec =
+                                    tween(
+                                        durationMillis = ChatUiTokens.DurationDisclosure,
+                                        easing = ChatUiTokens.EaseOutCubic,
+                                    ),
                                 shrinkTowards = Alignment.Top
                             ) + androidx.compose.animation.fadeOut(
-                                animationSpec = tween(durationMillis = 220)
+                                animationSpec =
+                                    tween(
+                                        durationMillis = ChatUiTokens.DurationDisclosure,
+                                        easing = ChatUiTokens.EaseOutCubic,
+                                    )
                             )
                         }
                 ) {
@@ -1339,6 +1401,13 @@ class CustomXmlRenderer(
                     isSuccess = status.lowercase() == "success",
                     status = status,
                     resultContent = resultContent,
+                    // 对齐 Operit2：<tool_result display=... result_data=...> 决定专用渲染器与结构元数据
+                    display =
+                        ToolDisplayDeclaration.fromRaw(extractAttributeValue(openingTag, "display")),
+                    resultData =
+                        ToolResultData.fromRaw(
+                            extractAttributeValue(openingTag, "result_data")
+                        ),
                 )
             }
         val toolName = renderState.toolName.ifBlank { stringResource(R.string.unknown_tool) }
@@ -1354,6 +1423,20 @@ class CustomXmlRenderer(
                 isError = isClosed && !renderState.isSuccess,
             )
             return
+        }
+        // 对齐 Operit2：display.resultRenderer == directory 且 result_data 结构合法时，
+        // 在同一次结果里额外渲染目录列表（O2 是把 DirectoryListingDisplay 放在展开区里）。
+        val directoryData = renderState.resultData
+        if (
+            renderState.display?.resultRenderer == ToolResultRenderer.DIRECTORY &&
+                isDirectoryListingData(directoryData)
+        ) {
+            DirectoryListingDisplay(
+                data = directoryData!!,
+                showPath = true,
+                modifier = modifier,
+            )
+            if (renderState.resultContent.isBlank()) return
         }
         // 检查结果是否为 file-diff
         if ((toolName == "apply_file" || toolName == "create_file" || toolName == "edit_file") &&

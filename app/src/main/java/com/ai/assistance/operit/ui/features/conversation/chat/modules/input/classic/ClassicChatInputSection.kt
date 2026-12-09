@@ -290,7 +290,7 @@ internal fun ClassicChatInputContent(
             }
         )
     }
-    val modernTextStyle = TextStyle(fontSize = 13.sp, lineHeight = 16.sp)
+    val modernTextStyle = TextStyle(fontSize = 12.5.sp, lineHeight = 16.sp)
     val mentionVisualTransformation = rememberMentionVisualTransformation(modernTextStyle)
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -359,7 +359,7 @@ internal fun ClassicChatInputContent(
         hasTransparentBackground && chatInputOpacity != 0f && chatInputLiquidGlass && !chatInputWaterGlass && isLiquidGlassSupported()
     val inputWaterGlassEnabled =
         hasTransparentBackground && chatInputOpacity != 0f && chatInputWaterGlass && isWaterGlassSupported()
-    val containerShape = if (chatInputFloating) RoundedCornerShape(22.dp) else RoundedCornerShape(0.dp)
+    val containerShape = if (chatInputFloating) RoundedCornerShape(18.dp) else RoundedCornerShape(0.dp)
     val containerModifier =
         if (chatInputFloating) {
             modifier.padding(horizontal = 8.dp, vertical = 6.dp)
@@ -591,7 +591,7 @@ internal fun ClassicChatInputContent(
             ) {
                 // Input field (保持原有高度)
 
-                val classicInputShape = themeScriptShape("input", RoundedCornerShape(14.dp))
+                val classicInputShape = themeScriptShape("input", RoundedCornerShape(12.dp))
                 val classicInputEnabled = !isProcessing || allowTextInputWhileProcessing
                 val classicInputBorderColor =
                     if (userMessage.text.isNotBlank()) {

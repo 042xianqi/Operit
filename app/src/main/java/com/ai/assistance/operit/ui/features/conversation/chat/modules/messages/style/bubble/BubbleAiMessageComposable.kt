@@ -393,7 +393,7 @@ fun BubbleAiMessageComposable(
                         modifier = Modifier
                             .widthIn(max = maxBubbleWidth)
                             .heightIn(max = 80.dp)
-                            .clip(RoundedCornerShape(16.dp)),
+                            .clip(RoundedCornerShape(18.dp)),
                         contentScale = ContentScale.Fit,
                     )
                 } else {
@@ -620,7 +620,7 @@ fun BubbleAiMessageComposable(
                         modifier = Modifier
                             .widthIn(max = maxBubbleWidth)
                             .heightIn(max = 80.dp)
-                            .clip(RoundedCornerShape(16.dp)),
+                            .clip(RoundedCornerShape(18.dp)),
                         contentScale = ContentScale.Fit
                     )
                 } else {

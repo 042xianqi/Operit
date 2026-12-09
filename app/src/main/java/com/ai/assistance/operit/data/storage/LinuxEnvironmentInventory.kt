@@ -56,7 +56,7 @@ class LinuxEnvironmentInventory(
         val terminalPackages =
             listOf(
                 File(filesDir, "proot-distro.zip"),
-                File(filesDir, "ubuntu-noble-aarch64-pd-v4.18.0.tar.xz"),
+                File(filesDir, "ubuntu-questing-aarch64-pd-v4.30.1.tar.xz"),
             ).filter { it.exists() }
 
         val homeStats = home.computeStorageStats()

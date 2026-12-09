@@ -773,7 +773,7 @@ private fun ChatMessageLocatorDialog(
 
                     Surface(
                         modifier = Modifier.size(52.dp),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         color =
                             if (favoritesOnly) {
                                 MaterialTheme.colorScheme.primaryContainer
