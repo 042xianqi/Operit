@@ -1,0 +1,1 @@
+trigger debug build after: Ubuntu default + tool call/result pairing
