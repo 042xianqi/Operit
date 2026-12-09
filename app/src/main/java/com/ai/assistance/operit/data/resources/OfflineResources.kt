@@ -1,5 +1,7 @@
 package com.ai.assistance.operit.data.resources
 
+import kotlinx.coroutines.CancellationException
+import java.io.FileOutputStream
 import android.content.Context
 import com.ai.assistance.operit.data.resources.models.ResourceDownloadPhase
 import android.net.Uri
@@ -38,6 +40,8 @@ object OfflineResources {
     const val WINDOWS_EXPORT = "windows-export"
     const val RELEASE_URL = "https://github.com/3316891527/Operit-Kong-resources/releases/tag/resources-v1"
     private const val DOWNLOAD_URL = "https://github.com/3316891527/Operit-Kong-resources/releases/download/resources-v1/"
+    /** 随 APK 内置的 Ubuntu 归档目录（assets 内，无需下载）。 */
+    private const val BUNDLED_UBUNTU_ASSET_DIR = "offline-ubuntu"
     private const val SPEECH_DIRECTORY = "sherpa-ncnn-streaming-zipformer-bilingual-zh-en-2023-02-13"
     private val locks = ConcurrentHashMap<String, Mutex>()
     private val client = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS)
@@ -195,6 +199,53 @@ object OfflineResources {
 
     suspend fun <T> withSpeechModel(context: Context, action: suspend (File) -> T): T =
         withAvailable(context, SPEECH) { dir, _ -> action(dir) }
+
+    /**
+     * 内置 Ubuntu 归档植入：把 APK assets 里随包分发的归档复制到
+     * `downloaded_resources/ubuntu/`，使离线资源检查直接通过，无需联网下载。
+     *
+     * 幂等：目标已存在且校验通过时立即返回，不重复复制 64 MB。
+     * 失败不抛给调用方（启动流程不应被内置资源拖垮），仅记录日志。
+     */
+    suspend fun seedBundledUbuntuArchive(context: Context): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                val specs = specs(context, UBUNTU)
+                val dir = directory(context, UBUNTU)
+                if (!dir.isDirectory && !dir.mkdirs()) return@withContext false
+                var seeded = false
+                for (spec in specs) {
+                    val target = File(dir, spec.name)
+                    if (ResourceArchive.verified(target, spec)) continue
+                    val assetPath = "$BUNDLED_UBUNTU_ASSET_DIR/${spec.name}"
+                    val exists = runCatching {
+                        context.assets.open(assetPath).close()
+                    }.isSuccess
+                    if (!exists) continue
+                    val part = File(dir, "${spec.name}.part")
+                    context.assets.open(assetPath).use { input ->
+                        FileOutputStream(part).use { output ->
+                            input.copyTo(output, 64 * 1024)
+                        }
+                    }
+                    if (!ResourceArchive.verified(part, spec)) {
+                        part.delete()
+                        continue
+                    }
+                    if (target.exists()) target.delete()
+                    if (!part.renameTo(target)) {
+                        part.copyTo(target, overwrite = true)
+                        part.delete()
+                    }
+                    seeded = true
+                }
+                seeded
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                false
+            }
+        }
 
     suspend fun prepareUbuntuArchive(context: Context, destination: File) =
         withAvailable(context, UBUNTU) { dir, files ->

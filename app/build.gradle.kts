@@ -790,9 +790,11 @@ android {
             pickFirsts += "**/*.so"
         }
     }
-//    aaptOptions {
-//        noCompress += "tflite"
-//    }
+    androidResources {
+        // 内置 Ubuntu 归档已是压缩流（.tar.xz），AAPT 再压一遍纯属浪费首次启动解压时间，
+        // 且压缩后无法用 AssetManager 做流式读取。
+        noCompress += listOf("xz", "bin")
+    }
 }
 
 val signRotatedReleaseApk by tasks.registering {

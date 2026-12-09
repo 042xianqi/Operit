@@ -195,6 +195,18 @@ class OperitApplication : Application(), ImageLoaderFactory, WorkConfiguration.P
         AppLogger.d(TAG, "【启动计时】实例初始化完成 - ${System.currentTimeMillis() - startTime}ms")
 
         // 仅在主应用初始化时恢复，避免修复、崩溃独立进程同时清理终端目录。
+        // 内置 Ubuntu 归档植入：把 APK assets 里的归档复制到 downloaded_resources/ubuntu，
+        // 这样用户首次进终端即可直接用 Ubuntu，无需等待 64 MB 下载。
+        applicationScope.launch {
+            try {
+                com.ai.assistance.operit.data.resources.OfflineResources
+                    .seedBundledUbuntuArchive(applicationContext)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                AppLogger.e(TAG, "内置 Ubuntu 归档植入失败", error)
+            }
+        }
         applicationScope.launch {
             try {
                 com.ai.assistance.operit.data.resources.OfflineResources.resumePendingUbuntuDeletion(applicationContext)
